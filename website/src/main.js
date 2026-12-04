@@ -497,23 +497,26 @@ function initSolutionsDemos() {
 
   const rig = new PetRig();
   rig.setAppearance('cat', 'ginger', 'glasses', { eyeColor: 'emerald' });
-  rig.root.scale.set(1.48, 1.48, 1.48);
+  const pgScale = (viewport.clientWidth || 760) < 600 ? 1.28 : 1.88;
+  rig.root.scale.set(pgScale, pgScale, pgScale);
   scene.add(rig.root);
   scene.add(rig.shadowMesh);
 
   let viewW = 760;
-  let viewH = 368;
+  let viewH = 456;
   let camZ = 700;
   const syncPgSize = () => {
     const r = viewport.getBoundingClientRect();
     viewW = Math.max(280, r.width);
-    viewH = Math.max(240, r.height);
+    viewH = Math.max(260, r.height);
     camZ = (viewH / 2) / Math.tan(THREE.MathUtils.degToRad(fov / 2));
     camera.aspect = viewW / viewH;
     camera.position.set(0, 0, camZ);
     camera.lookAt(0, 0, 0);
     camera.updateProjectionMatrix();
     renderer.setSize(viewW, viewH, false);
+    const s = viewW < 600 ? 1.28 : 1.88;
+    rig.root.scale.set(s, s, s);
   };
   syncPgSize();
   window.addEventListener('resize', syncPgSize);
@@ -643,7 +646,7 @@ function initSolutionsDemos() {
     const startX = petPos.x;
     const startY = petPos.y;
     const dist = Math.hypot(target.x - startX, target.y - startY);
-    targetYaw = target.x >= startX ? 0.22 : -0.22;
+    targetYaw = target.x >= startX ? 0.2 : -0.2;
     rig.triggerSquash(1.14, 0.86, 1.14);
     flight = {
       startX,
@@ -651,8 +654,8 @@ function initSolutionsDemos() {
       endX: target.x,
       endY: target.y,
       elapsed: 0,
-      duration: Math.max(0.58, Math.min(0.96, 0.44 + dist / 460)),
-      arc: Math.min(78, Math.max(34, dist * 0.24)),
+      duration: Math.max(0.88, Math.min(1.42, 0.72 + dist / 300)),
+      arc: Math.min(82, Math.max(38, dist * 0.24)),
       caption,
       onArrive: () => {
         targetYaw = 0.08;
@@ -673,15 +676,16 @@ function initSolutionsDemos() {
 
     requestAnimationFrame(() => {
       const tApply = getLocalAnchor(applyBtn, 0.44, 0.14, 2);
-      jumpTo(tApply, 'boop Easy Apply!', () => {
+      jumpTo(tApply, 'clicking Easy Apply...', () => {
         applyBtn?.classList.add('lit');
         fireRing(tApply.x, tApply.y + 8);
         pdfSlot?.classList.add('lit');
         if (pdfState) pdfState.textContent = 'Attached ✓';
+        speakPg('Resume_2026.pdf attached ✓');
 
         stepTimeout = setTimeout(() => {
           const tInput = getLocalAnchor(formInput, 0.36, 0.0, 2);
-          jumpTo(tInput, 'typing cover...', () => {
+          jumpTo(tInput, 'writing experience note...', () => {
             petState = 'typing';
             formInput?.classList.add('lit');
             let charIdx = 0;
@@ -690,17 +694,16 @@ function initSolutionsDemos() {
               if (formInput) formInput.textContent = job.note.slice(0, charIdx) + (charIdx < job.note.length ? '|' : '');
               if (charIdx >= job.note.length) {
                 clearInterval(typeInterval);
+                petState = 'idle';
+                speakPg('note ready ✓');
                 stepTimeout = setTimeout(() => {
-                  if (!cycleNext) {
-                    petState = 'idle';
-                    return;
-                  }
+                  if (!cycleNext) return;
                   runPopupSequence(true);
-                }, 980);
+                }, 1450);
               }
-            }, 38);
+            }, 68);
           });
-        }, 880);
+        }, 1350);
       });
     });
   };
@@ -713,7 +716,7 @@ function initSolutionsDemos() {
 
     requestAnimationFrame(() => {
       const tModalTop = getLocalAnchor(modalBox, 0.66, 0.0, 4);
-      jumpTo(tModalTop, 'climbed modal!', () => {
+      jumpTo(tModalTop, 'climbing popup modal...', () => {
         petState = 'idle';
         stepTimeout = setTimeout(() => {
           const tCont = getLocalAnchor(continueBtn, 0.48, 0.16, 2);
@@ -724,7 +727,7 @@ function initSolutionsDemos() {
               if (finishSubmit) {
                 stepTimeout = setTimeout(() => {
                   const tSub = getLocalAnchor(submitBtn, 0.42, 0.08, 2);
-                  jumpTo(tSub, 'Applied ✓', () => {
+                  jumpTo(tSub, 'Submitted application ✓', () => {
                     fireRing(tSub.x, tSub.y + 8);
                     submitBtn?.classList.add('lit');
                     jobIdx = (jobIdx + 1) % JOBS.length;
@@ -733,13 +736,13 @@ function initSolutionsDemos() {
                     stepTimeout = setTimeout(() => {
                       petState = 'idle';
                       if (autoPlay) runMessagesSequence(true);
-                    }, 1650);
+                    }, 2200);
                   });
-                }, 620);
+                }, 900);
               }
-            }, 640);
+            }, 950);
           });
-        }, 1050);
+        }, 1650);
       });
     });
   };
@@ -763,6 +766,8 @@ function initSolutionsDemos() {
           if (msgInput) msgInput.textContent = replyText.slice(0, charIdx) + (charIdx < replyText.length ? '|' : '');
           if (charIdx >= replyText.length) {
             clearInterval(typeInterval);
+            petState = 'idle';
+            speakPg('draft looks good!');
             stepTimeout = setTimeout(() => {
               const tSend = getLocalAnchor(msgSend, 0.38, 0.06, 2);
               jumpTo(tSend, 'reply sent ✓', () => {
@@ -774,11 +779,11 @@ function initSolutionsDemos() {
                 stepTimeout = setTimeout(() => {
                   petState = 'idle';
                   if (cycleNext && autoPlay) runTextsSequence(true);
-                }, 1650);
+                }, 2200);
               });
-            }, 820);
+            }, 1250);
           }
-        }, 36);
+        }, 68);
       });
     });
   };
@@ -794,29 +799,31 @@ function initSolutionsDemos() {
 
     requestAnimationFrame(() => {
       const tBtn1 = getLocalAnchor(textBtn1, 0.42, 0.08, 2);
-      jumpTo(tBtn1, 'texted Alex ✓', () => {
+      jumpTo(tBtn1, 'sending follow-up to Alex...', () => {
         fireRing(tBtn1.x, tBtn1.y + 6);
         textCard1?.classList.add('lit');
         textBtn1?.classList.add('lit');
         if (textBadge1) textBadge1.textContent = 'Sent ✓';
         if (textBtn1) textBtn1.textContent = 'Sent ✓';
+        speakPg('texted Alex ✓');
 
         stepTimeout = setTimeout(() => {
           const tBtn2 = getLocalAnchor(textBtn2, 0.42, 0.08, 2);
-          jumpTo(tBtn2, 'texted Maya ✓', () => {
+          jumpTo(tBtn2, 'confirming Friday w/ Maya...', () => {
             fireRing(tBtn2.x, tBtn2.y + 6);
             textCard2?.classList.add('lit');
             textBtn2?.classList.add('lit');
             if (textBadge2) textBadge2.textContent = 'Sent ✓';
             if (textBtn2) textBtn2.textContent = 'Sent ✓';
+            speakPg('texted Maya ✓');
             petState = 'celebrate';
             rig.triggerSquash(0.84, 1.2, 0.84);
             stepTimeout = setTimeout(() => {
               petState = 'idle';
               if (cycleNext && autoPlay) runApplySequence(true);
-            }, 1750);
+            }, 2300);
           });
-        }, 1050);
+        }, 1650);
       });
     });
   };
@@ -894,8 +901,8 @@ function initSolutionsDemos() {
       rig.root.position.set(wp.x, wp.y, wp.z);
       rig.shadowMesh.position.set(wp.x, wp.y + 1, wp.z - 2);
       if (bubbleEl) {
-        bubbleEl.style.left = `${Math.max(80, Math.min(viewW - 80, petPos.x))}px`;
-        bubbleEl.style.top = `${Math.max(28, petPos.y - 78)}px`;
+        bubbleEl.style.left = `${Math.max(92, Math.min(viewW - 92, petPos.x))}px`;
+        bubbleEl.style.top = `${Math.max(30, petPos.y - 98)}px`;
       }
       rig.update(dt, frameState, 0, petYaw * 0.6, 0);
     }
@@ -1320,7 +1327,6 @@ function initProblemStagePets(world) {
     renderer.setSize(sw, sh, false);
     const ps = sw < 640 ? 0.92 : 1.18;
     shiba.rig.root.scale.set(ps, ps, ps);
-    bunny.rig.root.scale.set(ps, ps, ps);
   };
 
   const toWorld = (lx, ly) => {
@@ -1366,23 +1372,20 @@ function initProblemStagePets(world) {
   };
 
   const shiba = makeActor('shiba', 'red_sesame', 'bandana', 180, 0.24, 'thinking', ['no $200/mo bills!', '1-click local ♥', 'ready to automate!']);
-  const bunny = makeActor('bunny', 'ivory', 'sprout', 780, -0.26, 'idle', ['real browser actions!', 'hops over modals 🐾', 'free to start ♥']);
 
   const cardCenterRel = (cardIdx) => {
     const card = cards[cardIdx];
-    if (!card || sw < 640) return sw * (cardIdx === 0 ? 0.24 : 0.78);
+    if (!card || sw < 640) return sw * 0.5;
     const sr = stage.getBoundingClientRect();
     const cr = card.getBoundingClientRect();
-    return (cr.left - sr.left) + cr.width * (cardIdx === 2 ? 0.25 : 0.75);
+    return (cr.left - sr.left) + cr.width * 0.72;
   };
 
   syncSize();
   shiba.x = shiba.targetX = cardCenterRel(0);
-  bunny.x = bunny.targetX = cardCenterRel(cards.length - 1);
   window.addEventListener('resize', () => {
     syncSize();
     shiba.targetX = cardCenterRel(activeCardIdx);
-    bunny.targetX = cardCenterRel(cards.length - 1);
   });
 
   let activeCardIdx = 0;
@@ -1422,21 +1425,11 @@ function initProblemStagePets(world) {
     if (r.bottom < -120 || r.top > (window.innerHeight || 900) + 120) return;
 
     const floorY = sh - 10;
-    for (const [idx, actor] of [shiba, bunny].entries()) {
-      if (idx === 1 && sw < 640) {
-        actor.rig.root.visible = false;
-        actor.rig.shadowMesh.visible = false;
-        actor.hb.style.display = 'none';
-        continue;
-      }
-      actor.rig.root.visible = true;
-      actor.rig.shadowMesh.visible = true;
-      actor.hb.style.display = 'block';
-
+    for (const actor of [shiba]) {
       const dx = actor.targetX - actor.x;
       const moving = Math.abs(dx) > 4;
       actor.x += dx * Math.min(1, dt * 4.5);
-      if (!moving) actor.targetYaw = idx === 0 ? 0.22 : -0.24;
+      if (!moving) actor.targetYaw = 0.2;
       actor.yaw += (actor.targetYaw - actor.yaw) * Math.min(1, dt * 8);
       actor.rig.root.rotation.y = actor.yaw;
 

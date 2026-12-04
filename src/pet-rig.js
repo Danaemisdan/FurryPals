@@ -147,77 +147,70 @@ export class PetRig {
   }
 
   _toonMat(color, roughness = 0.96, metalness = 0.0, matOpts = {}) {
-    const rimStrength = matOpts.rim ?? this._surfaceProfile?.rim ?? 0.16;
-    const grainAmp = matOpts.grain ?? this._surfaceProfile?.grain ?? 0.014;
-    const edgeDef = matOpts.edgeDef ?? this._surfaceProfile?.edgeDef ?? 0.44;
-    const mat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(color),
-      roughness: matOpts.roughness ?? roughness,
-      metalness
+    const glossy = matOpts.glossy ?? this._surfaceProfile?.glossy ?? 0.0;
+    const grainAmp = matOpts.grain ?? this._surfaceProfile?.grain ?? 0.01;
+    const edgeDef = matOpts.edgeDef ?? this._surfaceProfile?.edgeDef ?? 0.34;
+    const mat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(color)
     });
-    if (rimStrength > 0 || grainAmp > 0 || edgeDef > 0) {
-      mat.customProgramCacheKey = () => `cel-pixel-cartoon-v3-${rimStrength}-${grainAmp}-${edgeDef}`;
-      mat.onBeforeCompile = (shader) => {
-        shader.uniforms.uFurRim = { value: rimStrength };
-        shader.uniforms.uGrainAmp = { value: grainAmp };
-        shader.uniforms.uEdgeDef = { value: edgeDef };
-        shader.vertexShader = shader.vertexShader
-          .replace(
-            '#include <common>',
-            '#include <common>\nvarying vec3 vPetLocalPos;'
-          )
-          .replace(
-            '#include <begin_vertex>',
-            '#include <begin_vertex>\nvPetLocalPos = position;'
-          );
-        shader.fragmentShader = shader.fragmentShader
-          .replace(
-            '#include <common>',
-            '#include <common>\nvarying vec3 vPetLocalPos;\nuniform float uFurRim;\nuniform float uGrainAmp;\nuniform float uEdgeDef;'
-          )
-          .replace(
-            '#include <dithering_fragment>',
-            `
-            vec3 nViewDir = normalize(vViewPosition);
-            vec3 nNorm = normalize(vNormal);
-            float ndotv = clamp(dot(nNorm, nViewDir), 0.0, 1.0);
-            float invN = 1.0 - ndotv;
+    mat.customProgramCacheKey = () => `flat-cel-toon-v4-${glossy}-${grainAmp}-${edgeDef}`;
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uGlossy = { value: glossy };
+      shader.uniforms.uGrainAmp = { value: grainAmp };
+      shader.uniforms.uEdgeDef = { value: edgeDef };
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          '#include <common>\nvarying vec3 vPetLocalPos;\nvarying vec3 vPetViewNorm;\nvarying vec3 vPetViewPos;'
+        )
+        .replace(
+          '#include <project_vertex>',
+          '#include <project_vertex>\nvPetLocalPos = position;\nvPetViewNorm = normalize(normalMatrix * normal);\nvPetViewPos = -mvPosition.xyz;'
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          '#include <common>\nvarying vec3 vPetLocalPos;\nvarying vec3 vPetViewNorm;\nvarying vec3 vPetViewPos;\nuniform float uGlossy;\nuniform float uGrainAmp;\nuniform float uEdgeDef;'
+        )
+        .replace(
+          '#include <dithering_fragment>',
+          `
+          vec3 nNorm = normalize(vPetViewNorm);
+          vec3 nViewDir = normalize(vPetViewPos);
+          float invN = 1.0 - clamp(dot(nNorm, nViewDir), 0.0, 1.0);
 
-            // Subtle 2x2 screen-space pixel-art Bayer matrix for cozy pixel-cartoon texture
-            vec2 pxCell = mod(floor(gl_FragCoord.xy * 0.5), 2.0);
-            float bayer = (pxCell.x * 2.0 + pxCell.y * 3.0) * 0.25 - 0.375;
+          // Matte 2-band cel-toon lighting (keeps faces clean & bright with zero 3D oil shine!)
+          vec3 keyDir = normalize(vec3(0.28, 0.56, 0.78));
+          float keyDot = dot(nNorm, keyDir);
 
-            // Crisp directional cartoon cel bands (separates wings, belly, cheeks cleanly!)
-            float keyNdotL = dot(nNorm, normalize(vec3(0.42, 0.72, 0.56))) * 0.5 + 0.5;
-            float ditheredLight = keyNdotL + bayer * 0.045;
-            float celShade = mix(0.76, 1.06, smoothstep(0.32, 0.38, ditheredLight) * 0.55 + smoothstep(0.62, 0.70, ditheredLight) * 0.45);
-            gl_FragColor.rgb *= mix(1.0, celShade, 0.68);
+          // Subtle 2x2 pixel-art Bayer dither strictly across shadow edge
+          vec2 pxCell = mod(floor(gl_FragCoord.xy * 0.5), 2.0);
+          float bayer = (pxCell.x * 2.0 + pxCell.y * 3.0) * 0.25 - 0.375;
 
-            // Warm sunlit highlight vs clean cool-lavender shadow tint
-            float luma = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
-            vec3 coolShade = gl_FragColor.rgb * vec3(0.94, 0.96, 1.06);
-            vec3 warmLit = gl_FragColor.rgb * vec3(1.04, 1.01, 0.97);
-            gl_FragColor.rgb = mix(coolShade, warmLit, smoothstep(0.2, 0.78, luma));
+          float celStep = smoothstep(-0.14, 0.14, keyDot + bayer * 0.06);
+          vec3 shadeTint = mix(gl_FragColor.rgb * vec3(0.84, 0.87, 0.94), gl_FragColor.rgb * vec3(1.01, 1.00, 0.98), celStep);
+          gl_FragColor.rgb = shadeTint;
 
-            // Tactile fur nap + crisp micro-pixel stipple
-            float furNap = sin(vPetLocalPos.x * 32.0 + cos(vPetLocalPos.y * 27.0))
-                         * cos(vPetLocalPos.z * 29.0 + sin(vPetLocalPos.x * 21.0));
-            gl_FragColor.rgb *= (1.0 + furNap * uGrainAmp + bayer * (uGrainAmp * 1.15));
+          // Subtle soft plush fiber grain (never streaky or glossy)
+          float plushNap = sin(vPetLocalPos.x * 26.0 + cos(vPetLocalPos.y * 22.0))
+                         * cos(vPetLocalPos.z * 24.0 + sin(vPetLocalPos.x * 18.0));
+          gl_FragColor.rgb *= (1.0 + plushNap * uGrainAmp);
 
-            // Soft cartoon rim crescent inside contour + universal dark hue-matched outer ink contour
-            float celRim = smoothstep(0.42, 0.58, invN) * (1.0 - smoothstep(0.64, 0.78, invN));
-            vec3 rimColor = mix(gl_FragColor.rgb, vec3(1.0, 0.98, 0.94), 0.52);
-            gl_FragColor.rgb += rimColor * (celRim * uFurRim);
+          // Clean crisp cartoon shine crescent ONLY for noses, beaks, & amphibians
+          if (uGlossy > 0.01) {
+            float pop = smoothstep(0.86, 0.93, keyDot);
+            gl_FragColor.rgb += vec3(0.95, 0.97, 1.0) * (pop * uGlossy);
+          }
 
-            float outerInk = smoothstep(0.65, 0.89, invN);
-            vec3 inkCol = mix(gl_FragColor.rgb * 0.44, vec3(0.08, 0.10, 0.16), 0.24);
-            gl_FragColor.rgb = mix(gl_FragColor.rgb, inkCol, outerInk * uEdgeDef);
-            gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0.0, 0.99);
-            #include <dithering_fragment>
-            `
-          );
-      };
-    }
+          // Clean thin hue-matched cartoon ink contour so wings/limbs separate and pets blend anywhere
+          float inkEdge = smoothstep(0.74, 0.94, invN);
+          vec3 inkColor = mix(gl_FragColor.rgb * 0.52, vec3(0.08, 0.10, 0.16), 0.22);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, inkColor, inkEdge * uEdgeDef);
+          gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0.0, 0.99);
+          #include <dithering_fragment>
+          `
+        );
+    };
     return mat;
   }
 
@@ -294,17 +287,17 @@ export class PetRig {
     const isAxolotl = species === 'axolotl';
     const isPanda = species === 'panda';
 
-    // Stylized cel-cartoon + subtle pixel-dither surface profile per animal class
+    // Pure matte cel-cartoon surface profile (zero oil shine on fur/feathers!)
     this._surfaceProfile = (isFrog || isAxolotl)
-      ? { rim: 0.22, grain: 0.008, edgeDef: 0.36, roughness: 0.38 }
+      ? { glossy: 0.22, grain: 0.004, edgeDef: 0.34 }
       : isParrot
-        ? { rim: 0.18, grain: 0.014, edgeDef: 0.44, roughness: 0.78 }
-        : { rim: 0.16, grain: 0.013, edgeDef: 0.42, roughness: 0.96 };
+        ? { glossy: 0.0, grain: 0.011, edgeDef: 0.42 }
+        : { glossy: 0.0, grain: 0.010, edgeDef: 0.38 };
 
     const primaryMat = this._toonMat(palette.primary);
     const secondaryMat = this._toonMat(palette.secondary);
     const earInnerMat = this._toonMat(palette.earInner);
-    const noseMat = this._toonMat(palette.nose, 0.32, 0.04, { rim: 0.12, grain: 0.0 });
+    const noseMat = this._toonMat(palette.nose, 0.32, 0.04, { glossy: 0.24, grain: 0.0, edgeDef: 0.22 });
     const blushMat = new THREE.MeshBasicMaterial({
       color: new THREE.Color(palette.blush),
       transparent: true,

@@ -26505,73 +26505,66 @@ void main() {
       this.squashVel = new Vector3(0, 0, 0);
     }
     _toonMat(color, roughness = 0.96, metalness = 0, matOpts = {}) {
-      const rimStrength = matOpts.rim ?? this._surfaceProfile?.rim ?? 0.16;
-      const grainAmp = matOpts.grain ?? this._surfaceProfile?.grain ?? 0.014;
-      const edgeDef = matOpts.edgeDef ?? this._surfaceProfile?.edgeDef ?? 0.44;
-      const mat = new MeshStandardMaterial({
-        color: new Color(color),
-        roughness: matOpts.roughness ?? roughness,
-        metalness
+      const glossy = matOpts.glossy ?? this._surfaceProfile?.glossy ?? 0;
+      const grainAmp = matOpts.grain ?? this._surfaceProfile?.grain ?? 0.01;
+      const edgeDef = matOpts.edgeDef ?? this._surfaceProfile?.edgeDef ?? 0.34;
+      const mat = new MeshBasicMaterial({
+        color: new Color(color)
       });
-      if (rimStrength > 0 || grainAmp > 0 || edgeDef > 0) {
-        mat.customProgramCacheKey = () => `cel-pixel-cartoon-v3-${rimStrength}-${grainAmp}-${edgeDef}`;
-        mat.onBeforeCompile = (shader) => {
-          shader.uniforms.uFurRim = { value: rimStrength };
-          shader.uniforms.uGrainAmp = { value: grainAmp };
-          shader.uniforms.uEdgeDef = { value: edgeDef };
-          shader.vertexShader = shader.vertexShader.replace(
-            "#include <common>",
-            "#include <common>\nvarying vec3 vPetLocalPos;"
-          ).replace(
-            "#include <begin_vertex>",
-            "#include <begin_vertex>\nvPetLocalPos = position;"
-          );
-          shader.fragmentShader = shader.fragmentShader.replace(
-            "#include <common>",
-            "#include <common>\nvarying vec3 vPetLocalPos;\nuniform float uFurRim;\nuniform float uGrainAmp;\nuniform float uEdgeDef;"
-          ).replace(
-            "#include <dithering_fragment>",
-            `
-            vec3 nViewDir = normalize(vViewPosition);
-            vec3 nNorm = normalize(vNormal);
-            float ndotv = clamp(dot(nNorm, nViewDir), 0.0, 1.0);
-            float invN = 1.0 - ndotv;
+      mat.customProgramCacheKey = () => `flat-cel-toon-v4-${glossy}-${grainAmp}-${edgeDef}`;
+      mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uGlossy = { value: glossy };
+        shader.uniforms.uGrainAmp = { value: grainAmp };
+        shader.uniforms.uEdgeDef = { value: edgeDef };
+        shader.vertexShader = shader.vertexShader.replace(
+          "#include <common>",
+          "#include <common>\nvarying vec3 vPetLocalPos;\nvarying vec3 vPetViewNorm;\nvarying vec3 vPetViewPos;"
+        ).replace(
+          "#include <project_vertex>",
+          "#include <project_vertex>\nvPetLocalPos = position;\nvPetViewNorm = normalize(normalMatrix * normal);\nvPetViewPos = -mvPosition.xyz;"
+        );
+        shader.fragmentShader = shader.fragmentShader.replace(
+          "#include <common>",
+          "#include <common>\nvarying vec3 vPetLocalPos;\nvarying vec3 vPetViewNorm;\nvarying vec3 vPetViewPos;\nuniform float uGlossy;\nuniform float uGrainAmp;\nuniform float uEdgeDef;"
+        ).replace(
+          "#include <dithering_fragment>",
+          `
+          vec3 nNorm = normalize(vPetViewNorm);
+          vec3 nViewDir = normalize(vPetViewPos);
+          float invN = 1.0 - clamp(dot(nNorm, nViewDir), 0.0, 1.0);
 
-            // Subtle 2x2 screen-space pixel-art Bayer matrix for cozy pixel-cartoon texture
-            vec2 pxCell = mod(floor(gl_FragCoord.xy * 0.5), 2.0);
-            float bayer = (pxCell.x * 2.0 + pxCell.y * 3.0) * 0.25 - 0.375;
+          // Matte 2-band cel-toon lighting (keeps faces clean & bright with zero 3D oil shine!)
+          vec3 keyDir = normalize(vec3(0.28, 0.56, 0.78));
+          float keyDot = dot(nNorm, keyDir);
 
-            // Crisp directional cartoon cel bands (separates wings, belly, cheeks cleanly!)
-            float keyNdotL = dot(nNorm, normalize(vec3(0.42, 0.72, 0.56))) * 0.5 + 0.5;
-            float ditheredLight = keyNdotL + bayer * 0.045;
-            float celShade = mix(0.76, 1.06, smoothstep(0.32, 0.38, ditheredLight) * 0.55 + smoothstep(0.62, 0.70, ditheredLight) * 0.45);
-            gl_FragColor.rgb *= mix(1.0, celShade, 0.68);
+          // Subtle 2x2 pixel-art Bayer dither strictly across shadow edge
+          vec2 pxCell = mod(floor(gl_FragCoord.xy * 0.5), 2.0);
+          float bayer = (pxCell.x * 2.0 + pxCell.y * 3.0) * 0.25 - 0.375;
 
-            // Warm sunlit highlight vs clean cool-lavender shadow tint
-            float luma = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
-            vec3 coolShade = gl_FragColor.rgb * vec3(0.94, 0.96, 1.06);
-            vec3 warmLit = gl_FragColor.rgb * vec3(1.04, 1.01, 0.97);
-            gl_FragColor.rgb = mix(coolShade, warmLit, smoothstep(0.2, 0.78, luma));
+          float celStep = smoothstep(-0.14, 0.14, keyDot + bayer * 0.06);
+          vec3 shadeTint = mix(gl_FragColor.rgb * vec3(0.84, 0.87, 0.94), gl_FragColor.rgb * vec3(1.01, 1.00, 0.98), celStep);
+          gl_FragColor.rgb = shadeTint;
 
-            // Tactile fur nap + crisp micro-pixel stipple
-            float furNap = sin(vPetLocalPos.x * 32.0 + cos(vPetLocalPos.y * 27.0))
-                         * cos(vPetLocalPos.z * 29.0 + sin(vPetLocalPos.x * 21.0));
-            gl_FragColor.rgb *= (1.0 + furNap * uGrainAmp + bayer * (uGrainAmp * 1.15));
+          // Subtle soft plush fiber grain (never streaky or glossy)
+          float plushNap = sin(vPetLocalPos.x * 26.0 + cos(vPetLocalPos.y * 22.0))
+                         * cos(vPetLocalPos.z * 24.0 + sin(vPetLocalPos.x * 18.0));
+          gl_FragColor.rgb *= (1.0 + plushNap * uGrainAmp);
 
-            // Soft cartoon rim crescent inside contour + universal dark hue-matched outer ink contour
-            float celRim = smoothstep(0.42, 0.58, invN) * (1.0 - smoothstep(0.64, 0.78, invN));
-            vec3 rimColor = mix(gl_FragColor.rgb, vec3(1.0, 0.98, 0.94), 0.52);
-            gl_FragColor.rgb += rimColor * (celRim * uFurRim);
+          // Clean crisp cartoon shine crescent ONLY for noses, beaks, & amphibians
+          if (uGlossy > 0.01) {
+            float pop = smoothstep(0.86, 0.93, keyDot);
+            gl_FragColor.rgb += vec3(0.95, 0.97, 1.0) * (pop * uGlossy);
+          }
 
-            float outerInk = smoothstep(0.65, 0.89, invN);
-            vec3 inkCol = mix(gl_FragColor.rgb * 0.44, vec3(0.08, 0.10, 0.16), 0.24);
-            gl_FragColor.rgb = mix(gl_FragColor.rgb, inkCol, outerInk * uEdgeDef);
-            gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0.0, 0.99);
-            #include <dithering_fragment>
-            `
-          );
-        };
-      }
+          // Clean thin hue-matched cartoon ink contour so wings/limbs separate and pets blend anywhere
+          float inkEdge = smoothstep(0.74, 0.94, invN);
+          vec3 inkColor = mix(gl_FragColor.rgb * 0.52, vec3(0.08, 0.10, 0.16), 0.22);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, inkColor, inkEdge * uEdgeDef);
+          gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0.0, 0.99);
+          #include <dithering_fragment>
+          `
+        );
+      };
       return mat;
     }
     _disposeGroup(group) {
@@ -26635,11 +26628,11 @@ void main() {
       const isFrog = species === "frog";
       const isAxolotl = species === "axolotl";
       const isPanda = species === "panda";
-      this._surfaceProfile = isFrog || isAxolotl ? { rim: 0.22, grain: 8e-3, edgeDef: 0.36, roughness: 0.38 } : isParrot ? { rim: 0.18, grain: 0.014, edgeDef: 0.44, roughness: 0.78 } : { rim: 0.16, grain: 0.013, edgeDef: 0.42, roughness: 0.96 };
+      this._surfaceProfile = isFrog || isAxolotl ? { glossy: 0.22, grain: 4e-3, edgeDef: 0.34 } : isParrot ? { glossy: 0, grain: 0.011, edgeDef: 0.42 } : { glossy: 0, grain: 0.01, edgeDef: 0.38 };
       const primaryMat = this._toonMat(palette.primary);
       const secondaryMat = this._toonMat(palette.secondary);
       const earInnerMat = this._toonMat(palette.earInner);
-      const noseMat = this._toonMat(palette.nose, 0.32, 0.04, { rim: 0.12, grain: 0 });
+      const noseMat = this._toonMat(palette.nose, 0.32, 0.04, { glossy: 0.24, grain: 0, edgeDef: 0.22 });
       const blushMat = new MeshBasicMaterial({
         color: new Color(palette.blush),
         transparent: true,
@@ -28413,22 +28406,25 @@ void main() {
     configurePetStage(renderer, scene);
     const rig = new PetRig();
     rig.setAppearance("cat", "ginger", "glasses", { eyeColor: "emerald" });
-    rig.root.scale.set(1.48, 1.48, 1.48);
+    const pgScale = (viewport.clientWidth || 760) < 600 ? 1.28 : 1.88;
+    rig.root.scale.set(pgScale, pgScale, pgScale);
     scene.add(rig.root);
     scene.add(rig.shadowMesh);
     let viewW = 760;
-    let viewH = 368;
+    let viewH = 456;
     let camZ = 700;
     const syncPgSize = () => {
       const r = viewport.getBoundingClientRect();
       viewW = Math.max(280, r.width);
-      viewH = Math.max(240, r.height);
+      viewH = Math.max(260, r.height);
       camZ = viewH / 2 / Math.tan(MathUtils.degToRad(fov2 / 2));
       camera.aspect = viewW / viewH;
       camera.position.set(0, 0, camZ);
       camera.lookAt(0, 0, 0);
       camera.updateProjectionMatrix();
       renderer.setSize(viewW, viewH, false);
+      const s = viewW < 600 ? 1.28 : 1.88;
+      rig.root.scale.set(s, s, s);
     };
     syncPgSize();
     window.addEventListener("resize", syncPgSize);
@@ -28539,7 +28535,7 @@ void main() {
       const startX = petPos.x;
       const startY = petPos.y;
       const dist = Math.hypot(target.x - startX, target.y - startY);
-      targetYaw = target.x >= startX ? 0.22 : -0.22;
+      targetYaw = target.x >= startX ? 0.2 : -0.2;
       rig.triggerSquash(1.14, 0.86, 1.14);
       flight = {
         startX,
@@ -28547,8 +28543,8 @@ void main() {
         endX: target.x,
         endY: target.y,
         elapsed: 0,
-        duration: Math.max(0.58, Math.min(0.96, 0.44 + dist / 460)),
-        arc: Math.min(78, Math.max(34, dist * 0.24)),
+        duration: Math.max(0.88, Math.min(1.42, 0.72 + dist / 300)),
+        arc: Math.min(82, Math.max(38, dist * 0.24)),
         caption,
         onArrive: () => {
           targetYaw = 0.08;
@@ -28567,14 +28563,15 @@ void main() {
       setActiveCmd("apply");
       requestAnimationFrame(() => {
         const tApply = getLocalAnchor(applyBtn, 0.44, 0.14, 2);
-        jumpTo(tApply, "boop Easy Apply!", () => {
+        jumpTo(tApply, "clicking Easy Apply...", () => {
           applyBtn?.classList.add("lit");
           fireRing(tApply.x, tApply.y + 8);
           pdfSlot?.classList.add("lit");
           if (pdfState) pdfState.textContent = "Attached \u2713";
+          speakPg("Resume_2026.pdf attached \u2713");
           stepTimeout = setTimeout(() => {
             const tInput = getLocalAnchor(formInput, 0.36, 0, 2);
-            jumpTo(tInput, "typing cover...", () => {
+            jumpTo(tInput, "writing experience note...", () => {
               petState = "typing";
               formInput?.classList.add("lit");
               let charIdx = 0;
@@ -28583,17 +28580,16 @@ void main() {
                 if (formInput) formInput.textContent = job.note.slice(0, charIdx) + (charIdx < job.note.length ? "|" : "");
                 if (charIdx >= job.note.length) {
                   clearInterval(typeInterval);
+                  petState = "idle";
+                  speakPg("note ready \u2713");
                   stepTimeout = setTimeout(() => {
-                    if (!cycleNext) {
-                      petState = "idle";
-                      return;
-                    }
+                    if (!cycleNext) return;
                     runPopupSequence(true);
-                  }, 980);
+                  }, 1450);
                 }
-              }, 38);
+              }, 68);
             });
-          }, 880);
+          }, 1350);
         });
       });
     };
@@ -28604,7 +28600,7 @@ void main() {
       modalBackdrop?.classList.add("open");
       requestAnimationFrame(() => {
         const tModalTop = getLocalAnchor(modalBox, 0.66, 0, 4);
-        jumpTo(tModalTop, "climbed modal!", () => {
+        jumpTo(tModalTop, "climbing popup modal...", () => {
           petState = "idle";
           stepTimeout = setTimeout(() => {
             const tCont = getLocalAnchor(continueBtn, 0.48, 0.16, 2);
@@ -28615,7 +28611,7 @@ void main() {
                 if (finishSubmit) {
                   stepTimeout = setTimeout(() => {
                     const tSub = getLocalAnchor(submitBtn, 0.42, 0.08, 2);
-                    jumpTo(tSub, "Applied \u2713", () => {
+                    jumpTo(tSub, "Submitted application \u2713", () => {
                       fireRing(tSub.x, tSub.y + 8);
                       submitBtn?.classList.add("lit");
                       jobIdx = (jobIdx + 1) % JOBS.length;
@@ -28624,13 +28620,13 @@ void main() {
                       stepTimeout = setTimeout(() => {
                         petState = "idle";
                         if (autoPlay) runMessagesSequence(true);
-                      }, 1650);
+                      }, 2200);
                     });
-                  }, 620);
+                  }, 900);
                 }
-              }, 640);
+              }, 950);
             });
-          }, 1050);
+          }, 1650);
         });
       });
     };
@@ -28652,6 +28648,8 @@ void main() {
             if (msgInput) msgInput.textContent = replyText.slice(0, charIdx) + (charIdx < replyText.length ? "|" : "");
             if (charIdx >= replyText.length) {
               clearInterval(typeInterval);
+              petState = "idle";
+              speakPg("draft looks good!");
               stepTimeout = setTimeout(() => {
                 const tSend = getLocalAnchor(msgSend, 0.38, 0.06, 2);
                 jumpTo(tSend, "reply sent \u2713", () => {
@@ -28663,11 +28661,11 @@ void main() {
                   stepTimeout = setTimeout(() => {
                     petState = "idle";
                     if (cycleNext && autoPlay) runTextsSequence(true);
-                  }, 1650);
+                  }, 2200);
                 });
-              }, 820);
+              }, 1250);
             }
-          }, 36);
+          }, 68);
         });
       });
     };
@@ -28681,28 +28679,30 @@ void main() {
       if (textBtn2) textBtn2.textContent = "Send Text";
       requestAnimationFrame(() => {
         const tBtn1 = getLocalAnchor(textBtn1, 0.42, 0.08, 2);
-        jumpTo(tBtn1, "texted Alex \u2713", () => {
+        jumpTo(tBtn1, "sending follow-up to Alex...", () => {
           fireRing(tBtn1.x, tBtn1.y + 6);
           textCard1?.classList.add("lit");
           textBtn1?.classList.add("lit");
           if (textBadge1) textBadge1.textContent = "Sent \u2713";
           if (textBtn1) textBtn1.textContent = "Sent \u2713";
+          speakPg("texted Alex \u2713");
           stepTimeout = setTimeout(() => {
             const tBtn2 = getLocalAnchor(textBtn2, 0.42, 0.08, 2);
-            jumpTo(tBtn2, "texted Maya \u2713", () => {
+            jumpTo(tBtn2, "confirming Friday w/ Maya...", () => {
               fireRing(tBtn2.x, tBtn2.y + 6);
               textCard2?.classList.add("lit");
               textBtn2?.classList.add("lit");
               if (textBadge2) textBadge2.textContent = "Sent \u2713";
               if (textBtn2) textBtn2.textContent = "Sent \u2713";
+              speakPg("texted Maya \u2713");
               petState = "celebrate";
               rig.triggerSquash(0.84, 1.2, 0.84);
               stepTimeout = setTimeout(() => {
                 petState = "idle";
                 if (cycleNext && autoPlay) runApplySequence(true);
-              }, 1750);
+              }, 2300);
             });
-          }, 1050);
+          }, 1650);
         });
       });
     };
@@ -28772,8 +28772,8 @@ void main() {
         rig.root.position.set(wp.x, wp.y, wp.z);
         rig.shadowMesh.position.set(wp.x, wp.y + 1, wp.z - 2);
         if (bubbleEl) {
-          bubbleEl.style.left = `${Math.max(80, Math.min(viewW - 80, petPos.x))}px`;
-          bubbleEl.style.top = `${Math.max(28, petPos.y - 78)}px`;
+          bubbleEl.style.left = `${Math.max(92, Math.min(viewW - 92, petPos.x))}px`;
+          bubbleEl.style.top = `${Math.max(30, petPos.y - 98)}px`;
         }
         rig.update(dt, frameState, 0, petYaw * 0.6, 0);
       }
@@ -29163,7 +29163,6 @@ void main() {
       renderer.setSize(sw, sh, false);
       const ps = sw < 640 ? 0.92 : 1.18;
       shiba.rig.root.scale.set(ps, ps, ps);
-      bunny.rig.root.scale.set(ps, ps, ps);
     };
     const toWorld = (lx, ly) => {
       const halfH = Math.tan(MathUtils.degToRad(fov2 / 2)) * (camZ - 14);
@@ -29208,21 +29207,18 @@ void main() {
       }, ms);
     };
     const shiba = makeActor("shiba", "red_sesame", "bandana", 180, 0.24, "thinking", ["no $200/mo bills!", "1-click local \u2665", "ready to automate!"]);
-    const bunny = makeActor("bunny", "ivory", "sprout", 780, -0.26, "idle", ["real browser actions!", "hops over modals \u{1F43E}", "free to start \u2665"]);
     const cardCenterRel = (cardIdx) => {
       const card = cards[cardIdx];
-      if (!card || sw < 640) return sw * (cardIdx === 0 ? 0.24 : 0.78);
+      if (!card || sw < 640) return sw * 0.5;
       const sr = stage.getBoundingClientRect();
       const cr = card.getBoundingClientRect();
-      return cr.left - sr.left + cr.width * (cardIdx === 2 ? 0.25 : 0.75);
+      return cr.left - sr.left + cr.width * 0.72;
     };
     syncSize();
     shiba.x = shiba.targetX = cardCenterRel(0);
-    bunny.x = bunny.targetX = cardCenterRel(cards.length - 1);
     window.addEventListener("resize", () => {
       syncSize();
       shiba.targetX = cardCenterRel(activeCardIdx);
-      bunny.targetX = cardCenterRel(cards.length - 1);
     });
     let activeCardIdx = 0;
     const CARD_NOTES = ["free to start \u2665", "1-click setup!", "does real work!"];
@@ -29256,20 +29252,11 @@ void main() {
       const r = stage.getBoundingClientRect();
       if (r.bottom < -120 || r.top > (window.innerHeight || 900) + 120) return;
       const floorY = sh - 10;
-      for (const [idx, actor] of [shiba, bunny].entries()) {
-        if (idx === 1 && sw < 640) {
-          actor.rig.root.visible = false;
-          actor.rig.shadowMesh.visible = false;
-          actor.hb.style.display = "none";
-          continue;
-        }
-        actor.rig.root.visible = true;
-        actor.rig.shadowMesh.visible = true;
-        actor.hb.style.display = "block";
+      for (const actor of [shiba]) {
         const dx = actor.targetX - actor.x;
         const moving = Math.abs(dx) > 4;
         actor.x += dx * Math.min(1, dt * 4.5);
-        if (!moving) actor.targetYaw = idx === 0 ? 0.22 : -0.24;
+        if (!moving) actor.targetYaw = 0.2;
         actor.yaw += (actor.targetYaw - actor.yaw) * Math.min(1, dt * 8);
         actor.rig.root.rotation.y = actor.yaw;
         const wp = toWorld(actor.x, floorY);
