@@ -28804,7 +28804,7 @@ void main() {
         rig.shadowMesh.position.set(wp.x, wp.y + 1, wp.z - 2);
         if (bubbleEl) {
           bubbleEl.style.left = `${Math.max(92, Math.min(viewW - 92, petPos.x))}px`;
-          bubbleEl.style.top = `${Math.max(8, petPos.y - 108)}px`;
+          bubbleEl.style.top = `${Math.max(32, petPos.y - 102)}px`;
         }
         rig.update(dt, frameState, 0, petYaw * 0.6, 0);
       }

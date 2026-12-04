@@ -2441,8 +2441,8 @@ body.privacy-shielded .team-photo-veil {
   }
   .playground-viewport {
     height: auto;
-    min-height: 350px;
-    padding: 14px 12px 68px;
+    min-height: 365px;
+    padding: 38px 12px 68px;
   }
   .pg-detail-col {
     padding: 14px;
