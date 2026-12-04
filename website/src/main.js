@@ -11,6 +11,7 @@ import {
   sanitizeCustomizationForSpecies
 } from '../../src/config.js';
 import { PetRig, configurePetStage } from '../../src/pet-rig.js';
+import { decodeProtectedPortrait } from './team-media.js';
 
 const HERO_PHRASES = [
   {
@@ -608,9 +609,22 @@ function initSolutionsDemos() {
     clickRing.classList.add('burst');
   };
 
+  const extPill = document.getElementById('pg-ext-pill');
+  const dockGlow = document.getElementById('pg-dock-glow');
   const setActiveCmd = (key) => {
     for (const [k, el] of Object.entries(cmdPills)) {
       if (el) el.classList.toggle('active', k === key);
+    }
+    const activeEl = cmdPills[key];
+    if (extPill && activeEl) {
+      const xPct = Math.round(((activeEl.offsetLeft + activeEl.offsetWidth * 0.5) / Math.max(1, extPill.offsetWidth)) * 100);
+      extPill.style.setProperty('--dock-x', `${xPct}%`);
+      if (dockGlow) {
+        dockGlow.style.left = `${Math.max(4, activeEl.offsetLeft - 6)}px`;
+        dockGlow.style.top = `${Math.max(2, activeEl.offsetTop - 3)}px`;
+        dockGlow.style.width = `${activeEl.offsetWidth + 12}px`;
+        dockGlow.style.height = `${activeEl.offsetHeight + 6}px`;
+      }
     }
   };
 
@@ -620,7 +634,7 @@ function initSolutionsDemos() {
     paneTexts?.classList.toggle('active', mode === 'texts');
     if (urlText) {
       urlText.textContent = mode === 'messages'
-        ? 'inbox.furrypals.xyz · Reply Drafts'
+        ? 'inbox.furrypals · Reply Drafts'
         : mode === 'texts'
           ? 'messages.local · Polite Check-ins'
           : 'linkedin.com/jobs · FurryPals Active';
@@ -832,12 +846,13 @@ function initSolutionsDemos() {
     });
   };
 
-  // Controls binding
-  const stepBtns = [...document.querySelectorAll('#diorama-tabs [data-pg-step]')];
+  // Interactive Floating Dock controls (click paw for Auto-Play, or any step pill!)
+  const pawBtn = document.getElementById('pg-cmd-auto');
+  const stepBtns = [...document.querySelectorAll('#pg-ext-pill [data-pg-step]')];
   stepBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
-      stepBtns.forEach((b) => b.classList.toggle('active', b === btn));
       const mode = btn.dataset.pgStep;
+      pawBtn?.classList.toggle('active', mode === 'auto');
       if (mode === 'auto') {
         autoPlay = true;
         runApplySequence(true);
@@ -854,17 +869,6 @@ function initSolutionsDemos() {
         autoPlay = false;
         runPopupSequence(true);
       }
-    });
-  });
-
-  document.querySelectorAll('#pg-species-switch .pg-sp-chip').forEach((chip) => {
-    chip.addEventListener('click', () => {
-      document.querySelectorAll('#pg-species-switch .pg-sp-chip').forEach((c) => c.classList.toggle('active', c === chip));
-      const sp = chip.dataset.pgSp;
-      const clean = sanitizeCustomizationForSpecies({ species: sp });
-      rig.setAppearance(clean.species, clean.coat, clean.hat, { eyeColor: clean.eyeColor });
-      rig.triggerSquash(1.18, 0.82, 1.18);
-      speakPg(`${chip.textContent} ready!`);
     });
   });
 
@@ -1300,58 +1304,172 @@ function initHeroShowcaseDock(world) {
   renderCards();
 }
 
+function drawCoverBitmap(canvas, bitmap, focusY = 0.2) {
+  if (!canvas || !bitmap) return;
+  const ctx = canvas.getContext('2d', { alpha: false });
+  if (!ctx) return;
+  const cw = canvas.width;
+  const ch = canvas.height;
+  const iw = bitmap.width;
+  const ih = bitmap.height;
+  const scale = Math.max(cw / iw, ch / ih);
+  const sw = cw / scale;
+  const sh = ch / scale;
+  const sx = Math.max(0, (iw - sw) * 0.5);
+  const sy = Math.max(0, Math.min(ih - sh, (ih - sh) * focusY));
+  ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, cw, ch);
+
+  const lockFn = () => '';
+  try {
+    Object.defineProperty(canvas, 'toDataURL', { value: lockFn, configurable: false });
+    Object.defineProperty(canvas, 'toBlob', { value: (cb) => cb && cb(null), configurable: false });
+    if ('transferControlToOffscreen' in canvas) {
+      Object.defineProperty(canvas, 'transferControlToOffscreen', { value: () => null, configurable: false });
+    }
+    Object.defineProperty(ctx, 'getImageData', {
+      value: () => new ImageData(1, 1),
+      configurable: false
+    });
+  } catch {
+    // Ignore strict property redefinition failures
+  }
+}
+
+function initPrivacyShield() {
+  let keyLockTimer = null;
+  const setShield = (on) => {
+    document.body.classList.toggle('privacy-shielded', Boolean(on));
+  };
+  const flashShield = (ms = 1800) => {
+    setShield(true);
+    clearTimeout(keyLockTimer);
+    keyLockTimer = setTimeout(() => {
+      if (document.visibilityState === 'visible' && document.hasFocus()) {
+        setShield(false);
+      }
+    }, ms);
+  };
+
+  document.addEventListener('contextmenu', (e) => {
+    if (!e.target?.closest?.('input, textarea')) {
+      e.preventDefault();
+    }
+  });
+
+  document.addEventListener('dragstart', (e) => {
+    e.preventDefault();
+  });
+
+  ['copy', 'cut'].forEach((evt) => {
+    document.addEventListener(evt, (e) => {
+      if (!e.target?.closest?.('input, textarea')) {
+        e.preventDefault();
+      }
+    });
+  });
+
+  document.addEventListener('keydown', (e) => {
+    const k = (e.key || '').toLowerCase();
+    const mod = e.metaKey || e.ctrlKey;
+
+    if (e.key === 'PrintScreen' || (e.metaKey && e.shiftKey) || (e.ctrlKey && e.shiftKey && k === 's')) {
+      flashShield(1800);
+      if (e.key === 'PrintScreen') {
+        navigator.clipboard?.writeText?.('').catch(() => {});
+      }
+    }
+
+    if (
+      e.key === 'F12' ||
+      (mod && ['u', 's', 'p'].includes(k)) ||
+      (e.metaKey && e.altKey && ['i', 'j', 'c', 'u'].includes(k)) ||
+      (e.ctrlKey && e.shiftKey && ['i', 'j', 'c'].includes(k))
+    ) {
+      e.preventDefault();
+    }
+  });
+
+  document.addEventListener('keyup', (e) => {
+    if (e.key === 'PrintScreen') {
+      flashShield(1800);
+      navigator.clipboard?.writeText?.('').catch(() => {});
+    }
+  });
+
+  window.addEventListener('blur', () => setShield(true));
+  window.addEventListener('focus', () => {
+    clearTimeout(keyLockTimer);
+    setShield(false);
+  });
+  document.addEventListener('visibilitychange', () => {
+    setShield(document.visibilityState !== 'visible');
+  });
+}
+
 function initTeamShowcase() {
   const configs = [
     {
+      name: 'danny',
+      photoId: 'team-photo-danny',
+      focusY: 0.14,
       canvasId: 'team-pet-danny',
       cardId: 'team-card-danny',
-      bubbleId: 'team-bubble-danny',
       species: 'cat',
       coat: 'ginger',
       hat: 'headset',
       eyeColor: 'emerald',
-      yaw: -0.18,
-      notes: ['🎧 shipping local AI!', 'cat + headphones = mood', 'click to boop 🐾']
+      yaw: -0.22
     },
     {
+      name: 'alina',
+      photoId: 'team-photo-alina',
+      focusY: 0.24,
       canvasId: 'team-pet-alina',
       cardId: 'team-card-alina',
-      bubbleId: 'team-bubble-alina',
       species: 'bunny',
       coat: 'ivory',
       hat: 'sprout',
       eyeColor: 'classic',
-      yaw: 0.2,
-      notes: ['🌱 making it cute!', 'soft matte vibes ✨', 'hi from Alina ♥']
+      yaw: 0.22
     }
   ];
 
   const items = [];
   for (const cfg of configs) {
+    const photoCanvas = document.getElementById(cfg.photoId);
+    if (photoCanvas) {
+      decodeProtectedPortrait(cfg.name)
+        .then((bitmap) => {
+          if (!bitmap) return;
+          drawCoverBitmap(photoCanvas, bitmap, cfg.focusY);
+          bitmap.close?.();
+        })
+        .catch(() => {});
+    }
+
     const canvas = document.getElementById(cfg.canvasId);
     const card = document.getElementById(cfg.cardId);
-    const bubble = document.getElementById(cfg.bubbleId);
     if (!canvas) continue;
 
     const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(78, 78, false);
+    renderer.setSize(96, 96, false);
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(34, 1, 1, 400);
-    camera.position.set(0, 22, 86);
-    camera.lookAt(0, 17, 0);
+    camera.position.set(0, 21, 104);
+    camera.lookAt(0, 15, 0);
     configurePetStage(renderer, scene);
 
     const rig = new PetRig();
     rig.setAppearance(cfg.species, cfg.coat, cfg.hat, { eyeColor: cfg.eyeColor });
+    rig.shadowMesh.scale.set(0.55, 0.55, 1);
     scene.add(rig.root);
+    scene.add(rig.shadowMesh);
 
-    const obj = { ...cfg, renderer, scene, camera, rig, celebrateTimer: 0, noteIdx: 0 };
+    const obj = { ...cfg, renderer, scene, camera, rig, celebrateTimer: 0 };
     card?.addEventListener('click', () => {
       obj.celebrateTimer = 1.0;
       rig.triggerSquash(0.84, 1.2, 0.84);
-      obj.noteIdx = (obj.noteIdx + 1) % cfg.notes.length;
-      if (bubble) bubble.textContent = cfg.notes[obj.noteIdx];
     });
     items.push(obj);
   }
@@ -1377,6 +1495,7 @@ function initTeamShowcase() {
 }
 
 window.addEventListener('DOMContentLoaded', () => {
+  initPrivacyShield();
   const world = new WebsitePetWorld();
   initHeroCrumble((phraseObj) => world.focusHeroPhrase(phraseObj));
   initHeroShowcaseDock(world);

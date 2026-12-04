@@ -1401,7 +1401,7 @@ section {
 .pg-ext-pill {
   position: absolute;
   left: 50%;
-  bottom: 12px;
+  bottom: 14px;
   transform: translateX(-50%);
   z-index: 16;
   display: inline-flex;
@@ -1409,32 +1409,69 @@ section {
   gap: 6px;
   padding: 5px 10px 5px 7px;
   border-radius: 999px;
-  background: linear-gradient(90deg, #2563eb 0%, #ffffff 36%);
+  overflow: hidden;
+  background:
+    radial-gradient(155px 78px at var(--dock-x, 22%) 50%, rgba(37, 99, 235, 0.36) 0%, rgba(56, 189, 248, 0.2) 52%, transparent 88%),
+    #ffffff;
   border: 1px solid var(--border);
-  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.14);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+  transition: background-position 420ms ease;
+}
+
+.pg-dock-glow {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 36px;
+  width: 78px;
+  border-radius: 999px;
+  background: linear-gradient(120deg, rgba(37, 99, 235, 0.26), rgba(56, 189, 248, 0.34));
+  box-shadow: 0 0 18px rgba(37, 99, 235, 0.28);
+  transition: left 480ms cubic-bezier(0.22, 1, 0.36, 1), width 480ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+  z-index: 0;
 }
 
 .pg-pill-paw {
-  width: 24px;
-  height: 24px;
+  position: relative;
+  z-index: 1;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.25);
+  border: 1px solid rgba(37, 99, 235, 0.2);
+  background: rgba(239, 246, 255, 0.9);
   display: grid;
   place-items: center;
   font-size: 12px;
+  cursor: pointer;
+  transition: transform 140ms ease, background 160ms ease;
+}
+
+.pg-pill-paw.active {
+  background: #2563eb;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);
 }
 
 .pg-pill-cmd {
+  position: relative;
+  z-index: 1;
+  font-family: var(--font-sans);
   font-size: 11px;
   font-weight: 600;
-  padding: 4px 9px;
+  padding: 5px 10px;
   border-radius: 999px;
+  border: none;
+  background: transparent;
   color: var(--muted);
+  cursor: pointer;
+  transition: color 180ms ease, background 220ms ease, box-shadow 220ms ease;
 }
 
 .pg-pill-cmd.active {
   background: #0f172a;
   color: #ffffff;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.24);
 }
 
 #playground-pet-canvas {
@@ -1730,62 +1767,95 @@ section {
   width: 138px;
   height: 152px;
   flex-shrink: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.team-photo {
+.team-photo-frame {
+  position: relative;
   width: 100%;
   height: 100%;
   border-radius: 20px;
-  object-fit: cover;
+  overflow: hidden;
   border: 2px solid #ffffff;
   box-shadow: 0 14px 32px rgba(15, 23, 42, 0.14);
+  background: #e2e8f0;
 }
 
-.danny-photo {
-  object-position: 50% 14%;
-}
-
-.alina-photo {
-  object-position: 50% 24%;
-}
-
-.team-pet-medallion {
-  position: absolute;
-  right: -14px;
-  bottom: -10px;
-  width: 78px;
-  height: 78px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 50% 28%, #ffffff 0%, #e8f1ff 100%);
-  border: 3px solid #ffffff;
-  box-shadow: 0 12px 26px rgba(15, 23, 42, 0.2);
-  overflow: hidden;
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.team-card:hover .team-pet-medallion {
-  transform: translateY(-4px) scale(1.06);
-}
-
-.team-pet-medallion canvas {
+.team-photo-canvas {
   width: 100%;
   height: 100%;
   display: block;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
+  transition: filter 140ms ease, opacity 140ms ease;
 }
 
-.team-pet-pill {
+.team-photo-veil {
   position: absolute;
-  left: 8px;
-  top: -10px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: #0f172a;
-  color: #ffffff;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: background 140ms ease, backdrop-filter 140ms ease;
+}
+
+.team-photo-veil span {
+  opacity: 0;
   font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 500;
-  white-space: nowrap;
-  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.2);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.85);
+  transition: opacity 140ms ease;
+}
+
+body.privacy-shielded .team-photo-canvas {
+  opacity: 0 !important;
+  filter: blur(28px);
+}
+
+body.privacy-shielded .team-photo-veil {
+  background: rgba(15, 23, 42, 0.82);
+  backdrop-filter: blur(18px);
+}
+
+body.privacy-shielded .team-photo-veil span {
+  opacity: 1;
+}
+
+.team-pet-stage {
+  position: absolute;
+  right: -28px;
+  bottom: -14px;
+  width: 96px;
+  height: 96px;
+  z-index: 4;
+  pointer-events: none;
+  filter: drop-shadow(0 8px 14px rgba(15, 23, 42, 0.18));
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.team-card:hover .team-pet-stage {
+  transform: translateY(-4px) scale(1.06);
+}
+
+.team-pet-stage canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
 .team-info {
@@ -2241,8 +2311,7 @@ section {
   .pg-ext-pill {
     width: calc(100% - 20px);
     max-width: 100%;
-    border-radius: 12px;
-    background: #ffffff;
+    border-radius: 16px;
     justify-content: center;
     flex-wrap: wrap;
     padding: 5px 8px;
@@ -2250,20 +2319,13 @@ section {
     bottom: 10px;
   }
   .pg-pill-paw {
-    display: none;
+    width: 22px;
+    height: 22px;
   }
   .pg-pill-cmd {
     font-size: 10px;
-    padding: 3px 7px;
+    padding: 4px 7px;
     white-space: nowrap;
-  }
-  .playground-controls {
-    padding: 10px 12px;
-  }
-  .diorama-tab,
-  .pg-sp-chip {
-    font-size: 11px;
-    padding: 4px 9px;
   }
   .studio-card {
     padding: 18px 14px;
@@ -2322,6 +2384,15 @@ section {
     gap: 6px;
     padding-top: 16px;
     font-size: 11px;
+  }
+}
+
+@media print {
+  body,
+  .team-photo-canvas,
+  #team {
+    display: none !important;
+    visibility: hidden !important;
   }
 }
 

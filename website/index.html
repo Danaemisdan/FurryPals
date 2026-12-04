@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>furrypals — Let Your AI Pals Apply, Reply &amp; Automate</title>
-  <link rel="stylesheet" href="./styles.css?v=18" />
+  <link rel="stylesheet" href="./styles.css?v=20" />
 </head>
 <body>
   <div class="pixel-grid-bg"></div>
@@ -362,36 +362,20 @@
               </div>
             </div>
 
-            <!-- Floating Extension Pill Inside Browser -->
-            <div class="pg-ext-pill">
-              <span class="pg-pill-paw">🐾</span>
-              <span class="pg-pill-cmd active" id="pg-cmd-apply">Apply Jobs</span>
-              <span class="pg-pill-cmd" id="pg-cmd-msg">Reply Messages</span>
-              <span class="pg-pill-cmd" id="pg-cmd-text">Text Follow-Ups</span>
-              <span class="pg-pill-cmd" id="pg-cmd-popup">Climb Popups</span>
+            <!-- Floating Extension Dock Inside Browser (Gradient sweeps dynamically with active pet step!) -->
+            <div class="pg-ext-pill" id="pg-ext-pill">
+              <span class="pg-dock-glow" id="pg-dock-glow" aria-hidden="true"></span>
+              <button type="button" class="pg-pill-paw active" id="pg-cmd-auto" data-pg-step="auto" title="Auto-Play All">🐾</button>
+              <button type="button" class="pg-pill-cmd active" id="pg-cmd-apply" data-pg-step="apply">Apply Jobs</button>
+              <button type="button" class="pg-pill-cmd" id="pg-cmd-msg" data-pg-step="messages">Reply Messages</button>
+              <button type="button" class="pg-pill-cmd" id="pg-cmd-text" data-pg-step="texts">Text Follow-Ups</button>
+              <button type="button" class="pg-pill-cmd" id="pg-cmd-popup" data-pg-step="popup">Climb Popups</button>
             </div>
 
             <!-- Real 3D WebGL Pet & Bubble inside Playground -->
             <canvas id="playground-pet-canvas"></canvas>
             <div class="pg-pet-bubble" id="pg-pet-bubble">ready to help!</div>
             <div class="pg-click-ring" id="pg-click-ring"></div>
-          </div>
-
-          <div class="playground-controls">
-            <div class="pg-action-btns" id="diorama-tabs">
-              <button class="diorama-tab active" data-pg-step="auto">Auto-Play All</button>
-              <button class="diorama-tab" data-pg-step="apply">1. Apply Jobs</button>
-              <button class="diorama-tab" data-pg-step="messages">2. Reply Messages</button>
-              <button class="diorama-tab" data-pg-step="texts">3. Text Follow-Ups</button>
-              <button class="diorama-tab" data-pg-step="popup">4. Climb Popups</button>
-            </div>
-            <div class="pg-species-switch" id="pg-species-switch">
-              <span>Worker:</span>
-              <button class="pg-sp-chip active" data-pg-sp="cat">Cat</button>
-              <button class="pg-sp-chip" data-pg-sp="panda">Panda</button>
-              <button class="pg-sp-chip" data-pg-sp="shiba">Shiba</button>
-              <button class="pg-sp-chip" data-pg-sp="dog">Puppy</button>
-            </div>
           </div>
         </div>
 
@@ -469,11 +453,13 @@
         <div class="team-grid">
           <article class="team-card arch-card" id="team-card-danny">
             <div class="team-photo-wrap">
-              <img src="./assets/danny.jpg" alt="Danny, Co-Founder of FurryPals" class="team-photo danny-photo" />
-              <div class="team-pet-medallion" title="Tap Danny's Cat!">
+              <div class="team-photo-frame" aria-label="Danny, Co-Founder of FurryPals">
+                <canvas id="team-photo-danny" class="team-photo-canvas" width="276" height="304"></canvas>
+                <div class="team-photo-veil" aria-hidden="true"><span>Protected</span></div>
+              </div>
+              <div class="team-pet-stage" title="Tap Danny's Cat!">
                 <canvas id="team-pet-danny"></canvas>
               </div>
-              <span class="team-pet-pill" id="team-bubble-danny">🎧 shipping local AI!</span>
             </div>
             <div class="team-info">
               <div class="team-name-row">
@@ -487,11 +473,13 @@
 
           <article class="team-card arch-card" id="team-card-alina">
             <div class="team-photo-wrap">
-              <img src="./assets/alina.jpg" alt="Alina, Co-Founder of FurryPals" class="team-photo alina-photo" />
-              <div class="team-pet-medallion" title="Tap Alina's Bunny!">
+              <div class="team-photo-frame" aria-label="Alina, Co-Founder of FurryPals">
+                <canvas id="team-photo-alina" class="team-photo-canvas" width="276" height="304"></canvas>
+                <div class="team-photo-veil" aria-hidden="true"><span>Protected</span></div>
+              </div>
+              <div class="team-pet-stage" title="Tap Alina's Bunny!">
                 <canvas id="team-pet-alina"></canvas>
               </div>
-              <span class="team-pet-pill" id="team-bubble-alina">🌱 making it cute!</span>
             </div>
             <div class="team-info">
               <div class="team-name-row">
@@ -599,6 +587,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=18"></script>
+  <script src="./app.js?v=20"></script>
 </body>
 </html>
