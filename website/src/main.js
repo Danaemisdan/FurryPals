@@ -1142,7 +1142,7 @@ function initHeroShowcaseDock(world) {
       body: 'Easy Apply submitted with tailored CV PDF.',
       badge: 'L',
       badgeColor: '#2563eb',
-      meta: 'Free to start',
+      meta: 'Free extension',
       petNote: 'Easy Apply sent to Stripe!'
     },
     {
