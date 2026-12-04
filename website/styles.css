@@ -1710,6 +1710,123 @@ section {
   background: var(--surface-muted);
 }
 
+/* TEAM SECTION */
+.team-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.team-card {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 24px;
+  cursor: pointer;
+}
+
+.team-photo-wrap {
+  position: relative;
+  width: 138px;
+  height: 152px;
+  flex-shrink: 0;
+}
+
+.team-photo {
+  width: 100%;
+  height: 100%;
+  border-radius: 20px;
+  object-fit: cover;
+  border: 2px solid #ffffff;
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.14);
+}
+
+.danny-photo {
+  object-position: 50% 14%;
+}
+
+.alina-photo {
+  object-position: 50% 24%;
+}
+
+.team-pet-medallion {
+  position: absolute;
+  right: -14px;
+  bottom: -10px;
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 28%, #ffffff 0%, #e8f1ff 100%);
+  border: 3px solid #ffffff;
+  box-shadow: 0 12px 26px rgba(15, 23, 42, 0.2);
+  overflow: hidden;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.team-card:hover .team-pet-medallion {
+  transform: translateY(-4px) scale(1.06);
+}
+
+.team-pet-medallion canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.team-pet-pill {
+  position: absolute;
+  left: 8px;
+  top: -10px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #0f172a;
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.2);
+}
+
+.team-info {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.team-name-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.team-name-row h3 {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.team-role-pill {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
+.team-pal-tag {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted-2);
+  margin-top: 2px;
+}
+
 /* Install Modal */
 .modal-backdrop {
   position: fixed;
@@ -1948,7 +2065,8 @@ section {
   .grid-3,
   .studio-card,
   .pg-page-grid,
-  .pg-text-grid {
+  .pg-text-grid,
+  .team-grid {
     grid-template-columns: 1fr;
   }
   .fp-footer {
@@ -2166,6 +2284,18 @@ section {
   .studio-actions > * {
     width: 100%;
     justify-content: center;
+  }
+  .team-card {
+    flex-direction: column;
+    text-align: center;
+    padding: 22px 16px;
+    gap: 18px;
+  }
+  .team-name-row {
+    justify-content: center;
+  }
+  .team-photo-wrap {
+    margin: 0 auto;
   }
   .fp-footer {
     padding: 26px 18px 22px;

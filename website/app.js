@@ -29139,6 +29139,76 @@ void main() {
     });
     renderCards();
   }
+  function initTeamShowcase() {
+    const configs = [
+      {
+        canvasId: "team-pet-danny",
+        cardId: "team-card-danny",
+        bubbleId: "team-bubble-danny",
+        species: "cat",
+        coat: "ginger",
+        hat: "headset",
+        eyeColor: "emerald",
+        yaw: -0.18,
+        notes: ["\u{1F3A7} shipping local AI!", "cat + headphones = mood", "click to boop \u{1F43E}"]
+      },
+      {
+        canvasId: "team-pet-alina",
+        cardId: "team-card-alina",
+        bubbleId: "team-bubble-alina",
+        species: "bunny",
+        coat: "ivory",
+        hat: "sprout",
+        eyeColor: "classic",
+        yaw: 0.2,
+        notes: ["\u{1F331} making it cute!", "soft matte vibes \u2728", "hi from Alina \u2665"]
+      }
+    ];
+    const items = [];
+    for (const cfg of configs) {
+      const canvas = document.getElementById(cfg.canvasId);
+      const card = document.getElementById(cfg.cardId);
+      const bubble = document.getElementById(cfg.bubbleId);
+      if (!canvas) continue;
+      const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(78, 78, false);
+      const scene = new Scene();
+      const camera = new PerspectiveCamera(34, 1, 1, 400);
+      camera.position.set(0, 22, 86);
+      camera.lookAt(0, 17, 0);
+      configurePetStage(renderer, scene);
+      const rig = new PetRig();
+      rig.setAppearance(cfg.species, cfg.coat, cfg.hat, { eyeColor: cfg.eyeColor });
+      scene.add(rig.root);
+      const obj = { ...cfg, renderer, scene, camera, rig, celebrateTimer: 0, noteIdx: 0 };
+      card?.addEventListener("click", () => {
+        obj.celebrateTimer = 1;
+        rig.triggerSquash(0.84, 1.2, 0.84);
+        obj.noteIdx = (obj.noteIdx + 1) % cfg.notes.length;
+        if (bubble) bubble.textContent = cfg.notes[obj.noteIdx];
+      });
+      items.push(obj);
+    }
+    if (!items.length) return;
+    let prev = performance.now();
+    function animateTeam(now) {
+      requestAnimationFrame(animateTeam);
+      const dt = Math.min(0.05, Math.max(1e-3, (now - prev) / 1e3));
+      prev = now;
+      for (const item of items) {
+        let st = "idle";
+        if (item.celebrateTimer > 0) {
+          item.celebrateTimer = Math.max(0, item.celebrateTimer - dt);
+          st = "celebrate";
+        }
+        item.rig.root.rotation.y = item.yaw + Math.sin(now * 13e-4) * 0.14;
+        item.rig.update(dt, st, 0, 0, 0);
+        item.renderer.render(item.scene, item.camera);
+      }
+    }
+    requestAnimationFrame(animateTeam);
+  }
   window.addEventListener("DOMContentLoaded", () => {
     const world = new WebsitePetWorld();
     initHeroCrumble((phraseObj) => world.focusHeroPhrase(phraseObj));
@@ -29146,6 +29216,7 @@ void main() {
     initSolutionsDemos(world);
     initCustomStudio(world);
     initChromeUiExtras();
+    initTeamShowcase();
   });
 })();
 /*! Bundled license information:
