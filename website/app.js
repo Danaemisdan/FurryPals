@@ -29226,25 +29226,34 @@ void main() {
     document.addEventListener("keydown", (e) => {
       const k = (e.key || "").toLowerCase();
       const mod = e.metaKey || e.ctrlKey;
-      if (e.key === "PrintScreen" || e.metaKey && e.shiftKey || e.ctrlKey && e.shiftKey && k === "s") {
-        flashShield(1800);
+      if (e.key === "PrintScreen" || e.key === "Meta" || e.key === "OS" || e.metaKey && e.shiftKey || e.ctrlKey && e.shiftKey && ["s", "3", "4", "5"].includes(k) || e.metaKey && e.altKey && k === "r" || e.metaKey && k === "g") {
+        const holdMs = e.key === "PrintScreen" || e.shiftKey || e.altKey ? 2400 : 1200;
+        flashShield(holdMs);
         if (e.key === "PrintScreen") {
           navigator.clipboard?.writeText?.("").catch(() => {
           });
         }
       }
       if (e.key === "F12" || mod && ["u", "s", "p"].includes(k) || e.metaKey && e.altKey && ["i", "j", "c", "u"].includes(k) || e.ctrlKey && e.shiftKey && ["i", "j", "c"].includes(k)) {
+        flashShield(2e3);
         e.preventDefault();
       }
     });
     document.addEventListener("keyup", (e) => {
       if (e.key === "PrintScreen") {
-        flashShield(1800);
+        flashShield(2400);
         navigator.clipboard?.writeText?.("").catch(() => {
         });
       }
     });
+    document.addEventListener("touchstart", (e) => {
+      if ((e.touches?.length || 0) >= 3) {
+        flashShield(2400);
+      }
+    }, { passive: true });
     window.addEventListener("blur", () => setShield(true));
+    window.addEventListener("pagehide", () => setShield(true));
+    document.addEventListener("freeze", () => setShield(true));
     window.addEventListener("focus", () => {
       clearTimeout(keyLockTimer);
       setShield(false);
@@ -29265,7 +29274,7 @@ void main() {
         coat: "ginger",
         hat: "headset",
         eyeColor: "emerald",
-        yaw: -0.22
+        yaw: -0.06
       },
       {
         name: "alina",
@@ -29277,9 +29286,15 @@ void main() {
         coat: "ivory",
         hat: "sprout",
         eyeColor: "classic",
-        yaw: 0.22
+        yaw: 0.06
       }
     ];
+    const pointer = { x: window.innerWidth * 0.5, y: window.innerHeight * 0.5, active: false };
+    window.addEventListener("pointermove", (e) => {
+      pointer.x = e.clientX;
+      pointer.y = e.clientY;
+      pointer.active = true;
+    }, { passive: true });
     const items = [];
     for (const cfg of configs) {
       const photoCanvas = document.getElementById(cfg.photoId);
@@ -29294,20 +29309,24 @@ void main() {
       const canvas = document.getElementById(cfg.canvasId);
       const card = document.getElementById(cfg.cardId);
       if (!canvas) continue;
+      const stageW = 120;
+      const stageH = 150;
       const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      renderer.setSize(96, 96, false);
+      renderer.setSize(stageW, stageH, false);
       const scene = new Scene();
-      const camera = new PerspectiveCamera(34, 1, 1, 400);
-      camera.position.set(0, 21, 104);
-      camera.lookAt(0, 15, 0);
+      const camera = new PerspectiveCamera(32, stageW / stageH, 1, 400);
+      camera.position.set(0, 25, 122);
+      camera.lookAt(0, 24, 0);
       configurePetStage(renderer, scene);
       const rig = new PetRig();
       rig.setAppearance(cfg.species, cfg.coat, cfg.hat, { eyeColor: cfg.eyeColor });
-      rig.shadowMesh.scale.set(0.55, 0.55, 1);
+      rig.root.scale.set(1.14, 1.14, 1.14);
+      rig.root.rotation.y = cfg.yaw;
+      rig.shadowMesh.scale.set(0.62, 0.62, 1);
       scene.add(rig.root);
       scene.add(rig.shadowMesh);
-      const obj = { ...cfg, renderer, scene, camera, rig, celebrateTimer: 0 };
+      const obj = { ...cfg, canvas, renderer, scene, camera, rig, celebrateTimer: 0, lookYaw: 0, lookPitch: 0 };
       card?.addEventListener("click", () => {
         obj.celebrateTimer = 1;
         rig.triggerSquash(0.84, 1.2, 0.84);
@@ -29326,8 +29345,17 @@ void main() {
           item.celebrateTimer = Math.max(0, item.celebrateTimer - dt);
           st = "celebrate";
         }
-        item.rig.root.rotation.y = item.yaw + Math.sin(now * 13e-4) * 0.14;
-        item.rig.update(dt, st, 0, 0, 0);
+        if (pointer.active) {
+          const rect = item.canvas.getBoundingClientRect();
+          const cx = rect.left + rect.width * 0.5;
+          const cy = rect.top + rect.height * 0.45;
+          const targetYaw = Math.max(-0.46, Math.min(0.46, (pointer.x - cx) / 260 * 0.46));
+          const targetPitch = Math.max(-0.14, Math.min(0.28, (pointer.y - cy) / 280 * 0.28));
+          item.lookYaw += (targetYaw - item.lookYaw) * Math.min(1, dt * 10);
+          item.lookPitch += (targetPitch - item.lookPitch) * Math.min(1, dt * 10);
+        }
+        item.rig.root.rotation.y = item.yaw;
+        item.rig.update(dt, st, 0, item.lookYaw, item.lookPitch);
         item.renderer.render(item.scene, item.camera);
       }
     }
