@@ -26505,16 +26505,16 @@ void main() {
       this.squashVel = new Vector3(0, 0, 0);
     }
     _toonMat(color, roughness = 0.96, metalness = 0, matOpts = {}) {
-      const rimStrength = matOpts.rim ?? this._surfaceProfile?.rim ?? 0.14;
-      const grainAmp = matOpts.grain ?? this._surfaceProfile?.grain ?? 0.012;
-      const edgeDef = matOpts.edgeDef ?? this._surfaceProfile?.edgeDef ?? 0.08;
+      const rimStrength = matOpts.rim ?? this._surfaceProfile?.rim ?? 0.16;
+      const grainAmp = matOpts.grain ?? this._surfaceProfile?.grain ?? 0.014;
+      const edgeDef = matOpts.edgeDef ?? this._surfaceProfile?.edgeDef ?? 0.44;
       const mat = new MeshStandardMaterial({
         color: new Color(color),
         roughness: matOpts.roughness ?? roughness,
         metalness
       });
       if (rimStrength > 0 || grainAmp > 0 || edgeDef > 0) {
-        mat.customProgramCacheKey = () => `plush-cute-v2-${rimStrength}-${grainAmp}-${edgeDef}`;
+        mat.customProgramCacheKey = () => `cel-pixel-cartoon-v3-${rimStrength}-${grainAmp}-${edgeDef}`;
         mat.onBeforeCompile = (shader) => {
           shader.uniforms.uFurRim = { value: rimStrength };
           shader.uniforms.uGrainAmp = { value: grainAmp };
@@ -26537,26 +26537,36 @@ void main() {
             float ndotv = clamp(dot(nNorm, nViewDir), 0.0, 1.0);
             float invN = 1.0 - ndotv;
 
-            // Gentle plush subsurface lift so light fur stays clean & creamy instead of muddy gray
+            // Subtle 2x2 screen-space pixel-art Bayer matrix for cozy pixel-cartoon texture
+            vec2 pxCell = mod(floor(gl_FragCoord.xy * 0.5), 2.0);
+            float bayer = (pxCell.x * 2.0 + pxCell.y * 3.0) * 0.25 - 0.375;
+
+            // Crisp directional cartoon cel bands (separates wings, belly, cheeks cleanly!)
+            float keyNdotL = dot(nNorm, normalize(vec3(0.42, 0.72, 0.56))) * 0.5 + 0.5;
+            float ditheredLight = keyNdotL + bayer * 0.045;
+            float celShade = mix(0.76, 1.06, smoothstep(0.32, 0.38, ditheredLight) * 0.55 + smoothstep(0.62, 0.70, ditheredLight) * 0.45);
+            gl_FragColor.rgb *= mix(1.0, celShade, 0.68);
+
+            // Warm sunlit highlight vs clean cool-lavender shadow tint
             float luma = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
-            vec3 coolShade = gl_FragColor.rgb * vec3(0.97, 0.98, 1.04);
-            vec3 warmLit = gl_FragColor.rgb * vec3(1.02, 1.01, 0.99);
-            gl_FragColor.rgb = mix(coolShade, warmLit, smoothstep(0.2, 0.8, luma));
+            vec3 coolShade = gl_FragColor.rgb * vec3(0.94, 0.96, 1.06);
+            vec3 warmLit = gl_FragColor.rgb * vec3(1.04, 1.01, 0.97);
+            gl_FragColor.rgb = mix(coolShade, warmLit, smoothstep(0.2, 0.78, luma));
 
-            // Ultra-soft velvet fur nap (zero harsh streaks or plastic hotspots)
-            float furNap = sin(vPetLocalPos.x * 34.7 + cos(vPetLocalPos.y * 29.3))
-                         * cos(vPetLocalPos.z * 31.9 + sin(vPetLocalPos.x * 23.1));
-            gl_FragColor.rgb *= (1.0 + furNap * uGrainAmp);
+            // Tactile fur nap + crisp micro-pixel stipple
+            float furNap = sin(vPetLocalPos.x * 32.0 + cos(vPetLocalPos.y * 27.0))
+                         * cos(vPetLocalPos.z * 29.0 + sin(vPetLocalPos.x * 21.0));
+            gl_FragColor.rgb *= (1.0 + furNap * uGrainAmp + bayer * (uGrainAmp * 1.15));
 
-            // Delicate outer peach-fuzz sheen strictly at grazing angles
-            float velvetFuzz = pow(invN, 3.2) * (1.0 - smoothstep(0.84, 0.99, invN));
-            vec3 fuzzColor = mix(gl_FragColor.rgb, vec3(1.0, 0.98, 0.95), 0.55);
-            gl_FragColor.rgb += fuzzColor * (velvetFuzz * uFurRim);
+            // Soft cartoon rim crescent inside contour + universal dark hue-matched outer ink contour
+            float celRim = smoothstep(0.42, 0.58, invN) * (1.0 - smoothstep(0.64, 0.78, invN));
+            vec3 rimColor = mix(gl_FragColor.rgb, vec3(1.0, 0.98, 0.94), 0.52);
+            gl_FragColor.rgb += rimColor * (celRim * uFurRim);
 
-            // Very subtle toy seam definition at extreme edge
-            float edgeTint = smoothstep(0.82, 0.99, invN);
-            gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * 0.88, edgeTint * uEdgeDef);
-            gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(0.99));
+            float outerInk = smoothstep(0.65, 0.89, invN);
+            vec3 inkCol = mix(gl_FragColor.rgb * 0.44, vec3(0.08, 0.10, 0.16), 0.24);
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, inkCol, outerInk * uEdgeDef);
+            gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0.0, 0.99);
             #include <dithering_fragment>
             `
           );
@@ -26625,7 +26635,7 @@ void main() {
       const isFrog = species === "frog";
       const isAxolotl = species === "axolotl";
       const isPanda = species === "panda";
-      this._surfaceProfile = isFrog || isAxolotl ? { rim: 0.18, grain: 5e-3, edgeDef: 0.1, roughness: 0.36 } : isParrot ? { rim: 0.14, grain: 0.012, edgeDef: 0.1, roughness: 0.72 } : { rim: 0.14, grain: 0.011, edgeDef: 0.08, roughness: 0.96 };
+      this._surfaceProfile = isFrog || isAxolotl ? { rim: 0.22, grain: 8e-3, edgeDef: 0.36, roughness: 0.38 } : isParrot ? { rim: 0.18, grain: 0.014, edgeDef: 0.44, roughness: 0.78 } : { rim: 0.16, grain: 0.013, edgeDef: 0.42, roughness: 0.96 };
       const primaryMat = this._toonMat(palette.primary);
       const secondaryMat = this._toonMat(palette.secondary);
       const earInnerMat = this._toonMat(palette.earInner);
@@ -27089,8 +27099,8 @@ void main() {
         const lowerBeakMat = this._toonMat("#242224", 0.44, 0.05, { rim: 0.12, grain: 0 });
         for (const sx of [-1, 1]) {
           const cheekPatch = new Mesh(new SphereGeometry(3.2, 16, 12), cheekSkinMat);
-          cheekPatch.scale.set(0.24, 0.66, 0.96);
-          cheekPatch.position.set(sx * 4.75, 0.1, 5.2);
+          cheekPatch.scale.set(0.32, 0.64, 0.92);
+          cheekPatch.position.set(sx * 5.6, 0.75, 5.75);
           headGroup.add(cheekPatch);
         }
         const upperBeak = new Mesh(createCurvedBeakGeometry(), upperBeakMat);
@@ -27155,8 +27165,8 @@ void main() {
           chillEye.scale.set(1, 1, 0.55);
           eyePivot.add(chillEye);
         } else if (isParrot) {
-          eyePivot.position.set(sx * 5.05, 1.25, 6.4);
-          const irisRing = new Mesh(new SphereGeometry(1.38, 16, 12), this._toonMat("#e0c879", 0.35, 0.02, { rim: 0.1, grain: 0 }));
+          eyePivot.position.set(sx * 5.9, 1.15, 6.2);
+          const irisRing = new Mesh(new SphereGeometry(1.38, 16, 12), this._toonMat("#e0c879", 0.35, 0.02, { rim: 0.1, grain: 0, edgeDef: 0.2 }));
           irisRing.scale.set(0.45, 0.92, 0.92);
           eyePivot.add(irisRing);
           const eyeMesh = new Mesh(eyeGeo.clone(), activeEyeMat);
@@ -29125,132 +29135,164 @@ void main() {
     });
     renderCards();
   }
-  function initFollowerCompanion(world) {
-    const layer = document.getElementById("follower-pet-layer");
-    const canvas = document.getElementById("follower-pet-canvas");
-    const bubble = document.getElementById("follower-pet-bubble");
-    const hitbox = document.getElementById("follower-pet-hitbox");
-    if (!layer || !canvas || !hitbox) return;
+  function initProblemStagePets(world) {
+    const stage = document.getElementById("problem-stage");
+    const canvas = document.getElementById("problem-pet-canvas");
+    const bubbles = document.getElementById("problem-pet-bubbles");
+    const hitboxes = document.getElementById("problem-pet-hitboxes");
+    if (!stage || !canvas || !bubbles || !hitboxes) return;
+    const cards = [...stage.querySelectorAll(".problem-clean-card")];
     const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     const scene = new Scene();
-    const fov2 = 28;
-    const camera = new PerspectiveCamera(fov2, 1.5, 1, 2400);
+    const fov2 = 26;
+    const camera = new PerspectiveCamera(fov2, 4, 1, 1600);
     configurePetStage(renderer, scene);
-    const rig = new PetRig();
-    rig.setAppearance("shiba", "red_sesame", "bandana", { eyeColor: "classic" });
-    scene.add(rig.root);
-    scene.add(rig.shadowMesh);
-    let vw = window.innerWidth || 1200;
-    let vh = window.innerHeight || 800;
-    let camZ = 900;
+    let sw = 960;
+    let sh = 98;
+    let camZ = 420;
     const syncSize = () => {
-      vw = Math.max(320, window.innerWidth || 1200);
-      vh = Math.max(320, window.innerHeight || 800);
-      camZ = vh / 2 / Math.tan(MathUtils.degToRad(fov2 / 2));
-      camera.aspect = vw / vh;
+      const cr = canvas.getBoundingClientRect();
+      sw = Math.max(280, cr.width || 960);
+      sh = Math.max(82, cr.height || 98);
+      camZ = sh / 2 / Math.tan(MathUtils.degToRad(fov2 / 2));
+      camera.aspect = sw / sh;
       camera.position.set(0, 0, camZ);
       camera.lookAt(0, 0, 0);
       camera.updateProjectionMatrix();
-      renderer.setSize(vw, vh, false);
-      const s = vw < 640 ? 0.78 : 1.18;
-      rig.root.scale.set(s, s, s);
+      renderer.setSize(sw, sh, false);
+      const ps = sw < 640 ? 0.92 : 1.18;
+      shiba.rig.root.scale.set(ps, ps, ps);
+      bunny.rig.root.scale.set(ps, ps, ps);
     };
-    syncSize();
-    window.addEventListener("resize", syncSize);
-    const screenToWorld = (sx, sy) => {
-      const halfH = Math.tan(MathUtils.degToRad(fov2 / 2)) * (camZ - 18);
-      const halfW = halfH * (vw / vh);
+    const toWorld = (lx, ly) => {
+      const halfH = Math.tan(MathUtils.degToRad(fov2 / 2)) * (camZ - 14);
+      const halfW = halfH * (sw / sh);
       return {
-        x: (sx / vw * 2 - 1) * halfW,
-        y: (1 - sy / vh * 2) * halfH,
-        z: 18
+        x: (lx / sw * 2 - 1) * halfW,
+        y: (1 - ly / sh * 2) * halfH,
+        z: 14
       };
     };
-    let curPos = { x: vw - 86, y: vh - 58 };
-    let mousePos = { x: vw * 0.5, y: vh * 0.5 };
-    let curYaw = -0.32;
-    let celebrateTimer = 0;
-    let bubbleTimer = null;
-    const syncCompanionClamp = () => {
-      const s = vw < 640 ? 0.72 : 1.18;
-      rig.root.scale.set(s, s, s);
-      curPos.x = Math.min(curPos.x, vw - (vw < 640 ? 52 : 76));
-      curPos.y = Math.min(curPos.y, vh - 34);
+    const makeActor = (species, coat, hat, initX, initYaw, defaultState, lines) => {
+      const rig = new PetRig();
+      rig.setAppearance(species, coat, hat, { eyeColor: "classic" });
+      scene.add(rig.root);
+      scene.add(rig.shadowMesh);
+      const hb = document.createElement("button");
+      hb.type = "button";
+      hb.className = "problem-pet-hitbox";
+      hb.setAttribute("aria-label", `Pat ${species}`);
+      hitboxes.appendChild(hb);
+      const obj = { species, rig, hb, x: initX, targetX: initX, y: sh - 10, yaw: initYaw, targetYaw: initYaw, defaultState, celebrate: 0, bubble: null, timer: null, lines };
+      hb.addEventListener("click", () => {
+        obj.celebrate = 1.15;
+        rig.triggerSquash(0.8, 1.24, 0.8);
+        rig.triggerSpin(0.6);
+        speakActor(obj, lines[Math.floor(Math.random() * lines.length)], 2100);
+      });
+      return obj;
     };
-    syncCompanionClamp();
-    window.addEventListener("resize", syncCompanionClamp);
-    const speakBuddy = (txt, ms = 2100) => {
-      if (!bubble) return;
-      bubble.textContent = txt;
-      bubble.classList.add("show");
-      clearTimeout(bubbleTimer);
-      bubbleTimer = setTimeout(() => bubble.classList.remove("show"), ms);
+    const speakActor = (obj, txt, ms = 2e3) => {
+      if (!txt) return;
+      if (obj.bubble) obj.bubble.remove();
+      clearTimeout(obj.timer);
+      const b = document.createElement("div");
+      b.className = "problem-pet-bubble";
+      b.textContent = txt;
+      bubbles.appendChild(b);
+      obj.bubble = b;
+      obj.timer = setTimeout(() => {
+        b.remove();
+        if (obj.bubble === b) obj.bubble = null;
+      }, ms);
     };
-    window.addEventListener("mousemove", (e) => {
-      mousePos.x = e.clientX;
-      mousePos.y = e.clientY;
-    }, { passive: true });
-    hitbox.addEventListener("click", () => {
-      celebrateTimer = 1;
-      rig.triggerSquash(0.82, 1.22, 0.82);
-      rig.triggerSpin(0.55);
-      const lines = ["following along! \u{1F43E}", "ready to reply!", "free to start \u2665", "boop! \u2665"];
-      speakBuddy(lines[Math.floor(Math.random() * lines.length)], 2e3);
+    const shiba = makeActor("shiba", "red_sesame", "bandana", 180, 0.24, "thinking", ["no $200/mo bills!", "1-click local \u2665", "ready to automate!"]);
+    const bunny = makeActor("bunny", "ivory", "sprout", 780, -0.26, "idle", ["real browser actions!", "hops over modals \u{1F43E}", "free to start \u2665"]);
+    const cardCenterRel = (cardIdx) => {
+      const card = cards[cardIdx];
+      if (!card || sw < 640) return sw * (cardIdx === 0 ? 0.24 : 0.78);
+      const sr = stage.getBoundingClientRect();
+      const cr = card.getBoundingClientRect();
+      return cr.left - sr.left + cr.width * (cardIdx === 2 ? 0.25 : 0.75);
+    };
+    syncSize();
+    shiba.x = shiba.targetX = cardCenterRel(0);
+    bunny.x = bunny.targetX = cardCenterRel(cards.length - 1);
+    window.addEventListener("resize", () => {
+      syncSize();
+      shiba.targetX = cardCenterRel(activeCardIdx);
+      bunny.targetX = cardCenterRel(cards.length - 1);
+    });
+    let activeCardIdx = 0;
+    const CARD_NOTES = ["free to start \u2665", "1-click setup!", "does real work!"];
+    cards.forEach((card, idx) => {
+      card.addEventListener("mouseenter", () => {
+        activeCardIdx = idx;
+        if (sw >= 640) {
+          shiba.targetX = cardCenterRel(idx);
+          shiba.targetYaw = shiba.targetX >= shiba.x ? 0.28 : -0.28;
+          speakActor(shiba, CARD_NOTES[idx] || "ready!", 1800);
+        }
+      });
     });
     world.onPaletteApplied = (clean) => {
-      rig.setAppearance(clean.species, clean.coat, clean.hat, { eyeColor: clean.eyeColor });
-      rig.triggerSquash(0.84, 1.2, 0.84);
-      speakBuddy("custom buddy ready!", 2e3);
+      shiba.rig.setAppearance(clean.species, clean.coat, clean.hat, { eyeColor: clean.eyeColor });
+      shiba.rig.triggerSquash(0.84, 1.2, 0.84);
+      speakActor(shiba, "custom pal here!", 2e3);
     };
-    const problemEl = document.getElementById("problem");
-    const solutionsEl = document.getElementById("solutions");
-    const footerEl = document.querySelector(".fp-footer");
+    let mx = sw * 0.5;
+    let my = sh;
+    window.addEventListener("mousemove", (e) => {
+      const r = canvas.getBoundingClientRect();
+      mx = e.clientX - r.left;
+      my = e.clientY - r.top;
+    }, { passive: true });
     let prev = performance.now();
-    function tick(now) {
-      requestAnimationFrame(tick);
+    function animateStage(now) {
+      requestAnimationFrame(animateStage);
       const dt = Math.min(0.05, Math.max(1e-3, (now - prev) / 1e3));
       prev = now;
-      const pastHero = (window.scrollY || 0) > 320;
-      const footerRect = footerEl?.getBoundingClientRect?.();
-      const inFooter = footerRect ? footerRect.top < vh - 120 : false;
-      layer.classList.toggle("visible", pastHero && !inFooter);
-      if (!pastHero || inFooter) return;
-      const targetX = vw >= 1180 ? Math.max(vw - 82, vw - 140 + (mousePos.x / vw - 0.5) * 44) : vw < 640 ? vw - 52 : vw - 58;
-      const desiredY = vw < 640 ? vh - 34 : MathUtils.clamp(mousePos.y + 42, 130, vh - 40);
-      const dx = targetX - curPos.x;
-      const dy = desiredY - curPos.y;
-      const moveSpeed = Math.hypot(dx, dy);
-      curPos.x += dx * Math.min(1, dt * 4.2);
-      curPos.y += dy * Math.min(1, dt * 4.2);
-      let state = moveSpeed > 18 ? "walk" : "idle";
-      if (celebrateTimer > 0) {
-        celebrateTimer = Math.max(0, celebrateTimer - dt);
-        state = "celebrate";
-      } else if (moveSpeed <= 18) {
-        const probR = problemEl?.getBoundingClientRect?.();
-        const solR = solutionsEl?.getBoundingClientRect?.();
-        if (probR && probR.top < vh * 0.55 && probR.bottom > 100) state = "thinking";
-        else if (solR && solR.top < vh * 0.65 && solR.bottom > 120) state = "typing";
+      const r = stage.getBoundingClientRect();
+      if (r.bottom < -120 || r.top > (window.innerHeight || 900) + 120) return;
+      const floorY = sh - 10;
+      for (const [idx, actor] of [shiba, bunny].entries()) {
+        if (idx === 1 && sw < 640) {
+          actor.rig.root.visible = false;
+          actor.rig.shadowMesh.visible = false;
+          actor.hb.style.display = "none";
+          continue;
+        }
+        actor.rig.root.visible = true;
+        actor.rig.shadowMesh.visible = true;
+        actor.hb.style.display = "block";
+        const dx = actor.targetX - actor.x;
+        const moving = Math.abs(dx) > 4;
+        actor.x += dx * Math.min(1, dt * 4.5);
+        if (!moving) actor.targetYaw = idx === 0 ? 0.22 : -0.24;
+        actor.yaw += (actor.targetYaw - actor.yaw) * Math.min(1, dt * 8);
+        actor.rig.root.rotation.y = actor.yaw;
+        const wp = toWorld(actor.x, floorY);
+        actor.rig.root.position.set(wp.x, wp.y, wp.z);
+        actor.rig.shadowMesh.position.set(wp.x, wp.y + 1, wp.z - 2);
+        actor.hb.style.left = `${actor.x}px`;
+        actor.hb.style.top = `${floorY}px`;
+        if (actor.bubble) {
+          actor.bubble.style.left = `${Math.max(82, Math.min(sw - 82, actor.x))}px`;
+          actor.bubble.style.top = `${Math.max(8, floorY - 76)}px`;
+        }
+        let st = moving ? "walk" : actor.defaultState;
+        if (actor.celebrate > 0) {
+          actor.celebrate = Math.max(0, actor.celebrate - dt);
+          st = "celebrate";
+        }
+        const lookYaw = MathUtils.clamp((mx - actor.x) / 260, -0.4, 0.4);
+        const lookPitch = MathUtils.clamp((my - (floorY - 24)) / 240, -0.15, 0.2);
+        actor.rig.update(dt, st, moving ? 90 : 0, lookYaw, lookPitch);
       }
-      const wantYaw = moveSpeed > 18 ? dx >= 0 ? 0.32 : -0.32 : -0.28;
-      curYaw += (wantYaw - curYaw) * Math.min(1, dt * 8);
-      rig.root.rotation.y = curYaw;
-      const wp = screenToWorld(curPos.x, curPos.y);
-      rig.root.position.set(wp.x, wp.y, wp.z);
-      rig.shadowMesh.position.set(wp.x, wp.y + 1, wp.z - 2);
-      hitbox.style.left = `${curPos.x}px`;
-      hitbox.style.top = `${curPos.y}px`;
-      if (bubble) {
-        bubble.style.left = `${Math.max(85, Math.min(vw - 85, curPos.x))}px`;
-        bubble.style.top = `${Math.max(36, curPos.y - 84)}px`;
-      }
-      const lookYaw = MathUtils.clamp((mousePos.x - curPos.x) / 260, -0.42, 0.42);
-      const lookPitch = MathUtils.clamp((mousePos.y - (curPos.y - 24)) / 300, -0.15, 0.2);
-      rig.update(dt, state, moveSpeed, lookYaw, lookPitch);
       renderer.render(scene, camera);
     }
-    requestAnimationFrame(tick);
+    requestAnimationFrame(animateStage);
   }
   function initFooterPetsStage() {
     const stage = document.getElementById("footer-pets-stage");
@@ -29278,7 +29320,7 @@ void main() {
       camera.lookAt(0, 0, 0);
       camera.updateProjectionMatrix();
       renderer.setSize(sw, sh, false);
-      const petScale = sw < 640 ? 0.88 : 1.14;
+      const petScale = sw < 640 ? 0.94 : 1.24;
       for (const p of pets) p.rig.root.scale.set(petScale, petScale, petScale);
     };
     const toWorld = (lx, ly) => {
@@ -29376,7 +29418,7 @@ void main() {
     initSolutionsDemos(world);
     initCustomStudio(world);
     initChromeUiExtras();
-    initFollowerCompanion(world);
+    initProblemStagePets(world);
     initFooterPetsStage();
   });
 })();

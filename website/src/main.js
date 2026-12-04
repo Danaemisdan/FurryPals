@@ -1289,159 +1289,179 @@ function initHeroShowcaseDock(world) {
   renderCards();
 }
 
-// 7. VIEWPORT-LOCKED FOLLOWER COMPANION (Follows scroll & cursor smoothly with ZERO scroll lag!)
-function initFollowerCompanion(world) {
-  const layer = document.getElementById('follower-pet-layer');
-  const canvas = document.getElementById('follower-pet-canvas');
-  const bubble = document.getElementById('follower-pet-bubble');
-  const hitbox = document.getElementById('follower-pet-hitbox');
-  if (!layer || !canvas || !hitbox) return;
+// 7. PROBLEM CARDS STAGE PETS (Full-size Shiba & Bunny perched right on the card tops, following hover cleanly!)
+function initProblemStagePets(world) {
+  const stage = document.getElementById('problem-stage');
+  const canvas = document.getElementById('problem-pet-canvas');
+  const bubbles = document.getElementById('problem-pet-bubbles');
+  const hitboxes = document.getElementById('problem-pet-hitboxes');
+  if (!stage || !canvas || !bubbles || !hitboxes) return;
 
+  const cards = [...stage.querySelectorAll('.problem-clean-card')];
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   const scene = new THREE.Scene();
-  const fov = 28;
-  const camera = new THREE.PerspectiveCamera(fov, 1.5, 1, 2400);
+  const fov = 26;
+  const camera = new THREE.PerspectiveCamera(fov, 4, 1, 1600);
   configurePetStage(renderer, scene);
 
-  const rig = new PetRig();
-  rig.setAppearance('shiba', 'red_sesame', 'bandana', { eyeColor: 'classic' });
-  scene.add(rig.root);
-  scene.add(rig.shadowMesh);
-
-  let vw = window.innerWidth || 1200;
-  let vh = window.innerHeight || 800;
-  let camZ = 900;
+  let sw = 960;
+  let sh = 98;
+  let camZ = 420;
   const syncSize = () => {
-    vw = Math.max(320, window.innerWidth || 1200);
-    vh = Math.max(320, window.innerHeight || 800);
-    camZ = (vh / 2) / Math.tan(THREE.MathUtils.degToRad(fov / 2));
-    camera.aspect = vw / vh;
+    const cr = canvas.getBoundingClientRect();
+    sw = Math.max(280, cr.width || 960);
+    sh = Math.max(82, cr.height || 98);
+    camZ = (sh / 2) / Math.tan(THREE.MathUtils.degToRad(fov / 2));
+    camera.aspect = sw / sh;
     camera.position.set(0, 0, camZ);
     camera.lookAt(0, 0, 0);
     camera.updateProjectionMatrix();
-    renderer.setSize(vw, vh, false);
-    const s = vw < 640 ? 0.78 : 1.18;
-    rig.root.scale.set(s, s, s);
+    renderer.setSize(sw, sh, false);
+    const ps = sw < 640 ? 0.92 : 1.18;
+    shiba.rig.root.scale.set(ps, ps, ps);
+    bunny.rig.root.scale.set(ps, ps, ps);
   };
-  syncSize();
-  window.addEventListener('resize', syncSize);
 
-  const screenToWorld = (sx, sy) => {
-    const halfH = Math.tan(THREE.MathUtils.degToRad(fov / 2)) * (camZ - 18);
-    const halfW = halfH * (vw / vh);
+  const toWorld = (lx, ly) => {
+    const halfH = Math.tan(THREE.MathUtils.degToRad(fov / 2)) * (camZ - 14);
+    const halfW = halfH * (sw / sh);
     return {
-      x: ((sx / vw) * 2 - 1) * halfW,
-      y: (1 - (sy / vh) * 2) * halfH,
-      z: 18
+      x: ((lx / sw) * 2 - 1) * halfW,
+      y: (1 - (ly / sh) * 2) * halfH,
+      z: 14
     };
   };
 
-  let curPos = { x: vw - 86, y: vh - 58 };
-  let mousePos = { x: vw * 0.5, y: vh * 0.5 };
-  let curYaw = -0.32;
-  let celebrateTimer = 0;
-  let bubbleTimer = null;
-
-  const syncCompanionClamp = () => {
-    const s = vw < 640 ? 0.72 : 1.18;
-    rig.root.scale.set(s, s, s);
-    curPos.x = Math.min(curPos.x, vw - (vw < 640 ? 52 : 76));
-    curPos.y = Math.min(curPos.y, vh - 34);
-  };
-  syncCompanionClamp();
-  window.addEventListener('resize', syncCompanionClamp);
-
-  const speakBuddy = (txt, ms = 2100) => {
-    if (!bubble) return;
-    bubble.textContent = txt;
-    bubble.classList.add('show');
-    clearTimeout(bubbleTimer);
-    bubbleTimer = setTimeout(() => bubble.classList.remove('show'), ms);
+  const makeActor = (species, coat, hat, initX, initYaw, defaultState, lines) => {
+    const rig = new PetRig();
+    rig.setAppearance(species, coat, hat, { eyeColor: 'classic' });
+    scene.add(rig.root);
+    scene.add(rig.shadowMesh);
+    const hb = document.createElement('button');
+    hb.type = 'button';
+    hb.className = 'problem-pet-hitbox';
+    hb.setAttribute('aria-label', `Pat ${species}`);
+    hitboxes.appendChild(hb);
+    const obj = { species, rig, hb, x: initX, targetX: initX, y: sh - 10, yaw: initYaw, targetYaw: initYaw, defaultState, celebrate: 0, bubble: null, timer: null, lines };
+    hb.addEventListener('click', () => {
+      obj.celebrate = 1.15;
+      rig.triggerSquash(0.8, 1.24, 0.8);
+      rig.triggerSpin(0.6);
+      speakActor(obj, lines[Math.floor(Math.random() * lines.length)], 2100);
+    });
+    return obj;
   };
 
-  window.addEventListener('mousemove', (e) => {
-    mousePos.x = e.clientX;
-    mousePos.y = e.clientY;
-  }, { passive: true });
+  const speakActor = (obj, txt, ms = 2000) => {
+    if (!txt) return;
+    if (obj.bubble) obj.bubble.remove();
+    clearTimeout(obj.timer);
+    const b = document.createElement('div');
+    b.className = 'problem-pet-bubble';
+    b.textContent = txt;
+    bubbles.appendChild(b);
+    obj.bubble = b;
+    obj.timer = setTimeout(() => { b.remove(); if (obj.bubble === b) obj.bubble = null; }, ms);
+  };
 
-  hitbox.addEventListener('click', () => {
-    celebrateTimer = 1.0;
-    rig.triggerSquash(0.82, 1.22, 0.82);
-    rig.triggerSpin(0.55);
-    const lines = ['following along! 🐾', 'ready to reply!', 'free to start ♥', 'boop! ♥'];
-    speakBuddy(lines[Math.floor(Math.random() * lines.length)], 2000);
+  const shiba = makeActor('shiba', 'red_sesame', 'bandana', 180, 0.24, 'thinking', ['no $200/mo bills!', '1-click local ♥', 'ready to automate!']);
+  const bunny = makeActor('bunny', 'ivory', 'sprout', 780, -0.26, 'idle', ['real browser actions!', 'hops over modals 🐾', 'free to start ♥']);
+
+  const cardCenterRel = (cardIdx) => {
+    const card = cards[cardIdx];
+    if (!card || sw < 640) return sw * (cardIdx === 0 ? 0.24 : 0.78);
+    const sr = stage.getBoundingClientRect();
+    const cr = card.getBoundingClientRect();
+    return (cr.left - sr.left) + cr.width * (cardIdx === 2 ? 0.25 : 0.75);
+  };
+
+  syncSize();
+  shiba.x = shiba.targetX = cardCenterRel(0);
+  bunny.x = bunny.targetX = cardCenterRel(cards.length - 1);
+  window.addEventListener('resize', () => {
+    syncSize();
+    shiba.targetX = cardCenterRel(activeCardIdx);
+    bunny.targetX = cardCenterRel(cards.length - 1);
+  });
+
+  let activeCardIdx = 0;
+  const CARD_NOTES = ['free to start ♥', '1-click setup!', 'does real work!'];
+  cards.forEach((card, idx) => {
+    card.addEventListener('mouseenter', () => {
+      activeCardIdx = idx;
+      if (sw >= 640) {
+        shiba.targetX = cardCenterRel(idx);
+        shiba.targetYaw = shiba.targetX >= shiba.x ? 0.28 : -0.28;
+        speakActor(shiba, CARD_NOTES[idx] || 'ready!', 1800);
+      }
+    });
   });
 
   world.onPaletteApplied = (clean) => {
-    rig.setAppearance(clean.species, clean.coat, clean.hat, { eyeColor: clean.eyeColor });
-    rig.triggerSquash(0.84, 1.2, 0.84);
-    speakBuddy('custom buddy ready!', 2000);
+    shiba.rig.setAppearance(clean.species, clean.coat, clean.hat, { eyeColor: clean.eyeColor });
+    shiba.rig.triggerSquash(0.84, 1.2, 0.84);
+    speakActor(shiba, 'custom pal here!', 2000);
   };
 
-  const problemEl = document.getElementById('problem');
-  const solutionsEl = document.getElementById('solutions');
-  const footerEl = document.querySelector('.fp-footer');
+  let mx = sw * 0.5;
+  let my = sh;
+  window.addEventListener('mousemove', (e) => {
+    const r = canvas.getBoundingClientRect();
+    mx = e.clientX - r.left;
+    my = e.clientY - r.top;
+  }, { passive: true });
 
   let prev = performance.now();
-  function tick(now) {
-    requestAnimationFrame(tick);
+  function animateStage(now) {
+    requestAnimationFrame(animateStage);
     const dt = Math.min(0.05, Math.max(0.001, (now - prev) / 1000));
     prev = now;
 
-    const pastHero = (window.scrollY || 0) > 320;
-    const footerRect = footerEl?.getBoundingClientRect?.();
-    const inFooter = footerRect ? footerRect.top < vh - 120 : false;
-    layer.classList.toggle('visible', pastHero && !inFooter);
+    const r = stage.getBoundingClientRect();
+    if (r.bottom < -120 || r.top > (window.innerHeight || 900) + 120) return;
 
-    if (!pastHero || inFooter) return;
+    const floorY = sh - 10;
+    for (const [idx, actor] of [shiba, bunny].entries()) {
+      if (idx === 1 && sw < 640) {
+        actor.rig.root.visible = false;
+        actor.rig.shadowMesh.visible = false;
+        actor.hb.style.display = 'none';
+        continue;
+      }
+      actor.rig.root.visible = true;
+      actor.rig.shadowMesh.visible = true;
+      actor.hb.style.display = 'block';
 
-    // Trail along open side gutter or lower-right corner comfortably following cursor Y
-    const targetX = vw >= 1180
-      ? Math.max(vw - 82, vw - 140 + ((mousePos.x / vw) - 0.5) * 44)
-      : (vw < 640 ? vw - 52 : vw - 58);
-    const desiredY = vw < 640
-      ? vh - 34
-      : THREE.MathUtils.clamp(mousePos.y + 42, 130, vh - 40);
+      const dx = actor.targetX - actor.x;
+      const moving = Math.abs(dx) > 4;
+      actor.x += dx * Math.min(1, dt * 4.5);
+      if (!moving) actor.targetYaw = idx === 0 ? 0.22 : -0.24;
+      actor.yaw += (actor.targetYaw - actor.yaw) * Math.min(1, dt * 8);
+      actor.rig.root.rotation.y = actor.yaw;
 
-    const dx = targetX - curPos.x;
-    const dy = desiredY - curPos.y;
-    const moveSpeed = Math.hypot(dx, dy);
-    curPos.x += dx * Math.min(1, dt * 4.2);
-    curPos.y += dy * Math.min(1, dt * 4.2);
+      const wp = toWorld(actor.x, floorY);
+      actor.rig.root.position.set(wp.x, wp.y, wp.z);
+      actor.rig.shadowMesh.position.set(wp.x, wp.y + 1, wp.z - 2);
+      actor.hb.style.left = `${actor.x}px`;
+      actor.hb.style.top = `${floorY}px`;
+      if (actor.bubble) {
+        actor.bubble.style.left = `${Math.max(82, Math.min(sw - 82, actor.x))}px`;
+        actor.bubble.style.top = `${Math.max(8, floorY - 76)}px`;
+      }
 
-    // Context-aware cute state depending on scrolled section
-    let state = moveSpeed > 18 ? 'walk' : 'idle';
-    if (celebrateTimer > 0) {
-      celebrateTimer = Math.max(0, celebrateTimer - dt);
-      state = 'celebrate';
-    } else if (moveSpeed <= 18) {
-      const probR = problemEl?.getBoundingClientRect?.();
-      const solR = solutionsEl?.getBoundingClientRect?.();
-      if (probR && probR.top < vh * 0.55 && probR.bottom > 100) state = 'thinking';
-      else if (solR && solR.top < vh * 0.65 && solR.bottom > 120) state = 'typing';
+      let st = moving ? 'walk' : actor.defaultState;
+      if (actor.celebrate > 0) {
+        actor.celebrate = Math.max(0, actor.celebrate - dt);
+        st = 'celebrate';
+      }
+      const lookYaw = THREE.MathUtils.clamp((mx - actor.x) / 260, -0.4, 0.4);
+      const lookPitch = THREE.MathUtils.clamp((my - (floorY - 24)) / 240, -0.15, 0.2);
+      actor.rig.update(dt, st, moving ? 90 : 0, lookYaw, lookPitch);
     }
-
-    const wantYaw = moveSpeed > 18 ? (dx >= 0 ? 0.32 : -0.32) : -0.28;
-    curYaw += (wantYaw - curYaw) * Math.min(1, dt * 8);
-    rig.root.rotation.y = curYaw;
-
-    const wp = screenToWorld(curPos.x, curPos.y);
-    rig.root.position.set(wp.x, wp.y, wp.z);
-    rig.shadowMesh.position.set(wp.x, wp.y + 1, wp.z - 2);
-    hitbox.style.left = `${curPos.x}px`;
-    hitbox.style.top = `${curPos.y}px`;
-    if (bubble) {
-      bubble.style.left = `${Math.max(85, Math.min(vw - 85, curPos.x))}px`;
-      bubble.style.top = `${Math.max(36, curPos.y - 84)}px`;
-    }
-
-    const lookYaw = THREE.MathUtils.clamp((mousePos.x - curPos.x) / 260, -0.42, 0.42);
-    const lookPitch = THREE.MathUtils.clamp((mousePos.y - (curPos.y - 24)) / 300, -0.15, 0.2);
-    rig.update(dt, state, moveSpeed, lookYaw, lookPitch);
     renderer.render(scene, camera);
   }
-  requestAnimationFrame(tick);
+  requestAnimationFrame(animateStage);
 }
 
 // 8. FOOTER CUTE PETS STAGE (Playful pets perched right inside the dark-aurora footer!)
@@ -1474,7 +1494,7 @@ function initFooterPetsStage() {
     camera.lookAt(0, 0, 0);
     camera.updateProjectionMatrix();
     renderer.setSize(sw, sh, false);
-    const petScale = sw < 640 ? 0.88 : 1.14;
+    const petScale = sw < 640 ? 0.94 : 1.24;
     for (const p of pets) p.rig.root.scale.set(petScale, petScale, petScale);
   };
 
@@ -1584,6 +1604,6 @@ window.addEventListener('DOMContentLoaded', () => {
   initSolutionsDemos(world);
   initCustomStudio(world);
   initChromeUiExtras();
-  initFollowerCompanion(world);
+  initProblemStagePets(world);
   initFooterPetsStage();
 });

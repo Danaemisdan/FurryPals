@@ -147,16 +147,16 @@ export class PetRig {
   }
 
   _toonMat(color, roughness = 0.96, metalness = 0.0, matOpts = {}) {
-    const rimStrength = matOpts.rim ?? this._surfaceProfile?.rim ?? 0.14;
-    const grainAmp = matOpts.grain ?? this._surfaceProfile?.grain ?? 0.012;
-    const edgeDef = matOpts.edgeDef ?? this._surfaceProfile?.edgeDef ?? 0.08;
+    const rimStrength = matOpts.rim ?? this._surfaceProfile?.rim ?? 0.16;
+    const grainAmp = matOpts.grain ?? this._surfaceProfile?.grain ?? 0.014;
+    const edgeDef = matOpts.edgeDef ?? this._surfaceProfile?.edgeDef ?? 0.44;
     const mat = new THREE.MeshStandardMaterial({
       color: new THREE.Color(color),
       roughness: matOpts.roughness ?? roughness,
       metalness
     });
     if (rimStrength > 0 || grainAmp > 0 || edgeDef > 0) {
-      mat.customProgramCacheKey = () => `plush-cute-v2-${rimStrength}-${grainAmp}-${edgeDef}`;
+      mat.customProgramCacheKey = () => `cel-pixel-cartoon-v3-${rimStrength}-${grainAmp}-${edgeDef}`;
       mat.onBeforeCompile = (shader) => {
         shader.uniforms.uFurRim = { value: rimStrength };
         shader.uniforms.uGrainAmp = { value: grainAmp };
@@ -183,26 +183,36 @@ export class PetRig {
             float ndotv = clamp(dot(nNorm, nViewDir), 0.0, 1.0);
             float invN = 1.0 - ndotv;
 
-            // Gentle plush subsurface lift so light fur stays clean & creamy instead of muddy gray
+            // Subtle 2x2 screen-space pixel-art Bayer matrix for cozy pixel-cartoon texture
+            vec2 pxCell = mod(floor(gl_FragCoord.xy * 0.5), 2.0);
+            float bayer = (pxCell.x * 2.0 + pxCell.y * 3.0) * 0.25 - 0.375;
+
+            // Crisp directional cartoon cel bands (separates wings, belly, cheeks cleanly!)
+            float keyNdotL = dot(nNorm, normalize(vec3(0.42, 0.72, 0.56))) * 0.5 + 0.5;
+            float ditheredLight = keyNdotL + bayer * 0.045;
+            float celShade = mix(0.76, 1.06, smoothstep(0.32, 0.38, ditheredLight) * 0.55 + smoothstep(0.62, 0.70, ditheredLight) * 0.45);
+            gl_FragColor.rgb *= mix(1.0, celShade, 0.68);
+
+            // Warm sunlit highlight vs clean cool-lavender shadow tint
             float luma = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
-            vec3 coolShade = gl_FragColor.rgb * vec3(0.97, 0.98, 1.04);
-            vec3 warmLit = gl_FragColor.rgb * vec3(1.02, 1.01, 0.99);
-            gl_FragColor.rgb = mix(coolShade, warmLit, smoothstep(0.2, 0.8, luma));
+            vec3 coolShade = gl_FragColor.rgb * vec3(0.94, 0.96, 1.06);
+            vec3 warmLit = gl_FragColor.rgb * vec3(1.04, 1.01, 0.97);
+            gl_FragColor.rgb = mix(coolShade, warmLit, smoothstep(0.2, 0.78, luma));
 
-            // Ultra-soft velvet fur nap (zero harsh streaks or plastic hotspots)
-            float furNap = sin(vPetLocalPos.x * 34.7 + cos(vPetLocalPos.y * 29.3))
-                         * cos(vPetLocalPos.z * 31.9 + sin(vPetLocalPos.x * 23.1));
-            gl_FragColor.rgb *= (1.0 + furNap * uGrainAmp);
+            // Tactile fur nap + crisp micro-pixel stipple
+            float furNap = sin(vPetLocalPos.x * 32.0 + cos(vPetLocalPos.y * 27.0))
+                         * cos(vPetLocalPos.z * 29.0 + sin(vPetLocalPos.x * 21.0));
+            gl_FragColor.rgb *= (1.0 + furNap * uGrainAmp + bayer * (uGrainAmp * 1.15));
 
-            // Delicate outer peach-fuzz sheen strictly at grazing angles
-            float velvetFuzz = pow(invN, 3.2) * (1.0 - smoothstep(0.84, 0.99, invN));
-            vec3 fuzzColor = mix(gl_FragColor.rgb, vec3(1.0, 0.98, 0.95), 0.55);
-            gl_FragColor.rgb += fuzzColor * (velvetFuzz * uFurRim);
+            // Soft cartoon rim crescent inside contour + universal dark hue-matched outer ink contour
+            float celRim = smoothstep(0.42, 0.58, invN) * (1.0 - smoothstep(0.64, 0.78, invN));
+            vec3 rimColor = mix(gl_FragColor.rgb, vec3(1.0, 0.98, 0.94), 0.52);
+            gl_FragColor.rgb += rimColor * (celRim * uFurRim);
 
-            // Very subtle toy seam definition at extreme edge
-            float edgeTint = smoothstep(0.82, 0.99, invN);
-            gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * 0.88, edgeTint * uEdgeDef);
-            gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(0.99));
+            float outerInk = smoothstep(0.65, 0.89, invN);
+            vec3 inkCol = mix(gl_FragColor.rgb * 0.44, vec3(0.08, 0.10, 0.16), 0.24);
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, inkCol, outerInk * uEdgeDef);
+            gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0.0, 0.99);
             #include <dithering_fragment>
             `
           );
@@ -284,12 +294,12 @@ export class PetRig {
     const isAxolotl = species === 'axolotl';
     const isPanda = species === 'panda';
 
-    // Set tactile matte-plush / satin-toy surface shader profile per animal class
+    // Stylized cel-cartoon + subtle pixel-dither surface profile per animal class
     this._surfaceProfile = (isFrog || isAxolotl)
-      ? { rim: 0.18, grain: 0.005, edgeDef: 0.10, roughness: 0.36 }
+      ? { rim: 0.22, grain: 0.008, edgeDef: 0.36, roughness: 0.38 }
       : isParrot
-        ? { rim: 0.14, grain: 0.012, edgeDef: 0.10, roughness: 0.72 }
-        : { rim: 0.14, grain: 0.011, edgeDef: 0.08, roughness: 0.96 };
+        ? { rim: 0.18, grain: 0.014, edgeDef: 0.44, roughness: 0.78 }
+        : { rim: 0.16, grain: 0.013, edgeDef: 0.42, roughness: 0.96 };
 
     const primaryMat = this._toonMat(palette.primary);
     const secondaryMat = this._toonMat(palette.secondary);
@@ -842,8 +852,8 @@ export class PetRig {
 
       for (const sx of [-1, 1]) {
         const cheekPatch = new THREE.Mesh(new THREE.SphereGeometry(3.2, 16, 12), cheekSkinMat);
-        cheekPatch.scale.set(0.24, 0.66, 0.96);
-        cheekPatch.position.set(sx * 4.75, 0.1, 5.2);
+        cheekPatch.scale.set(0.32, 0.64, 0.92);
+        cheekPatch.position.set(sx * 5.6, 0.75, 5.75);
         headGroup.add(cheekPatch);
       }
 
@@ -918,9 +928,9 @@ export class PetRig {
         chillEye.scale.set(1.0, 1.0, 0.55);
         eyePivot.add(chillEye);
       } else if (isParrot) {
-        // Seated flush along the upper cheek ridge so front and 3/4 angles both look cohesive!
-        eyePivot.position.set(sx * 5.05, 1.25, 6.4);
-        const irisRing = new THREE.Mesh(new THREE.SphereGeometry(1.38, 16, 12), this._toonMat('#e0c879', 0.35, 0.02, { rim: 0.1, grain: 0.0 }));
+        // Seated proudly along the bare white facial patch so front and 3/4 angles stay clean
+        eyePivot.position.set(sx * 5.9, 1.15, 6.2);
+        const irisRing = new THREE.Mesh(new THREE.SphereGeometry(1.38, 16, 12), this._toonMat('#e0c879', 0.35, 0.02, { rim: 0.1, grain: 0.0, edgeDef: 0.2 }));
         irisRing.scale.set(0.45, 0.92, 0.92);
         eyePivot.add(irisRing);
 

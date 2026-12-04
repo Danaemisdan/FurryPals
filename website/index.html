@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>furrypals — Let Your AI Pals Apply, Reply &amp; Automate</title>
-  <link rel="stylesheet" href="./styles.css?v=14" />
+  <link rel="stylesheet" href="./styles.css?v=15" />
 </head>
 <body>
   <div class="pixel-grid-bg"></div>
@@ -207,7 +207,11 @@
           <p class="section-desc">Too expensive to run, brittle to maintain, and stuck chatting instead of finishing browser tasks.</p>
         </div>
 
-        <div class="grid-3">
+        <div class="problem-stage" id="problem-stage">
+          <canvas id="problem-pet-canvas"></canvas>
+          <div id="problem-pet-bubbles"></div>
+          <div id="problem-pet-hitboxes"></div>
+          <div class="grid-3">
           <article class="feature-card arch-card problem-clean-card">
             <div class="prob-stat-row">
               <span class="prob-stat-bad">$20–$200/mo</span>
@@ -237,6 +241,7 @@
             <h3 class="card-title">Chat only, zero doing</h3>
             <p class="card-copy">Other tools write instructions while your pal actually applies, replies to messages, texts check-ins, and fills forms.</p>
           </article>
+          </div>
         </div>
       </section>
 
@@ -540,13 +545,6 @@
     </div>
   </footer>
 
-  <!-- Roaming Viewport-Locked Companion (follows you cleanly while scrolling & hovering!) -->
-  <div id="follower-pet-layer" class="follower-pet-layer">
-    <canvas id="follower-pet-canvas"></canvas>
-    <div id="follower-pet-bubble" class="follower-pet-bubble"></div>
-    <button type="button" id="follower-pet-hitbox" class="follower-pet-hitbox" aria-label="Pat scrolling companion pal"></button>
-  </div>
-
   <!-- Install Modal -->
   <div class="modal-backdrop" id="install-modal">
     <div class="install-modal">
@@ -566,6 +564,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=13"></script>
+  <script src="./app.js?v=15"></script>
 </body>
 </html>

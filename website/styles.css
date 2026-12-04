@@ -1895,7 +1895,7 @@ section {
   left: 0;
   right: 0;
   bottom: 58px;
-  height: 112px;
+  height: 126px;
   z-index: 4;
   pointer-events: none;
 }
@@ -1942,29 +1942,35 @@ section {
   animation: bubbleIn 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-/* Viewport-Fixed Scroll & Cursor Follower Companion */
-.follower-pet-layer {
-  position: fixed;
-  inset: 0;
-  z-index: 45;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 280ms ease;
+/* Full-Size Interactive Pets Perched Along Problem Card Roofs (Zero Scroll Lag!) */
+.problem-stage {
+  position: relative;
+  margin-top: 48px;
 }
 
-.follower-pet-layer.visible {
-  opacity: 1;
-}
-
-#follower-pet-canvas {
+#problem-pet-canvas {
   position: absolute;
-  inset: 0;
+  left: 0;
+  right: 0;
+  top: -86px;
   width: 100%;
-  height: 100%;
+  height: 98px;
+  z-index: 14;
   pointer-events: none;
 }
 
-.follower-pet-hitbox {
+#problem-pet-bubbles,
+#problem-pet-hitboxes {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -86px;
+  height: 98px;
+  z-index: 15;
+  pointer-events: none;
+}
+
+.problem-pet-hitbox {
   position: absolute;
   width: 78px;
   height: 82px;
@@ -1976,7 +1982,7 @@ section {
   border-radius: 50%;
 }
 
-.follower-pet-bubble {
+.problem-pet-bubble {
   position: absolute;
   transform: translate(-50%, -100%);
   padding: 5px 11px;
@@ -1988,12 +1994,7 @@ section {
   font-size: 10.5px;
   white-space: nowrap;
   box-shadow: 0 10px 22px rgba(15, 23, 42, 0.25);
-  opacity: 0;
-  transition: opacity 180ms ease;
-}
-
-.follower-pet-bubble.show {
-  opacity: 1;
+  animation: bubbleIn 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .fp-footer-brand .brand-domain {
