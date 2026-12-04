@@ -1,0 +1,630 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>furrypals — Let Your AI Pals Apply, Reply &amp; Automate</title>
+  <link rel="stylesheet" href="./styles.css?v=13" />
+</head>
+<body>
+  <div class="pixel-grid-bg"></div>
+
+  <main class="page-wrap">
+    <!-- 1. SKY-GLASS HERO SHOWCASE (Inspired by 21st.dev Clipboard Hero) -->
+    <section class="hero" id="hero">
+      <div class="ch-hero-shell">
+        <!-- Hero-Locked 3D Pet World Layer (Moves 1:1 with hero frame on scroll & macOS overscroll!) -->
+        <canvas id="pet-world-canvas"></canvas>
+        <div id="pet-bubbles-layer"></div>
+        <div id="pet-hitbox-layer"></div>
+        <!-- Atmospheric sky glow, clouds & rolling hill -->
+        <div class="ch-sky-glow" aria-hidden="true"></div>
+        <div class="ch-cloud ch-cloud-1" aria-hidden="true"></div>
+        <div class="ch-cloud ch-cloud-2" aria-hidden="true"></div>
+        <div class="ch-cloud ch-cloud-3" aria-hidden="true"></div>
+        <svg class="ch-meadow-hill" viewBox="0 0 1440 320" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <radialGradient id="meadowGrad" cx="50%" cy="15%" r="85%">
+              <stop offset="0%" stop-color="#c6d86a" />
+              <stop offset="48%" stop-color="#7e9a36" />
+              <stop offset="100%" stop-color="#3d5a1d" />
+            </radialGradient>
+            <linearGradient id="meadowHaze" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="#d6eefc" stop-opacity="0.72" />
+              <stop offset="45%" stop-color="#d6eefc" stop-opacity="0.18" />
+              <stop offset="100%" stop-color="#d6eefc" stop-opacity="0" />
+            </linearGradient>
+          </defs>
+          <path d="M0,185 C320,65 1080,60 1440,175 L1440,320 L0,320 Z" fill="url(#meadowGrad)" />
+          <path d="M0,185 C320,65 1080,60 1440,175 L1440,320 L0,320 Z" fill="url(#meadowHaze)" />
+        </svg>
+
+        <!-- Notch Navigation -->
+        <header class="ch-notch-wrap">
+          <nav class="ch-notch" aria-label="Primary">
+            <span class="notch-fillet notch-fillet-left" aria-hidden="true"></span>
+            <span class="notch-fillet notch-fillet-right" aria-hidden="true"></span>
+
+            <a href="#" class="brand" aria-label="furrypals.xyz home">
+              <span class="brand-mark fp-tri-crest" aria-hidden="true">
+                <svg width="28" height="28" viewBox="0 0 32 32" fill="none">
+                  <!-- Multi-animal layered crest: ginger cat ear, floppy pup ear, scarlet parrot feather + plush face -->
+                  <path d="M5 13L7 4.5L13.5 9.5Z" fill="#fb923c" stroke="#fed7aa" stroke-width="0.9" stroke-linejoin="round"/>
+                  <path d="M6.8 11.4L7.8 6.8L11.6 9.8Z" fill="#fda4af"/>
+                  <path d="M18.5 8.5C20 4.2 24 3.4 25.5 6.2C23.5 7.4 22.5 9.2 21.6 10.6Z" fill="#ef4444"/>
+                  <path d="M21 8.8C23.2 5.2 26.8 5.8 27 8.4C25 8.8 23.6 9.6 22.5 10.8Z" fill="#eab308"/>
+                  <ellipse cx="24.2" cy="18.2" rx="4.4" ry="7.2" transform="rotate(-14 24.2 18.2)" fill="#c77d33"/>
+                  <circle cx="15.5" cy="17.5" r="9.4" fill="#fffaf3"/>
+                  <path d="M9.6 14.5C9.6 13.6 11.4 13.2 12.2 14.2C12.8 15 12 16.4 10.8 16.4C9.9 16.4 9.6 15.3 9.6 14.5Z" fill="#27272a"/>
+                  <path d="M18.6 14.4C18.6 13.5 20.5 13.4 21.1 14.4C21.5 15.2 20.6 16.4 19.6 16.4C18.8 16.4 18.6 15.3 18.6 14.4Z" fill="#27272a"/>
+                  <circle cx="10.9" cy="14.7" r="0.95" fill="#ffffff"/>
+                  <circle cx="19.8" cy="14.7" r="0.95" fill="#ffffff"/>
+                  <ellipse cx="15.4" cy="18.2" rx="2.0" ry="1.35" fill="#18181b"/>
+                  <circle cx="9.2" cy="18.6" r="1.45" fill="#fda4af" opacity="0.75"/>
+                  <circle cx="21.6" cy="18.6" r="1.45" fill="#fda4af" opacity="0.75"/>
+                </svg>
+              </span>
+              <span class="fp-wordmark-wrap">
+                <svg class="fp-wordmark" width="112" height="26" viewBox="0 0 138 34" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="fpFurGradHeader" x1="0%" y1="0%" x2="100%" y2="15%">
+                      <stop offset="0%" stop-color="#fdba74"/>
+                      <stop offset="18%" stop-color="#f97316"/>
+                      <stop offset="30%" stop-color="#ffffff"/>
+                      <stop offset="46%" stop-color="#e2e8f0"/>
+                      <stop offset="58%" stop-color="#f87171"/>
+                      <stop offset="70%" stop-color="#facc15"/>
+                      <stop offset="82%" stop-color="#38bdf8"/>
+                      <stop offset="100%" stop-color="#f472b6"/>
+                    </linearGradient>
+                    <pattern id="fpFurNapHeader" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(26)">
+                      <line x1="0" y1="0" x2="0" y2="5" stroke="rgba(15,23,42,0.18)" stroke-width="1.15"/>
+                      <line x1="2.5" y1="0" x2="2.5" y2="5" stroke="rgba(255,255,255,0.28)" stroke-width="0.9"/>
+                    </pattern>
+                  </defs>
+                  <!-- Connected Cat ears, Panda/Bunny ears, fluffy cheek tufts & curled Shiba tail -->
+                  <path d="M18 15L20.5 8.5L24.5 14.5Z" fill="#fdba74" stroke="#fed7aa" stroke-width="0.7" stroke-linejoin="round"/>
+                  <path d="M27.5 15L30 8.5L34 14.5Z" fill="#f97316" stroke="#fed7aa" stroke-width="0.7" stroke-linejoin="round"/>
+                  <ellipse cx="47" cy="11.5" rx="3.1" ry="4.2" transform="rotate(-10 47 11.5)" fill="#ffffff"/>
+                  <ellipse cx="55.5" cy="11.5" rx="3.1" ry="4.2" transform="rotate(10 55.5 11.5)" fill="#475569"/>
+                  <path d="M98.5 23.5C106.5 23 110.5 16 108 11.5C105.5 13 104 17 100 19.5Z" fill="#f472b6"/>
+                  <!-- Fluffy spiked fur outline around the wordmark + vibrant coat stripes -->
+                  <text x="6" y="25" font-family="Geist, Inter, sans-serif" font-size="22.5" font-weight="800" letter-spacing="-0.6" fill="none" stroke="rgba(255,255,255,0.42)" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="1.4 1.6">furrypals</text>
+                  <text x="6" y="25" font-family="Geist, Inter, sans-serif" font-size="22.5" font-weight="800" letter-spacing="-0.6" fill="url(#fpFurGradHeader)">furrypals</text>
+                  <text x="6" y="25" font-family="Geist, Inter, sans-serif" font-size="22.5" font-weight="800" letter-spacing="-0.6" fill="url(#fpFurNapHeader)">furrypals</text>
+                </svg>
+                <span class="brand-name sr-only">furrypals</span>
+              </span>
+              <span class="brand-domain">.xyz</span>
+            </a>
+
+            <div class="nav-links">
+              <a href="#problem">Why</a>
+              <a href="#solutions">Solutions</a>
+              <a href="#studio">Customize</a>
+            </div>
+
+            <button class="notch-cta" data-open-install>
+              <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="10" fill="#ea4335"/>
+                <path d="M12 12L21.2 12A10 10 0 0 1 7.2 20.8Z" fill="#fbbc05"/>
+                <path d="M12 12L7.2 20.8A10 10 0 0 1 7.2 3.2L16.5 8Z" fill="#34a853"/>
+                <circle cx="12" cy="12" r="4.6" fill="#fff"/>
+                <circle cx="12" cy="12" r="3.4" fill="#4285f4"/>
+              </svg>
+              <span>Add to Chrome</span>
+            </button>
+          </nav>
+        </header>
+
+        <!-- Hero Copy Block -->
+        <div class="ch-hero-copy">
+          <div class="ch-eyebrow">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="3" width="20" height="14" rx="2"/>
+              <line x1="8" y1="21" x2="16" y2="21"/>
+              <line x1="12" y1="17" x2="12" y2="21"/>
+            </svg>
+            <span>Local Browser Companion</span>
+          </div>
+
+          <div class="hero-headline-wrap">
+            <canvas id="hero-crumble-canvas"></canvas>
+            <h1 class="hero-headline" id="hero-headline" aria-live="polite">
+              <span class="hero-line-sans">Let my AI cat</span>
+              <span class="hero-line-serif">apply for jobs.</span>
+            </h1>
+          </div>
+
+          <p class="hero-sub">
+            AI agents shouldn't cost $20/mo or take an afternoon to set up. Free to start — attach your resume once and let your pal apply to jobs, reply to messages, send texts, and handle boring clicks right in Chrome.
+          </p>
+
+          <div class="hero-cta-row">
+            <button class="chrome-cta-btn" data-open-install>
+              <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="10" fill="#ea4335"/>
+                <path d="M12 12L21.2 12A10 10 0 0 1 7.2 20.8Z" fill="#fbbc05"/>
+                <path d="M12 12L7.2 20.8A10 10 0 0 1 7.2 3.2L16.5 8Z" fill="#34a853"/>
+                <circle cx="12" cy="12" r="4.6" fill="#fff"/>
+                <circle cx="12" cy="12" r="3.4" fill="#4285f4"/>
+              </svg>
+              <span>Add to Chrome — Free to Start</span>
+            </button>
+            <a href="#studio" class="hero-ghost-btn">Customize your pal</a>
+          </div>
+
+          <div class="ch-trust-line">
+            <span>Free to start</span>
+            <span class="dot-sep">·</span>
+            <span>Runs locally in Chrome (MV3)</span>
+            <span class="dot-sep">·</span>
+            <span>Chrome, Brave, Edge &amp; Arc</span>
+          </div>
+        </div>
+
+        <!-- Frosted Glass Browser Frame + Centered Dark Interactive Shelf (3D pets perch here!) -->
+        <div class="hero-glass-frame" data-pet-spot="hero" data-pet-caption="ready to apply!">
+          <div class="glass-wing glass-wing-left">
+            <div class="glass-menubar">
+              <span class="mini-app-icon" aria-hidden="true">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
+                  <circle cx="6.5" cy="8.5" r="2.1"/>
+                  <circle cx="10.2" cy="5.8" r="2.1"/>
+                  <circle cx="14.2" cy="5.8" r="2.1"/>
+                  <circle cx="17.8" cy="8.5" r="2.1"/>
+                  <path d="M12.1 10.4c-3.1 0-5.4 2.3-5.4 5.1 0 1.9 1.4 3.2 3.1 3.2.9 0 1.6-.3 2.3-.3s1.4.3 2.3.3c1.7 0 3.1-1.3 3.1-3.2 0-2.8-2.3-5.1-5.4-5.1z"/>
+                </svg>
+              </span>
+              <span>furrypals</span>
+            </div>
+          </div>
+
+          <div class="glass-wing glass-wing-right">
+            <div class="glass-menubar glass-menubar-right">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <circle cx="11" cy="11" r="7"/>
+                <path d="M21 21l-4.3-4.3"/>
+              </svg>
+              <span class="live-dot" title="Automation Engine Ready"></span>
+              <span id="hero-menubar-clock" class="clock-tabular">16:08</span>
+            </div>
+          </div>
+
+          <!-- Centered Dark Command Shelf -->
+          <div class="ch-dark-shelf" id="hero-command-shelf">
+            <div class="shelf-topbar">
+              <label class="shelf-search">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7"/>
+                  <path d="M21 21l-4.3-4.3"/>
+                </svg>
+                <input id="shelf-search-input" type="text" placeholder="Search quests, replies, tabs..." aria-label="Search quests" />
+              </label>
+
+              <div class="shelf-icon-actions">
+                <button class="shelf-icon-btn" id="shelf-btn-dnd" title="Toggle Demo DND">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+                  </svg>
+                </button>
+                <a class="shelf-icon-btn" href="#studio" title="Open Pet Studio">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="3" y="3" width="7" height="7" rx="1"/>
+                    <rect x="14" y="3" width="7" height="7" rx="1"/>
+                    <rect x="3" y="14" width="7" height="7" rx="1"/>
+                    <rect x="14" y="14" width="7" height="7" rx="1"/>
+                  </svg>
+                </a>
+                <button class="shelf-icon-btn" id="shelf-btn-pulse" title="Celebrate with Hero Pal">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="ch-strip" id="shelf-tabs" role="tablist">
+              <button class="shelf-tab active" data-filter="all">All Quests <span id="cnt-all">6</span></button>
+              <button class="shelf-tab" data-filter="applying">Apply Jobs <span>2</span></button>
+              <button class="shelf-tab" data-filter="messages">Reply &amp; Text <span>2</span></button>
+              <button class="shelf-tab" data-filter="forms">Small Tasks <span>2</span></button>
+            </div>
+
+            <div class="ch-cards-strip" id="shelf-cards"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="container">
+      <!-- 2. PROBLEM SECTION (Clean, crisp contrast — zero filler diagrams) -->
+      <section id="problem" class="reveal">
+        <div class="section-head">
+          <span class="section-kicker">01 / Problem</span>
+          <h2 class="section-title">Why regular AI agents <span class="serif-em">get in the way.</span></h2>
+          <p class="section-desc">Too expensive to run, brittle to maintain, and stuck chatting instead of finishing browser tasks.</p>
+        </div>
+
+        <div class="grid-3">
+          <article class="feature-card arch-card problem-clean-card">
+            <div class="prob-stat-row">
+              <span class="prob-stat-bad">$20–$200/mo</span>
+              <span class="prob-stat-vs">vs</span>
+              <span class="prob-stat-good">Free to start</span>
+            </div>
+            <h3 class="card-title">Expensive API bills</h3>
+            <p class="card-copy">Cloud agents charge monthly fees just to inspect screenshots. FurryPals is free to start and runs locally.</p>
+          </article>
+
+          <article class="feature-card arch-card problem-clean-card">
+            <div class="prob-stat-row">
+              <span class="prob-stat-bad">Prompt &amp; Node Flows</span>
+              <span class="prob-stat-vs">vs</span>
+              <span class="prob-stat-good">1-Click</span>
+            </div>
+            <h3 class="card-title">Hard to set up</h3>
+            <p class="card-copy">Fragile scripts break on layout updates. Click once and watch your pal handle the whole browser flow.</p>
+          </article>
+
+          <article class="feature-card arch-card problem-clean-card">
+            <div class="prob-stat-row">
+              <span class="prob-stat-bad">Wall of Advice</span>
+              <span class="prob-stat-vs">vs</span>
+              <span class="prob-stat-good">Real Actions</span>
+            </div>
+            <h3 class="card-title">Chat only, zero doing</h3>
+            <p class="card-copy">Other tools write instructions while your pal actually applies, replies to messages, texts check-ins, and fills forms.</p>
+          </article>
+        </div>
+      </section>
+
+      <!-- 3. EXTENSION AUTOMATIONS PLAYGROUND -->
+      <section id="solutions" class="reveal">
+        <div class="section-head">
+          <span class="section-kicker">02 / Live Playground</span>
+          <h2 class="section-title">Watch your pal <span class="serif-em">automate anything.</span></h2>
+          <p class="section-desc">Apply for jobs, reply to messages, send polite follow-up texts, fill forms, and climb right over popups inside Chrome.</p>
+        </div>
+
+        <div class="playground-shell arch-card" id="solutions-diorama">
+          <div class="diorama-chrome">
+            <div class="diorama-dots" aria-hidden="true">
+              <span></span><span></span><span></span>
+            </div>
+            <div class="pg-url-pill" id="pg-url-pill">
+              <span class="live-dot"></span>
+              <span id="pg-url-text">linkedin.com/jobs · FurryPals Active</span>
+            </div>
+            <div class="pg-chrome-spacer">Free to start</div>
+          </div>
+
+          <!-- Real Interactive Browser Viewport with 3D WebGL Pet Overlay -->
+          <div class="playground-viewport" id="playground-viewport">
+            <!-- View A: Auto-Apply Jobs -->
+            <div class="pg-page-grid pg-mode-pane active" id="pg-pane-jobs">
+              <div class="pg-list-col">
+                <div class="pg-job-row active" id="pg-row-1">
+                  <strong>Staff Frontend Engineer</strong>
+                  <span>Stripe · Remote</span>
+                </div>
+                <div class="pg-job-row" id="pg-row-2">
+                  <strong>Product AI Engineer</strong>
+                  <span>Linear · Hybrid</span>
+                </div>
+                <div class="pg-job-row" id="pg-row-3">
+                  <strong>Design Technologist</strong>
+                  <span>Figma · San Francisco</span>
+                </div>
+              </div>
+
+              <div class="pg-detail-col">
+                <div class="pg-detail-head">
+                  <div>
+                    <h4 id="pg-job-title">Staff Frontend Engineer · Stripe</h4>
+                    <span class="pg-sub">Easy Apply · Tailored Resume Ready</span>
+                  </div>
+                  <button class="pg-easy-apply-btn" id="pg-apply-btn" type="button">Easy Apply</button>
+                </div>
+
+                <div class="pg-form-panel">
+                  <div class="pg-field">
+                    <label>Resume PDF</label>
+                    <div class="pg-pdf-slot" id="pg-pdf-slot">
+                      <span>📄 Resume_2026.pdf</span>
+                      <em id="pg-pdf-state">Ready</em>
+                    </div>
+                  </div>
+                  <div class="pg-field">
+                    <label>Quick Experience Note</label>
+                    <div class="pg-input-box" id="pg-form-input">Waiting for pal...</div>
+                  </div>
+                  <div class="pg-submit-row">
+                    <span></span>
+                    <button class="pg-submit-btn" id="pg-submit-btn" type="button">Submit application</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- View B: Reply to Messages (Slack / LinkedIn / Gmail) -->
+            <div class="pg-mode-pane pg-msg-pane" id="pg-pane-messages">
+              <div class="pg-msg-card">
+                <div class="pg-msg-head">
+                  <div class="pg-avatar">S</div>
+                  <div>
+                    <strong>Sarah Chen · Engineering Lead</strong>
+                    <span>Inbox · Unread DM</span>
+                  </div>
+                </div>
+                <div class="pg-incoming-bubble">
+                  "Hey! Loved your portfolio — are you free Thursday at 2pm for a quick chat?"
+                </div>
+                <div class="pg-reply-composer">
+                  <div class="pg-input-box" id="pg-msg-input">Drafting polite reply...</div>
+                  <button class="pg-submit-btn" id="pg-msg-send" type="button">Send Reply ✓</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- View C: Text People & Quick Follow-ups -->
+            <div class="pg-mode-pane pg-text-pane" id="pg-pane-texts">
+              <div class="pg-text-grid">
+                <div class="pg-text-card" id="pg-text-1">
+                  <div class="pg-text-top">
+                    <strong>Alex Rivera</strong>
+                    <span id="pg-text-badge-1">Queued</span>
+                  </div>
+                  <p>"Hey Alex — following up on my note from Tuesday, hope your week's going great!"</p>
+                  <button class="pg-easy-apply-btn" id="pg-text-btn-1" type="button">Send Text</button>
+                </div>
+                <div class="pg-text-card" id="pg-text-2">
+                  <div class="pg-text-top">
+                    <strong>Maya · Ops</strong>
+                    <span id="pg-text-badge-2">Queued</span>
+                  </div>
+                  <p>"Confirmed for Friday 11am sync — calendar invite accepted ✓"</p>
+                  <button class="pg-easy-apply-btn" id="pg-text-btn-2" type="button">Send Text</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Simulated Late Popup Modal (Pet climbs ON TOP of this above backdrop!) -->
+            <div class="pg-modal-backdrop" id="pg-modal-backdrop">
+              <div class="pg-modal-box" id="pg-modal-box">
+                <strong>"This job may not be the best fit"</strong>
+                <p>Position yourself to stand out — late modal detected on top of backdrop.</p>
+                <div class="pg-modal-btns">
+                  <span class="sim-ghost">Update profile</span>
+                  <button class="pg-continue-btn" id="pg-continue-btn" type="button">Continue applying</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Floating Extension Pill Inside Browser -->
+            <div class="pg-ext-pill">
+              <span class="pg-pill-paw">🐾</span>
+              <span class="pg-pill-cmd active" id="pg-cmd-apply">Apply Jobs</span>
+              <span class="pg-pill-cmd" id="pg-cmd-msg">Reply Messages</span>
+              <span class="pg-pill-cmd" id="pg-cmd-text">Text Follow-Ups</span>
+              <span class="pg-pill-cmd" id="pg-cmd-popup">Climb Popups</span>
+            </div>
+
+            <!-- Real 3D WebGL Pet & Bubble inside Playground -->
+            <canvas id="playground-pet-canvas"></canvas>
+            <div class="pg-pet-bubble" id="pg-pet-bubble">ready to help!</div>
+            <div class="pg-click-ring" id="pg-click-ring"></div>
+          </div>
+
+          <div class="playground-controls">
+            <div class="pg-action-btns" id="diorama-tabs">
+              <button class="diorama-tab active" data-pg-step="auto">Auto-Play All</button>
+              <button class="diorama-tab" data-pg-step="apply">1. Apply Jobs</button>
+              <button class="diorama-tab" data-pg-step="messages">2. Reply Messages</button>
+              <button class="diorama-tab" data-pg-step="texts">3. Text Follow-Ups</button>
+              <button class="diorama-tab" data-pg-step="popup">4. Climb Popups</button>
+            </div>
+            <div class="pg-species-switch" id="pg-species-switch">
+              <span>Worker:</span>
+              <button class="pg-sp-chip active" data-pg-sp="cat">Cat</button>
+              <button class="pg-sp-chip" data-pg-sp="panda">Panda</button>
+              <button class="pg-sp-chip" data-pg-sp="shiba">Shiba</button>
+              <button class="pg-sp-chip" data-pg-sp="dog">Puppy</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-3 solutions-subgrid">
+          <article class="feature-card arch-card">
+            <span class="card-num">01 / JOBS &amp; FORMS</span>
+            <h3 class="card-title">Applies &amp; fills forms</h3>
+            <p class="card-copy">Attaches your PDF resume, answers repetitive inputs, and climbs over late job modals.</p>
+          </article>
+
+          <article class="feature-card arch-card">
+            <span class="card-num">02 / TEXT &amp; REPLY</span>
+            <h3 class="card-title">Texts &amp; replies for you</h3>
+            <p class="card-copy">Drafts and sends polite check-ins, DMs, and recruiter replies without switching tabs.</p>
+          </article>
+
+          <article class="feature-card arch-card">
+            <span class="card-num">03 / DO NOT DISTURB</span>
+            <h3 class="card-title">Quiet on selected tabs</h3>
+            <p class="card-copy">Mark Music or Discord as DND — your pal stays hidden there and works in background tabs.</p>
+          </article>
+        </div>
+
+        <!-- FULL CUSTOMIZATION STUDIO -->
+        <div class="studio-card arch-card reveal" id="studio" data-pet-spot="studio" data-pet-caption="looking fresh!">
+          <div class="studio-viewport">
+            <canvas id="studio-canvas"></canvas>
+            <div class="studio-badge" id="studio-badge">CAT · GINGER TABBY · GLASSES</div>
+          </div>
+
+          <div class="studio-controls">
+            <span class="section-kicker" style="margin-bottom:6px;">03 / Studio</span>
+            <h3 class="card-title" style="font-size:22px;margin-bottom:18px;">Customize species, <span class="serif-em">coats, eyes &amp; hats</span></h3>
+
+            <div class="custom-group">
+              <div class="custom-label"><span>SPECIES</span><span id="lbl-species">Cat</span></div>
+              <div class="chip-grid" id="studio-species"></div>
+            </div>
+
+            <div class="custom-group">
+              <div class="custom-label"><span>COAT &amp; COLORS</span><span id="lbl-coat">Ginger Tabby</span></div>
+              <div class="swatch-grid" id="studio-coats"></div>
+            </div>
+
+            <div class="custom-group">
+              <div class="custom-label"><span>EYE COLOR</span><span id="lbl-eyes">Obsidian</span></div>
+              <div class="swatch-grid" id="studio-eyes"></div>
+            </div>
+
+            <div class="custom-group">
+              <div class="custom-label"><span>ACCESSORIES</span><span id="lbl-hat">Glasses</span></div>
+              <div class="chip-grid" id="studio-hats"></div>
+            </div>
+
+            <div class="studio-actions">
+              <button class="chrome-cta-btn studio-apply-btn" id="btn-apply-pal">
+                Use on Page
+              </button>
+              <button class="secondary-cta-btn" style="padding:10px 16px;font-size:13px;" id="btn-randomize">
+                Randomize
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="fp-footer-wrap container">
+    <div class="fp-footer">
+      <div class="fp-footer-glow" aria-hidden="true"></div>
+
+      <div class="fp-footer-cta">
+        <div>
+          <span class="fp-footer-badge">Free to start · Chrome MV3</span>
+          <h2 class="fp-footer-heading">Let your pal handle <span class="serif-em">the busywork.</span></h2>
+        </div>
+        <div class="fp-footer-btns">
+          <button class="notch-cta fp-footer-install" data-open-install>
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="10" fill="#ea4335"/>
+              <path d="M12 12L21.2 12A10 10 0 0 1 7.2 20.8Z" fill="#fbbc05"/>
+              <path d="M12 12L7.2 20.8A10 10 0 0 1 7.2 3.2L16.5 8Z" fill="#34a853"/>
+              <circle cx="12" cy="12" r="4.6" fill="#fff"/>
+              <circle cx="12" cy="12" r="3.4" fill="#4285f4"/>
+            </svg>
+            <span>Add to Chrome — Free to Start</span>
+          </button>
+          <a href="#studio" class="fp-footer-ghost">Design your pet</a>
+        </div>
+      </div>
+
+      <div class="fp-footer-grid">
+        <div class="fp-footer-brand">
+          <a href="#" class="brand" aria-label="furrypals.xyz home">
+            <span class="brand-mark fp-tri-crest" aria-hidden="true">
+              <svg width="28" height="28" viewBox="0 0 32 32" fill="none">
+                <path d="M5 13L7 4.5L13.5 9.5Z" fill="#fb923c" stroke="#fed7aa" stroke-width="0.9" stroke-linejoin="round"/>
+                <path d="M6.8 11.4L7.8 6.8L11.6 9.8Z" fill="#fda4af"/>
+                <path d="M18.5 8.5C20 4.2 24 3.4 25.5 6.2C23.5 7.4 22.5 9.2 21.6 10.6Z" fill="#ef4444"/>
+                <path d="M21 8.8C23.2 5.2 26.8 5.8 27 8.4C25 8.8 23.6 9.6 22.5 10.8Z" fill="#eab308"/>
+                <ellipse cx="24.2" cy="18.2" rx="4.4" ry="7.2" transform="rotate(-14 24.2 18.2)" fill="#c77d33"/>
+                <circle cx="15.5" cy="17.5" r="9.4" fill="#fffaf3"/>
+                <path d="M9.6 14.5C9.6 13.6 11.4 13.2 12.2 14.2C12.8 15 12 16.4 10.8 16.4C9.9 16.4 9.6 15.3 9.6 14.5Z" fill="#27272a"/>
+                <path d="M18.6 14.4C18.6 13.5 20.5 13.4 21.1 14.4C21.5 15.2 20.6 16.4 19.6 16.4C18.8 16.4 18.6 15.3 18.6 14.4Z" fill="#27272a"/>
+                <circle cx="10.9" cy="14.7" r="0.95" fill="#ffffff"/>
+                <circle cx="19.8" cy="14.7" r="0.95" fill="#ffffff"/>
+                <ellipse cx="15.4" cy="18.2" rx="2.0" ry="1.35" fill="#18181b"/>
+                <circle cx="9.2" cy="18.6" r="1.45" fill="#fda4af" opacity="0.75"/>
+                <circle cx="21.6" cy="18.6" r="1.45" fill="#fda4af" opacity="0.75"/>
+              </svg>
+            </span>
+            <span class="fp-wordmark-wrap">
+              <svg class="fp-wordmark" width="112" height="26" viewBox="0 0 138 34" aria-hidden="true">
+                <path d="M18 15L20.5 8.5L24.5 14.5Z" fill="#fdba74" stroke="#fed7aa" stroke-width="0.7" stroke-linejoin="round"/>
+                <path d="M27.5 15L30 8.5L34 14.5Z" fill="#f97316" stroke="#fed7aa" stroke-width="0.7" stroke-linejoin="round"/>
+                <ellipse cx="47" cy="11.5" rx="3.1" ry="4.2" transform="rotate(-10 47 11.5)" fill="#ffffff"/>
+                <ellipse cx="55.5" cy="11.5" rx="3.1" ry="4.2" transform="rotate(10 55.5 11.5)" fill="#475569"/>
+                <path d="M98.5 23.5C106.5 23 110.5 16 108 11.5C105.5 13 104 17 100 19.5Z" fill="#f472b6"/>
+                <text x="6" y="25" font-family="Geist, Inter, sans-serif" font-size="22.5" font-weight="800" letter-spacing="-0.6" fill="none" stroke="rgba(255,255,255,0.42)" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="1.4 1.6">furrypals</text>
+                <text x="6" y="25" font-family="Geist, Inter, sans-serif" font-size="22.5" font-weight="800" letter-spacing="-0.6" fill="url(#fpFurGradHeader)">furrypals</text>
+                <text x="6" y="25" font-family="Geist, Inter, sans-serif" font-size="22.5" font-weight="800" letter-spacing="-0.6" fill="url(#fpFurNapHeader)">furrypals</text>
+              </svg>
+              <span class="sr-only">furrypals</span>
+            </span>
+            <span class="brand-domain">.xyz</span>
+          </a>
+          <p class="fp-footer-tag">Adorable 3D browser pals that apply for jobs, reply to DMs, send follow-ups, and respect Do Not Disturb tabs.</p>
+        </div>
+
+        <div class="fp-footer-col">
+          <h4>Automations</h4>
+          <a href="#solutions">Auto-Apply Jobs</a>
+          <a href="#solutions">Reply to Messages</a>
+          <a href="#solutions">Text &amp; Follow-Ups</a>
+          <a href="#solutions">Boring Form Filler</a>
+        </div>
+
+        <div class="fp-footer-col">
+          <h4>Companion</h4>
+          <a href="#studio">10 Exclusive Species</a>
+          <a href="#solutions">Modal Climber</a>
+          <a href="#solutions">Per-Tab DND</a>
+          <a href="#hero">Hero Showcase</a>
+        </div>
+
+        <div class="fp-footer-col">
+          <h4>Extension</h4>
+          <a href="#" data-open-install>Add to Chrome</a>
+          <a href="#" data-open-install>Brave &amp; Edge</a>
+          <a href="#problem">Free to Start</a>
+          <a href="#studio">Custom Coats</a>
+        </div>
+      </div>
+
+      <div class="fp-footer-pets-stage" id="footer-pets-stage">
+        <canvas id="footer-pet-canvas"></canvas>
+        <div id="footer-pet-bubbles"></div>
+        <div id="footer-pet-hitboxes"></div>
+      </div>
+
+      <div class="fp-footer-bottom">
+        <span>furrypals.xyz · Free to start</span>
+        <span>Built locally on Manifest V3 · Chrome · Brave · Edge · Arc</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Roaming Viewport-Locked Companion (follows you cleanly while scrolling & hovering!) -->
+  <div id="follower-pet-layer" class="follower-pet-layer">
+    <canvas id="follower-pet-canvas"></canvas>
+    <div id="follower-pet-bubble" class="follower-pet-bubble"></div>
+    <button type="button" id="follower-pet-hitbox" class="follower-pet-hitbox" aria-label="Pat scrolling companion pal"></button>
+  </div>
+
+  <!-- Install Modal -->
+  <div class="modal-backdrop" id="install-modal">
+    <div class="install-modal">
+      <h3>Install FurryPals in Chrome / Brave / Edge</h3>
+      <p style="font-size:13.5px;color:var(--muted);line-height:1.55;">
+        Manifest V3 extension built for Chrome Web Store review — runs locally with zero external code execution and pauses cleanly on 2FA/CAPTCHAs.
+      </p>
+      <ol class="install-steps">
+        <li>Open <code>chrome://extensions</code> (or <code>brave://extensions</code> / <code>edge://extensions</code>).</li>
+        <li>Enable <strong>Developer mode</strong> in the top-right corner.</li>
+        <li>Click <strong>Load unpacked</strong> and select the built <code>dist/</code> folder.</li>
+        <li>Click the FurryPals paw icon &amp; drop your resume PDF once.</li>
+      </ol>
+      <div style="display:flex;justify-content:flex-end;">
+        <button class="mini-btn" style="width:auto;padding:8px 18px;" id="btn-close-install">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./app.js?v=13"></script>
+</body>
+</html>

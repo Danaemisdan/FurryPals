@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pawply 3D</title>
+  <style>
+    :root {
+      --bg: #f8f7f4;
+      --card: #ffffff;
+      --text: #1f2028;
+      --muted: #6c7080;
+      --border: rgba(31, 32, 40, 0.09);
+      --accent: #ff6b8b;
+      --accent-soft: #fff0f4;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 320px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 12px;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-weight: 700;
+      font-size: 14px;
+    }
+    .badge {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .preview-box {
+      position: relative;
+      height: 128px;
+      border-radius: 14px;
+      background: radial-gradient(circle at 50% 35%, #ffffff 0%, #eef1f7 100%);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      margin-bottom: 10px;
+    }
+    #preview-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .preview-hint {
+      position: absolute;
+      bottom: 6px;
+      left: 10px;
+      right: 10px;
+      text-align: center;
+      font-size: 10px;
+      color: var(--muted);
+      pointer-events: none;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+      margin-bottom: 8px;
+    }
+    .label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    button.pill {
+      border: 1px solid var(--border);
+      background: #fafaf8;
+      color: var(--text);
+      border-radius: 8px;
+      padding: 5px 9px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 120ms ease;
+    }
+    button.pill:hover { background: #f1f0ec; }
+    button.pill.active {
+      background: var(--text);
+      color: #ffffff;
+      border-color: var(--text);
+    }
+    .swatches {
+      display: flex;
+      gap: 7px;
+      align-items: center;
+    }
+    button.swatch {
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      border: 2px solid rgba(0, 0, 0, 0.14);
+      cursor: pointer;
+      transition: transform 120ms ease;
+    }
+    button.swatch.active {
+      transform: scale(1.14);
+      box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--text);
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    input[type="range"] {
+      width: 140px;
+      accent-color: var(--text);
+    }
+    .actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    button.cta {
+      border: none;
+      border-radius: 10px;
+      padding: 9px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 100ms ease, opacity 120ms ease;
+    }
+    button.cta:active { transform: scale(0.97); }
+    button.cta-primary {
+      background: var(--text);
+      color: #fff;
+    }
+    button.cta-accent {
+      background: var(--accent);
+      color: #fff;
+    }
+    .status {
+      margin-top: 6px;
+      font-size: 11px;
+      color: var(--muted);
+      text-align: center;
+      min-height: 14px;
+    }
+    .toggle-btn {
+      border: 1px solid var(--border);
+      background: #fff;
+      border-radius: 999px;
+      padding: 4px 9px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .toggle-btn.on {
+      background: #e9fbf2;
+      color: #16794c;
+      border-color: rgba(22, 121, 76, 0.25);
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="brand">
+      <span>Pawply</span>
+      <span class="badge">3D DEMO</span>
+    </div>
+    <button id="toggle-enabled" class="toggle-btn on">Visible</button>
+  </div>
+
+  <div class="preview-box">
+    <canvas id="preview-canvas"></canvas>
+    <div class="preview-hint">Click pet on page to pat · Drag to toss · Double-click to toggle Parkour</div>
+  </div>
+
+  <div class="card">
+    <div class="label"><span>Species</span></div>
+    <div class="pill-row" id="species-row"></div>
+  </div>
+
+  <div class="card">
+    <div class="label"><span>Coat</span><span id="coat-name"></span></div>
+    <div class="swatches" id="coat-row"></div>
+  </div>
+
+  <div class="card">
+    <div class="label"><span>Accessory</span></div>
+    <div class="pill-row" id="hat-row"></div>
+  </div>
+
+  <div class="card">
+    <div class="label">
+      <span>Behavior</span>
+      <label style="display:flex;align-items:center;gap:4px;font-weight:500;cursor:pointer;">
+        <input type="checkbox" id="auto-dodge" /> Dodge cursor
+      </label>
+    </div>
+    <div class="pill-row" id="mode-row">
+      <button class="pill" data-mode="chill">Chill Corner</button>
+      <button class="pill" data-mode="parkour">3D Parkour</button>
+    </div>
+    <div class="row" style="margin-top:8px;">
+      <span class="label" style="margin:0;">Size</span>
+      <input type="range" id="size-slider" min="0.9" max="1.85" step="0.05" />
+    </div>
+  </div>
+
+  <div class="actions">
+    <button id="drop-tab-btn" class="cta cta-primary">Drop on This Page</button>
+    <button id="open-demo-btn" class="cta cta-accent">Job Playground →</button>
+  </div>
+  <div id="status" class="status"></div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

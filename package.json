@@ -1,0 +1,18 @@
+{
+  "name": "pawply-extension-demo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Stylized 3D desktop pet Chrome extension prototype that turns webpages into a 3D playground.",
+  "scripts": {
+    "build": "node build.mjs",
+    "watch": "node build.mjs --watch"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
+    "pdfjs-dist": "^6.5.438",
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

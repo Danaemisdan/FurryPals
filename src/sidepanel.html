@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pawply Side Panel</title>
+  <style>
+    :root {
+      --bg: #f6f6f3;
+      --card: #ffffff;
+      --text: #1b1d24;
+      --muted: #686d7d;
+      --border: rgba(27, 29, 36, 0.09);
+      --accent: #ff6284;
+      --accent-soft: #fff0f4;
+      --purple: #7c3aed;
+      --green: #16794c;
+      --green-soft: #e9fbf2;
+      --amber: #b45309;
+      --amber-soft: #fef3c7;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: rgba(246, 246, 243, 0.94);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 12px 8px;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-weight: 800;
+      font-size: 15px;
+    }
+    .badge {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .toggle-btn {
+      border: 1px solid var(--border);
+      background: #fff;
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .toggle-btn.on {
+      background: var(--green-soft);
+      color: var(--green);
+      border-color: rgba(22, 121, 76, 0.25);
+    }
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 5px;
+    }
+    .tab-btn {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      border-radius: 9px;
+      padding: 6px 4px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--card);
+      color: var(--text);
+      border-color: var(--border);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+    }
+    .content {
+      padding: 10px 12px 24px;
+      flex: 1;
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 11px;
+      margin-bottom: 9px;
+    }
+    .label {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 7px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .preview-box {
+      position: relative;
+      height: 136px;
+      border-radius: 14px;
+      background: radial-gradient(circle at 50% 35%, #ffffff 0%, #ebeff7 100%);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      margin-bottom: 9px;
+    }
+    #preview-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .preview-hint {
+      position: absolute;
+      bottom: 6px;
+      left: 8px;
+      right: 8px;
+      text-align: center;
+      font-size: 10px;
+      color: var(--muted);
+      pointer-events: none;
+    }
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    button.pill {
+      border: 1px solid var(--border);
+      background: #fafaf8;
+      color: var(--text);
+      border-radius: 8px;
+      padding: 5px 9px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.pill:hover { background: #f1f0ec; }
+    button.pill.active {
+      background: var(--text);
+      color: #ffffff;
+      border-color: var(--text);
+    }
+    .swatches {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    button.swatch {
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      border: 2px solid rgba(0, 0, 0, 0.14);
+      cursor: pointer;
+    }
+    button.swatch.active {
+      transform: scale(1.12);
+      box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--text);
+    }
+    .btn-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    button.cta {
+      border: none;
+      border-radius: 10px;
+      padding: 9px 10px;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      width: 100%;
+    }
+    button.cta:active { transform: scale(0.98); }
+    button.cta-primary { background: var(--text); color: #fff; }
+    button.cta-accent { background: var(--accent); color: #fff; }
+    button.cta-portal {
+      background: linear-gradient(135deg, #7c3aed 0%, #ff6284 100%);
+      color: #fff;
+    }
+    button.cta-soft {
+      background: #f1f2f6;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .status-line {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 6px;
+      min-height: 15px;
+    }
+    .dropzone {
+      border: 1.5px dashed rgba(27, 29, 36, 0.22);
+      border-radius: 12px;
+      padding: 14px 10px;
+      text-align: center;
+      background: #fafaf8;
+      cursor: pointer;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .dropzone:hover { border-color: var(--accent); background: #fff9fb; }
+    textarea, pre.json-box {
+      width: 100%;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      background: #fafafa;
+      color: var(--text);
+      resize: vertical;
+    }
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .chip {
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 3px 7px;
+      border-radius: 6px;
+      background: #f1f2f6;
+      color: var(--text);
+    }
+    .chip.green { background: var(--green-soft); color: var(--green); }
+    .chip.amber { background: var(--amber-soft); color: var(--amber); }
+    .score-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: #f8f9fc;
+      border: 1px solid var(--border);
+      margin-bottom: 8px;
+    }
+    .score-num {
+      font-size: 24px;
+      font-weight: 800;
+    }
+    .progress-bar {
+      height: 6px;
+      border-radius: 999px;
+      background: #e9ebf0;
+      overflow: hidden;
+      margin-top: 6px;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #7c3aed, #ff6284);
+      transition: width 200ms ease;
+    }
+    ul.clean-list {
+      margin: 4px 0 0;
+      padding-left: 16px;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--text);
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    input[type="range"] { width: 140px; accent-color: var(--text); }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="header">
+      <div class="brand">
+        <span>Pawply</span>
+        <span class="badge" id="ai-pill">AI Ready</span>
+      </div>
+      <button id="toggle-enabled" class="toggle-btn on">Visible</button>
+    </div>
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="pet">🐾 Pet</button>
+      <button class="tab-btn" data-tab="resume">📄 Resume</button>
+      <button class="tab-btn" data-tab="match">🎯 Match</button>
+      <button class="tab-btn" data-tab="more">🚀 More</button>
+    </div>
+  </div>
+
+  <div class="content">
+    <!-- TAB 1: PET & PORTALS -->
+    <section class="tab-panel active" id="tab-pet">
+      <div class="card">
+        <div class="label">
+          <span>Side Panel &amp; Tab Portals</span>
+          <span id="portal-perm-badge" style="color:var(--purple);"></span>
+        </div>
+        <div class="btn-grid" style="margin-bottom:6px;">
+          <button id="jump-out-btn" class="cta cta-portal">✨ Jump Out of Panel</button>
+          <button id="ai-quip-btn" class="cta cta-soft">💬 AI Meow Now</button>
+        </div>
+        <button id="enable-cross-tab-btn" class="cta cta-primary">Enable Tab-to-Tab Portal Hopping</button>
+        <div class="status-line" id="pet-status"></div>
+      </div>
+
+      <div class="preview-box">
+        <canvas id="preview-canvas"></canvas>
+        <div class="preview-hint">Click preview to jump · Drag pet on any page to toss</div>
+      </div>
+
+      <div class="card">
+        <div class="label"><span>Species</span></div>
+        <div class="pill-row" id="species-row"></div>
+      </div>
+
+      <div class="card">
+        <div class="label"><span>Coat</span><span id="coat-name"></span></div>
+        <div class="swatches" id="coat-row"></div>
+      </div>
+
+      <div class="card">
+        <div class="label"><span>Wearable</span></div>
+        <div class="pill-row" id="hat-row"></div>
+      </div>
+
+      <div class="card">
+        <div class="label">
+          <span>Behavior</span>
+          <label style="display:flex;align-items:center;gap:4px;font-weight:500;cursor:pointer;">
+            <input type="checkbox" id="auto-dodge" /> Dodge cursor
+          </label>
+        </div>
+        <div class="pill-row" id="mode-row">
+          <button class="pill" data-mode="chill">Chill Corner</button>
+          <button class="pill" data-mode="parkour">3D Parkour</button>
+        </div>
+        <div class="row" style="margin-top:8px;">
+          <span class="label" style="margin:0;">Size</span>
+          <input type="range" id="size-slider" min="0.9" max="1.85" step="0.05" />
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="label"><span>Embedded Local AI Brain</span></div>
+        <div style="font-size:11.5px;color:var(--muted);margin-bottom:7px;" id="ai-engine-desc">Checking local AI...</div>
+        <button id="load-llm-btn" class="cta cta-soft">Load Embedded Mini-LLM (SmolLM2-135M)</button>
+        <div class="progress-bar" id="llm-progress-wrap" style="display:none;">
+          <div class="progress-fill" id="llm-progress-fill"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: RESUME PDF & MASTER PROFILE JSON -->
+    <section class="tab-panel" id="tab-resume">
+      <div class="card">
+        <div class="label">
+          <span>1. Upload Resume PDF (100% Local)</span>
+          <button id="sample-resume-btn" class="pill" style="padding:3px 7px;font-size:10px;">Use Sample</button>
+        </div>
+        <label class="dropzone" id="pdf-dropzone">
+          <input type="file" id="pdf-input" accept="application/pdf" style="display:none;" />
+          <div style="font-weight:700;color:var(--text);margin-bottom:3px;">Click or drop PDF resume here</div>
+          <div>Parsed locally with pdf.js — never leaves Chrome</div>
+        </label>
+        <div class="status-line" id="resume-status"></div>
+      </div>
+
+      <div class="card" id="profile-card" style="display:none;">
+        <div class="label">
+          <span>2. Master Profile JSON</span>
+          <button id="roast-btn" class="pill" style="padding:3px 8px;font-size:10px;">🔥 Pet Roast &amp; Fix</button>
+        </div>
+        <div style="font-size:12px;font-weight:700;" id="profile-headline"></div>
+        <div class="chips" id="profile-skills" style="margin:7px 0;"></div>
+        <details>
+          <summary style="font-size:11px;font-weight:600;color:var(--muted);cursor:pointer;margin-bottom:6px;">View / Edit Master Profile JSON</summary>
+          <textarea id="profile-json-editor" rows="9"></textarea>
+          <button id="save-json-btn" class="cta cta-soft" style="margin-top:6px;">Save Edited JSON</button>
+        </details>
+      </div>
+
+      <div class="card" id="roast-card" style="display:none;">
+        <div class="label"><span>3. Pet Roast &amp; Betterment</span></div>
+        <div id="roast-quips" style="font-size:12px;font-weight:700;color:var(--accent);margin-bottom:6px;"></div>
+        <ul class="clean-list" id="roast-issues"></ul>
+        <div id="roast-rewrite" style="margin-top:8px;font-size:11px;background:#f8f9fc;padding:8px;border-radius:8px;display:none;"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: JD MATCH SCORER -->
+    <section class="tab-panel" id="tab-match">
+      <div class="card">
+        <div class="label"><span>Job Description (JD)</span></div>
+        <button id="scan-jd-btn" class="cta cta-primary" style="margin-bottom:7px;">Scan Active Job Tab</button>
+        <textarea id="jd-textarea" rows="5" placeholder="Or paste any job description here..."></textarea>
+        <button id="score-jd-btn" class="cta cta-accent" style="margin-top:7px;">Score Match vs. Resume</button>
+      </div>
+
+      <div class="card" id="match-result-card" style="display:none;">
+        <div class="score-banner">
+          <div>
+            <div style="font-size:11px;color:var(--muted);font-weight:700;">JD MATCH SCORE</div>
+            <div id="match-verdict" style="font-size:12px;font-weight:700;margin-top:2px;"></div>
+          </div>
+          <div class="score-num" id="match-score-num">0%</div>
+        </div>
+        <div class="label"><span>Matched Skills</span></div>
+        <div class="chips" id="matched-chips" style="margin-bottom:8px;"></div>
+        <div class="label"><span>Missing Keywords</span></div>
+        <div class="chips" id="missing-chips" style="margin-bottom:8px;"></div>
+        <div class="label"><span>Pet Betterment Tips</span></div>
+        <ul class="clean-list" id="match-tips"></ul>
+      </div>
+    </section>
+
+    <!-- TAB 4: MODULAR FEATURE HUB -->
+    <section class="tab-panel" id="tab-more">
+      <div class="card">
+        <div class="label"><span>Interactive Sandbox</span></div>
+        <button id="open-demo-btn" class="cta cta-accent">Open 3D Job Playground →</button>
+      </div>
+      <div class="card">
+        <div class="label"><span>Modular Feature Slots (Roadmap)</span></div>
+        <ul class="clean-list">
+          <li><b>Site Adapters:</b> LinkedIn Easy Apply, Naukri, Greenhouse, Lever</li>
+          <li><b>Partner / Group Co-op:</b> Spawn 2 pets side-by-side with room codes</li>
+          <li><b>Cosmetic Unlocks:</b> Unlock hats &amp; skins via application milestones</li>
+          <li><b>Credits &amp; Referrals:</b> 10 free + 100 referral drops</li>
+        </ul>
+      </div>
+    </section>
+  </div>
+
+  <script src="sidepanel.js"></script>
+</body>
+</html>

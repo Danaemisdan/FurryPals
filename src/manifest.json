@@ -1,0 +1,50 @@
+{
+  "manifest_version": 3,
+  "name": "Pawply — 3D Screen Pet & Local AI Job Sidekick",
+  "version": "0.3.0",
+  "description": "A cute 3D pet living in a bottom-mounted portal dock that hops across tabs, walks on real text/buttons, and packs an embedded local LLM.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "tabs",
+    "offscreen"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "action": {
+    "default_title": "Toggle Pawply Dock & Pet"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "ort/*",
+        "pdf.worker.min.mjs",
+        "demo.html",
+        "chat-input.html",
+        "chat-input.js"
+      ],
+      "matches": ["<all_urls>"]
+    }
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
