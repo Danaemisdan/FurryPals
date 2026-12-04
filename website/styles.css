@@ -2377,7 +2377,7 @@ body.privacy-shielded .team-photo-veil {
   .hero-glass-frame {
     height: auto;
     width: 100%;
-    margin-top: 68px;
+    margin-top: 86px;
   }
   .ch-dark-shelf {
     position: relative;
@@ -2525,8 +2525,15 @@ body.privacy-shielded .team-photo-veil {
     margin: 0 auto;
   }
   .fp-footer {
-    padding: 26px 18px 22px;
+    padding: 24px 18px 20px;
     border-radius: 18px;
+  }
+  .fp-footer-cta {
+    padding-bottom: 20px;
+    gap: 14px;
+  }
+  .fp-footer-heading {
+    font-size: clamp(1.48rem, 6.6vw, 1.9rem);
   }
   .fp-footer-btns {
     width: 100%;
@@ -2539,15 +2546,39 @@ body.privacy-shielded .team-photo-veil {
     justify-content: center;
   }
   .fp-footer-grid {
-    grid-template-columns: 1fr;
-    gap: 20px;
-    padding: 24px 0 22px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 16px;
+    padding: 20px 0 18px;
+  }
+  .fp-footer-brand {
+    grid-column: 1 / -1;
+  }
+  .fp-footer-tag {
+    max-width: none;
+    font-size: 12.5px;
+    margin-top: 8px;
+  }
+  .fp-footer-col a {
+    font-size: 12.5px;
+  }
+  .fp-footer-col:last-child {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .fp-footer-col:last-child h4 {
+    width: 100%;
+    margin-bottom: 0;
   }
   .fp-footer-bottom {
     flex-direction: column;
     align-items: flex-start;
     gap: 6px;
-    padding-top: 16px;
+    padding-top: 14px;
     font-size: 11px;
   }
 }

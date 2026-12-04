@@ -233,11 +233,11 @@ class WebsitePetWorld {
     this.camera.lookAt(0, 0, 0);
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
-    const petScale = w < 640 ? 0.78 : 1.38;
+    const petScale = w < 640 ? 1.24 : 1.38;
     for (const a of this.actors || []) {
       a.rig.root.scale.set(petScale, petScale, petScale);
-      if (a.role === 'hero-pal') a.relX = w < 640 ? 0.14 : 0.08;
-      if (a.role === 'explainer') a.relX = w < 640 ? 0.86 : 0.92;
+      if (a.role === 'hero-pal') a.relX = w < 640 ? 0.17 : 0.08;
+      if (a.role === 'explainer') a.relX = w < 640 ? 0.83 : 0.92;
     }
   }
 
@@ -280,8 +280,8 @@ class WebsitePetWorld {
       actor.hitbox.style.left = `${actor.pos.x}px`;
       actor.hitbox.style.top = `${actor.pos.y}px`;
       if (actor.bubbleEl) {
-        const bxMargin = w < 640 ? 90 : 110;
-        const byOffset = w < 640 ? 74 : 102;
+        const bxMargin = w < 640 ? 92 : 110;
+        const byOffset = w < 640 ? 94 : 102;
         actor.bubbleEl.style.left = `${Math.max(bxMargin, Math.min(w - bxMargin, actor.pos.x))}px`;
         actor.bubbleEl.style.top = `${Math.max(40, actor.pos.y - byOffset)}px`;
       }
@@ -292,7 +292,7 @@ class WebsitePetWorld {
   addPetActor({ species, coat, hat, eyeColor = 'classic', customPrimary = '', customSecondary = '', spotId = 'hero', role = 'roamer', offsetX = 0.14 }) {
     const rig = new PetRig();
     rig.setAppearance(species, coat, hat, { eyeColor, customPrimary, customSecondary });
-    const scale = 1.38;
+    const scale = (this.stageSize?.w || 1200) < 640 ? 1.24 : 1.38;
     rig.root.scale.set(scale, scale, scale);
     this.scene.add(rig.root);
     this.scene.add(rig.shadowMesh);
@@ -519,7 +519,7 @@ function initSolutionsDemos() {
     camera.lookAt(0, 0, 0);
     camera.updateProjectionMatrix();
     renderer.setSize(viewW, viewH, false);
-    const s = viewW < 600 ? 1.38 : 1.88;
+    const s = viewW < 600 ? 1.66 : 1.88;
     rig.root.scale.set(s, s, s);
     petPos.x = Math.max(46, Math.min(viewW - 46, petPos.x));
     petPos.y = Math.max(66, Math.min(viewH - 46, petPos.y));
@@ -910,7 +910,7 @@ function initSolutionsDemos() {
       rig.shadowMesh.position.set(wp.x, wp.y + 1, wp.z - 2);
       if (bubbleEl) {
         bubbleEl.style.left = `${Math.max(92, Math.min(viewW - 92, petPos.x))}px`;
-        bubbleEl.style.top = `${Math.max(30, petPos.y - 98)}px`;
+        bubbleEl.style.top = `${Math.max(8, petPos.y - 108)}px`;
       }
       rig.update(dt, frameState, 0, petYaw * 0.6, 0);
     }
