@@ -1,6 +1,8 @@
-// Autonomous Agent Loop Engine (Sense -> Think -> Act -> Verify) & Passive Page Watchers
+// Categorized Autonomous Agent Loop Engine (Sense -> Obstacle Check -> Act -> Verify/Wait)
+// & Always-On Passive Page Watchers.
 
 import {
+  classifyWebsiteKnowledge,
   findAdSkipTarget,
   detectShortVideoEnded,
   detectBlockingPopup,
@@ -10,28 +12,186 @@ import {
 import { waitForPageReady } from './agent-skills.js';
 import { awardQuestXP, upsertJobRecord } from './story-quest-engine.js';
 
+export const LOOP_CATEGORIES = {
+  communication: { id: 'communication', title: 'Inbox & Messaging Loops' },
+  career: { id: 'career', title: 'Career & Form Loops' },
+  media: { id: 'media', title: 'Media & Feed Watchers' }
+};
+
+export const WATCHER_HANDLERS = [
+  {
+    id: 'ad_skipper',
+    category: 'media',
+    settingKey: 'autoSkipAds',
+    defaultEnabled: true,
+    async run(ctx) {
+      const adHit = findAdSkipTarget(document, ctx.host);
+      if (!adHit?.el) return null;
+      await ctx.clickTarget(adHit.el, 'skipped ad!');
+      await awardQuestXP(5, 'actionsCount', 'Auto-skipped ad').catch(() => {});
+      return { action: 'skipped_ad', category: 'media', label: adHit.label };
+    }
+  },
+  {
+    id: 'short_scroller',
+    category: 'media',
+    settingKey: 'autoScrollShorts',
+    defaultEnabled: false,
+    async run(ctx) {
+      const shortHit = detectShortVideoEnded(document, window.location.href, ctx.shortTracker, ctx.host);
+      if (!shortHit) return null;
+      if (shortHit.nextEl) {
+        await ctx.clickTarget(shortHit.nextEl, 'next short!');
+      } else {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, bubbles: true }));
+        window.scrollBy({ top: Math.round(window.innerHeight * 0.9), behavior: 'smooth' });
+        ctx.overlay?.spawnBubble?.('next short!', { duration: 1500 });
+      }
+      return { action: 'scrolled_short', category: 'media' };
+    }
+  },
+  {
+    id: 'popup_guard',
+    category: 'career',
+    settingKey: 'autoClearPopups',
+    defaultEnabled: false,
+    async run(ctx) {
+      const pop = detectBlockingPopup(document, ctx.host);
+      if (!pop || pop.kind !== 'dismissible_popup' || !pop.actionEl || ctx.handledPopups.has(pop.actionEl)) return null;
+      ctx.handledPopups.add(pop.actionEl);
+      await ctx.clickTarget(pop.actionEl, pop.label || 'cleared popup!');
+      await awardQuestXP(5, 'actionsCount', 'Cleared popup').catch(() => {});
+      return { action: 'cleared_popup', category: pop.obstacleCategory, label: pop.label };
+    }
+  }
+];
+
+export const LOOP_STRATEGIES = {
+  watch_reply_loop: {
+    id: 'watch_reply_loop',
+    category: 'communication',
+    label: 'Watching & Replying DMs',
+    phases: ['scan_inbox', 'generate_reply', 'send_and_record', 'wait_for_new'],
+    async runCycle(ctx) {
+      ctx.setPhase('scan_inbox', `Scanning inbox (${ctx.loop.count} replied)...`);
+      const res = await ctx.controller.runSingleReplyPass(ctx.profile, ctx.settings).catch(() => ({ idle: true }));
+      if (res?.replied) {
+        ctx.incrementCount();
+        ctx.setPhase('send_and_record', `Replied to ${res.sender} (${ctx.loop.count} total) — watching...`);
+        ctx.overlay?.spawnBubble?.(`replied to ${res.sender}! watching for more...`, { duration: 2400 });
+        return { sleepMs: 2200 };
+      }
+      if (res?.openedUnread) {
+        ctx.setPhase('scan_inbox', `Opened unread thread (${res.sender})...`);
+        return { sleepMs: 700 };
+      }
+      ctx.setPhase('wait_for_new', `Watching for incoming replies (${ctx.loop.count} replied)...`);
+      return { sleepMs: 2400 };
+    }
+  },
+
+  auto_apply_loop: {
+    id: 'auto_apply_loop',
+    category: 'career',
+    label: 'Auto-Applying Jobs',
+    phases: ['obstacle_check', 'sense_checkpoints', 'act_step', 'advance_listing'],
+    async runCycle(ctx) {
+      ctx.setPhase('obstacle_check', `Step ${ctx.loop.cycles}: inspecting ${ctx.site.label}...`);
+      const pop = detectBlockingPopup(document, ctx.host);
+      if (pop?.kind === 'human_gate') {
+        ctx.setPhase('paused_human', 'Paused — verification / CAPTCHA check needed.');
+        ctx.overlay?.spawnBubble?.('Verification check — solve once then resume!', { duration: 4000 });
+        return { stop: true };
+      }
+      if (pop?.kind === 'dismissible_popup' && pop.actionEl && !ctx.handledPopups.has(pop.actionEl)) {
+        ctx.handledPopups.add(pop.actionEl);
+        await ctx.clickTarget(pop.actionEl, pop.label || 'clearing popup!');
+        await waitForPageReady({ minQuietMs: 360, maxWaitMs: 2000 });
+        return { sleepMs: 250 };
+      }
+
+      ctx.setPhase('sense_checkpoints', `Reading form/apply stage...`);
+      ctx.runner?.getWorld?.(true);
+      const cp = ctx.runner?.getCheckpoints?.().cp;
+      if (!cp || cp.stage === 'auth_gate' || cp.stage === 'login_form') {
+        const loginMsg = await ctx.runner?.executeLoginStep?.(ctx.profile, { resumeApplyAfter: true });
+        ctx.setPhase('paused_auth', loginMsg || 'Sign-in wall — paused loop.');
+        ctx.overlay?.spawnBubble?.('Sign in required — loop paused.', { duration: 3500 });
+        return { stop: true };
+      }
+
+      if (cp.stage === 'submitted' || cp.stage === 'browsing') {
+        ctx.setPhase('advance_listing', `Looking for next role (${ctx.loop.count} submitted)...`);
+        const cards = (ctx.runner.getMap?.() || []).filter((n) => n.kind === 'link' && /job|engineer|developer|designer|product|apply/i.test(n.label));
+        const nextCard = cards[ctx.loop.count % Math.max(1, cards.length)];
+        if (nextCard?.el && ctx.loop.cycles <= 18) {
+          await ctx.clickTarget(nextCard.el, 'next role!', true);
+          await waitForPageReady({ minQuietMs: 420, maxWaitMs: 2400 });
+          return { sleepMs: 1100 };
+        }
+        ctx.setPhase('done', `Finished ${ctx.loop.count} application(s).`);
+        return { stop: true };
+      }
+
+      ctx.setPhase('act_step', `Filling & advancing step...`);
+      const stepMsg = await ctx.runner.executeCheckpointStep(ctx.profile, { autoSubmit: true });
+      if (/submitted|\+50 XP/i.test(stepMsg)) ctx.incrementCount();
+      ctx.setPhase('verify_step', stepMsg.slice(0, 72));
+      return { sleepMs: 1300 };
+    }
+  },
+
+  youtube_chill_loop: {
+    id: 'youtube_chill_loop',
+    category: 'media',
+    label: 'Ad Skip + Shorts Loop',
+    phases: ['ad_check', 'short_end_check', 'popup_check'],
+    async runCycle(ctx) {
+      ctx.overlay?.updateSettings?.({ autoSkipAds: true, autoScrollShorts: true });
+      const res = await ctx.controller.tickWatchers({ ...ctx.settings, autoSkipAds: true, autoScrollShorts: true }, false);
+      if (res?.action) ctx.incrementCount();
+      ctx.setPhase('watching_media', `${ctx.site.label} · ${ctx.loop.count} ads/shorts handled`);
+      return { sleepMs: 850 };
+    }
+  }
+};
+
+export function getLoopRegistryTree() {
+  return Object.values(LOOP_CATEGORIES).map((cat) => ({
+    ...cat,
+    strategies: Object.values(LOOP_STRATEGIES)
+      .filter((s) => s.category === cat.id)
+      .map((s) => ({ id: s.id, label: s.label, phases: s.phases })),
+    watchers: WATCHER_HANDLERS
+      .filter((w) => w.category === cat.id)
+      .map((w) => ({ id: w.id, settingKey: w.settingKey }))
+  }));
+}
+
 export class AgentLoopController {
   constructor({ overlay, runner, onStatusChange = null } = {}) {
     this.overlay = overlay;
     this.runner = runner;
     this.onStatusChange = onStatusChange;
 
-    this.activeLoop = null; // { id, label, startedAt, cycles, count, stateText, token }
+    this.activeLoop = null;
     this.repliedFingerprints = new Set();
     this._shortTracker = new WeakMap();
+    this._handledPopups = new WeakSet();
     this._watcherBusy = false;
     this._lastWatcherActionAt = 0;
-    this._handledPopups = new WeakSet();
     this._tokenSeq = 0;
   }
 
   getStatus() {
     if (!this.activeLoop) {
-      return { running: false, id: null, label: '', count: 0, cycles: 0, stateText: '' };
+      return { running: false, id: null, category: null, phase: null, label: '', count: 0, cycles: 0, stateText: '' };
     }
     return {
       running: true,
       id: this.activeLoop.id,
+      category: this.activeLoop.category,
+      phase: this.activeLoop.phase,
       label: this.activeLoop.label,
       count: this.activeLoop.count,
       cycles: this.activeLoop.cycles,
@@ -41,12 +201,6 @@ export class AgentLoopController {
 
   _emit() {
     this.onStatusChange?.(this.getStatus());
-  }
-
-  _setLoopState(stateText, extra = {}) {
-    if (!this.activeLoop) return;
-    Object.assign(this.activeLoop, extra, { stateText });
-    this._emit();
   }
 
   stopLoop(reason = 'Stopped loop.') {
@@ -70,10 +224,15 @@ export class AgentLoopController {
     return Boolean(this.activeLoop && this.activeLoop.token === token && !this.activeLoop.cancelled);
   }
 
-  /**
-   * Lightweight periodic passive watcher (called every ~850ms by content.js).
-   * Handles YouTube Ad Skip, Shorts/Reels Auto-Scroll, and safe Popup Dismissal.
-   */
+  async _clickTarget(el, bubble = '', allowScroll = false) {
+    if (!el) return;
+    if (this.overlay?.jumpToElement) {
+      await this.overlay.jumpToElement(el, { clickOnLand: true, allowScroll, bubble });
+    } else {
+      el.click?.();
+    }
+  }
+
   async tickWatchers(settings = {}, isDnd = false) {
     if (isDnd || settings?.enabled === false) return null;
     if (this._watcherBusy || this.overlay?.busyScripted || this.overlay?.dragging) return null;
@@ -81,70 +240,26 @@ export class AgentLoopController {
 
     const now = Date.now();
     if (now - this._lastWatcherActionAt < 1200) return null;
-    const host = this.overlay?.host || null;
+
+    const watcherCtx = {
+      host: this.overlay?.host || null,
+      overlay: this.overlay,
+      shortTracker: this._shortTracker,
+      handledPopups: this._handledPopups,
+      clickTarget: (el, bubble, allowScroll = false) => this._clickTarget(el, bubble, allowScroll)
+    };
 
     this._watcherBusy = true;
     try {
-      // 1. Auto-Skip YouTube / Video Ads as soon as Skip button is clickable
-      if (settings.autoSkipAds !== false) {
-        const adHit = findAdSkipTarget(document, host);
-        if (adHit?.el) {
+      for (const w of WATCHER_HANDLERS) {
+        const enabled = w.defaultEnabled ? settings[w.settingKey] !== false : Boolean(settings[w.settingKey]);
+        if (!enabled) continue;
+        const result = await w.run(watcherCtx);
+        if (result) {
           this._lastWatcherActionAt = Date.now();
-          if (this.overlay?.jumpToElement) {
-            await this.overlay.jumpToElement(adHit.el, {
-              clickOnLand: true,
-              allowScroll: false,
-              bubble: 'skipped ad!'
-            });
-          } else {
-            adHit.el.click();
-          }
-          await awardQuestXP(5, 'actionsCount', 'Auto-skipped ad').catch(() => {});
-          return { action: 'skipped_ad', label: adHit.label };
+          return result;
         }
       }
-
-      // 2. Auto-Scroll YouTube Shorts / Instagram Reels / TikTok on clip completion
-      if (settings.autoScrollShorts) {
-        const shortHit = detectShortVideoEnded(document, window.location.href, this._shortTracker, host);
-        if (shortHit) {
-          this._lastWatcherActionAt = Date.now();
-          if (shortHit.nextEl && this.overlay?.jumpToElement) {
-            await this.overlay.jumpToElement(shortHit.nextEl, {
-              clickOnLand: true,
-              allowScroll: false,
-              bubble: 'next short!'
-            });
-          } else {
-            shortHit.nextEl?.click?.();
-            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, bubbles: true }));
-            window.scrollBy({ top: Math.round(window.innerHeight * 0.9), behavior: 'smooth' });
-            this.overlay?.spawnBubble?.('next short!', { duration: 1500 });
-          }
-          return { action: 'scrolled_short' };
-        }
-      }
-
-      // 3. Auto-Clear Safe Blocking Popups (Cookies, "Not a fit" modals, Nag banners)
-      if (settings.autoClearPopups) {
-        const pop = detectBlockingPopup(document, host);
-        if (pop?.kind === 'dismissible_popup' && pop.actionEl && !this._handledPopups.has(pop.actionEl)) {
-          this._handledPopups.add(pop.actionEl);
-          this._lastWatcherActionAt = Date.now();
-          if (this.overlay?.jumpToElement) {
-            await this.overlay.jumpToElement(pop.actionEl, {
-              clickOnLand: true,
-              allowScroll: false,
-              bubble: pop.label || 'cleared popup!'
-            });
-          } else {
-            pop.actionEl.click();
-          }
-          await awardQuestXP(5, 'actionsCount', 'Cleared popup').catch(() => {});
-          return { action: 'cleared_popup', label: pop.label };
-        }
-      }
-
       return null;
     } finally {
       this._watcherBusy = false;
@@ -165,20 +280,12 @@ export class AgentLoopController {
 
     await new Promise((r) => setTimeout(r, 260));
     if (sendEl && sendEl.isConnected && !sendEl.disabled) {
-      if (this.overlay?.jumpToElement) {
-        await this.overlay.jumpToElement(sendEl, { clickOnLand: true, allowScroll: true, bubble: 'replied ✓' });
-      } else {
-        sendEl.click();
-      }
+      await this._clickTarget(sendEl, 'replied ✓', true);
       return true;
     }
     return false;
   }
 
-  /**
-   * One iteration of Watch & Reply: handles active thread or opens first unread thread,
-   * crafts a smart LLM/context reply (asking for a meeting when relevant), and sends cleanly.
-   */
   async runSingleReplyPass(profile = null, settings = {}) {
     const host = this.overlay?.host || null;
     const scan = scanIncomingMessages(document, host);
@@ -215,19 +322,10 @@ export class AgentLoopController {
       }
     }
 
-    // Check unread thread list to switch into next unread conversation
     if (scan.unreadThreads.length > 0) {
       const nextThread = scan.unreadThreads[0];
       if (nextThread?.el) {
-        if (this.overlay?.jumpToElement) {
-          await this.overlay.jumpToElement(nextThread.el, {
-            clickOnLand: true,
-            allowScroll: true,
-            bubble: `opening ${nextThread.sender}...`
-          });
-        } else {
-          nextThread.el.click();
-        }
+        await this._clickTarget(nextThread.el, `opening ${nextThread.sender}...`, true);
         await waitForPageReady({ minQuietMs: 360, maxWaitMs: 2200 });
         return { openedUnread: true, sender: nextThread.sender };
       }
@@ -236,26 +334,22 @@ export class AgentLoopController {
     return { idle: true };
   }
 
-  /**
-   * Starts a continuous autonomous loop ("watch_reply_loop", "auto_apply_loop", or "youtube_chill_loop").
-   */
   async startLoop(loopId, profile = null) {
+    const strategy = LOOP_STRATEGIES[loopId];
+    if (!strategy) return `Unknown loop strategy "${loopId}".`;
+
     if (this.activeLoop) {
       const same = this.activeLoop.id === loopId;
       this.stopLoop();
-      if (same) return `Stopped ${loopId.replace(/_/g, ' ')}.`;
+      if (same) return `Stopped ${strategy.label}.`;
     }
 
     const token = ++this._tokenSeq;
-    const labels = {
-      watch_reply_loop: 'Watching & Replying DMs',
-      auto_apply_loop: 'Auto-Applying Jobs',
-      youtube_chill_loop: 'Auto-Skip Ads & Shorts'
-    };
-
     this.activeLoop = {
-      id: loopId,
-      label: labels[loopId] || 'Autonomous Loop',
+      id: strategy.id,
+      category: strategy.category,
+      label: strategy.label,
+      phase: strategy.phases[0] || 'init',
       startedAt: Date.now(),
       cycles: 0,
       count: 0,
@@ -268,89 +362,42 @@ export class AgentLoopController {
     const run = async () => {
       while (this.activeLoop && this.activeLoop.token === token && !this.activeLoop.cancelled) {
         this.activeLoop.cycles += 1;
-        const settings = this.overlay?.settings || {};
+        const ctx = {
+          controller: this,
+          runner: this.runner,
+          overlay: this.overlay,
+          host: this.overlay?.host || null,
+          profile,
+          settings: this.overlay?.settings || {},
+          site: classifyWebsiteKnowledge(window.location.href, document),
+          handledPopups: this._handledPopups,
+          loop: this.activeLoop,
+          incrementCount: () => {
+            if (this.activeLoop && this.activeLoop.token === token) this.activeLoop.count += 1;
+          },
+          setPhase: (phase, stateText) => {
+            if (!this.activeLoop || this.activeLoop.token !== token) return;
+            this.activeLoop.phase = phase;
+            this.activeLoop.stateText = stateText;
+            this._emit();
+          },
+          clickTarget: (el, bubble, allowScroll = false) => this._clickTarget(el, bubble, allowScroll)
+        };
 
-        if (loopId === 'watch_reply_loop') {
-          this._setLoopState(`Scanning inbox (${this.activeLoop.count} replied)...`);
-          const res = await this.runSingleReplyPass(profile, settings).catch(() => ({ idle: true }));
-          if (res?.replied) {
-            this.activeLoop.count += 1;
-            this._setLoopState(`Replied to ${res.sender} (${this.activeLoop.count} total) — watching...`);
-            this.overlay?.spawnBubble?.(`replied to ${res.sender}! watching for more...`, { duration: 2400 });
-          } else if (res?.openedUnread) {
-            this._setLoopState(`Opened unread chat with ${res.sender}...`);
-          } else {
-            this._setLoopState(`Watching for new incoming messages (${this.activeLoop.count} replied)...`);
-          }
-          const ok = await this._interruptibleSleep(res?.openedUnread ? 700 : 2400, token);
-          if (!ok) break;
-        } else if (loopId === 'auto_apply_loop') {
-          this._setLoopState(`Step ${this.activeLoop.cycles}: inspecting page (${this.activeLoop.count} done)...`);
-          const pop = detectBlockingPopup(document, this.overlay?.host);
-          if (pop?.kind === 'human_gate') {
-            this._setLoopState('Paused — verification / CAPTCHA check needed.');
-            this.overlay?.spawnBubble?.('Verification check — solve once then resume!', { duration: 4000 });
-            this.stopLoop();
-            break;
-          }
-          if (pop?.kind === 'dismissible_popup' && pop.actionEl && !this._handledPopups.has(pop.actionEl)) {
-            this._handledPopups.add(pop.actionEl);
-            await this.overlay?.jumpToElement?.(pop.actionEl, { clickOnLand: true, bubble: pop.label || 'clearing popup!' });
-            await waitForPageReady({ minQuietMs: 360, maxWaitMs: 2000 });
-            continue;
-          }
-
-          this.runner?.getWorld?.(true);
-          const cp = this.runner?.getCheckpoints?.().cp;
-          if (!cp || cp.stage === 'auth_gate' || cp.stage === 'login_form') {
-            const loginMsg = await this.runner?.executeLoginStep?.(profile, { resumeApplyAfter: true });
-            this._setLoopState(loginMsg || 'Sign-in wall — paused loop.');
-            this.overlay?.spawnBubble?.('Sign in required — loop paused.', { duration: 3500 });
-            this.stopLoop();
-            break;
-          }
-
-          if (cp.stage === 'submitted' || cp.stage === 'browsing') {
-            // Advance to next job card cleanly
-            const cards = (this.runner.getMap?.() || []).filter((n) => n.kind === 'link' && /job|engineer|developer|designer|product|apply/i.test(n.label));
-            const nextCard = cards[this.activeLoop.count % Math.max(1, cards.length)];
-            if (nextCard?.el && this.activeLoop.cycles <= 18) {
-              await this.overlay?.jumpToElement?.(nextCard.el, { clickOnLand: true, allowScroll: true, bubble: 'next role!' });
-              await waitForPageReady({ minQuietMs: 420, maxWaitMs: 2400 });
-            } else {
-              this._setLoopState(`Finished ${this.activeLoop.count} application action(s).`);
-              this.stopLoop();
-              break;
-            }
-          } else {
-            const stepMsg = await this.runner.executeCheckpointStep(profile, { autoSubmit: true });
-            if (/submitted|\+50 XP/i.test(stepMsg)) {
-              this.activeLoop.count += 1;
-            }
-            this._setLoopState(stepMsg.slice(0, 72));
-          }
-
-          const ok = await this._interruptibleSleep(1300, token);
-          if (!ok) break;
-        } else if (loopId === 'youtube_chill_loop') {
-          this.overlay?.updateSettings?.({ autoSkipAds: true, autoScrollShorts: true });
-          const tickRes = await this.tickWatchers({ ...settings, autoSkipAds: true, autoScrollShorts: true }, false);
-          if (tickRes?.action) this.activeLoop.count += 1;
-          this._setLoopState(`Watching YouTube · ${this.activeLoop.count} ads/shorts handled`);
-          const ok = await this._interruptibleSleep(850, token);
-          if (!ok) break;
-        } else {
+        const outcome = await strategy.runCycle(ctx);
+        if (outcome?.stop) {
           this.stopLoop();
           break;
         }
+        const ok = await this._interruptibleSleep(outcome?.sleepMs || 1500, token);
+        if (!ok) break;
       }
     };
 
-    // Launch non-blocking background loop on current tab
     run().catch(() => {
       if (this.activeLoop?.token === token) this.stopLoop();
     });
 
-    return `Started ${this.activeLoop.label} loop — tap Stop anytime!`;
+    return `Started [${LOOP_CATEGORIES[strategy.category]?.title || strategy.category}] -> ${strategy.label}`;
   }
 }

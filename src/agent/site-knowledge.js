@@ -1,5 +1,5 @@
-// Website Playbook Knowledge Base: Ad Skipping, Shorts/Reels Auto-Scroll, Popup Clearing,
-// Incoming Message Detection, and Smart Contextual + LLM Reply Generation.
+// Hierarchical Website Knowledge Taxonomy, Categorized Obstacle Engine,
+// Message Scanner, and Smart Contextual + LLM Reply Synthesizer.
 
 import { sanitizeLLMResponse } from '../ai/ai-brain.js';
 
@@ -28,6 +28,298 @@ function getElLabel(el) {
   ).replace(/\s+/g, ' ').trim();
 }
 
+// =============================================================================
+// LAYER 1: BASE CATEGORY CAPABILITIES (Inherited by Domains & Sub-Surfaces)
+// =============================================================================
+export const SITE_CATEGORIES = {
+  video_media: {
+    categoryId: 'video_media',
+    label: 'Video & Streaming',
+    capabilities: { ads: true, media: true, popups: true, shorts: false, replies: false, jobs: false },
+    adSelectors: [
+      '.ytp-skip-ad-button',
+      '.ytp-ad-skip-button',
+      '.ytp-ad-skip-button-modern',
+      '.ytp-ad-skip-button-container button',
+      'button.ytp-ad-overlay-close-button',
+      '.ytp-ad-overlay-close-button',
+      '[id^="skip-button"] button',
+      '[class*="skip-ad" i] button',
+      'button[class*="skip" i]'
+    ],
+    defaultLoops: ['youtube_chill_loop'],
+    suggestedActions: [
+      { id: 'skip_ad_now', label: 'Skip Ad Now' },
+      { id: 'toggle_skip_ads', label: 'Auto-Skip Ads', watcher: true },
+      { id: 'clear_popup_now', label: 'Clear Nag Popup' },
+      { id: 'media_toggle', label: 'Play / Pause' }
+    ]
+  },
+  short_form_feed: {
+    categoryId: 'short_form_feed',
+    label: 'Short-Form Video Feed',
+    parentCategory: 'video_media',
+    capabilities: { ads: true, media: true, popups: true, shorts: true, replies: false, jobs: false },
+    nextShortSelectors: [
+      '#navigation-button-down button',
+      'button[aria-label*="Next video" i]',
+      'button[aria-label*="Next short" i]',
+      'button[aria-label="Next"]',
+      '[data-e2e="arrow-right"]',
+      '[class*="down" i] button[aria-label*="next" i]'
+    ],
+    defaultLoops: ['youtube_chill_loop'],
+    suggestedActions: [
+      { id: 'toggle_shorts_loop', label: 'Auto-Scroll Shorts', loop: true },
+      { id: 'toggle_skip_ads', label: 'Auto-Skip Ads', watcher: true },
+      { id: 'clear_popup_now', label: 'Clear Popups' },
+      { id: 'media_toggle', label: 'Play / Pause' }
+    ]
+  },
+  messaging_inbox: {
+    categoryId: 'messaging_inbox',
+    label: 'Messaging & Inbox',
+    capabilities: { ads: false, media: false, popups: true, shorts: false, replies: true, jobs: false },
+    threadRowSelectors: [
+      '.msg-conversation-listitem',
+      '.msg-overlay-list-bubble__convo-item',
+      'tr.zE',
+      '[data-testid="conversation-list-item"]'
+    ],
+    composerSelectors: [
+      '.msg-form__contenteditable[contenteditable="true"]',
+      '[role="textbox"][aria-label*="reply" i]',
+      '[role="textbox"][aria-label*="message" i]',
+      '#pg-msg-input',
+      'textarea[placeholder*="reply" i]',
+      'textarea[placeholder*="message" i]',
+      'div[contenteditable="true"][role="textbox"]'
+    ],
+    incomingBubbleSelectors: [
+      '.pg-incoming-bubble',
+      '[data-message-direction="incoming"]',
+      '[data-from="incoming"]',
+      '.a3s.aiL'
+    ],
+    defaultLoops: ['watch_reply_loop'],
+    suggestedActions: [
+      { id: 'watch_reply_loop', label: 'Watch & Reply DMs (Loop)', primary: true },
+      { id: 'reply_all_now', label: 'Reply Unread Now' },
+      { id: 'check_replies', label: 'Scan Signals' },
+      { id: 'clear_popup_now', label: 'Clear Popups' }
+    ]
+  },
+  jobs_ats: {
+    categoryId: 'jobs_ats',
+    label: 'Job Boards & ATS',
+    capabilities: { ads: false, media: false, popups: true, shorts: false, replies: false, jobs: true },
+    defaultLoops: ['auto_apply_loop'],
+    suggestedActions: [
+      { id: 'auto_apply_loop', label: 'Auto-Apply Loop', primary: true },
+      { id: 'fill_form', label: 'Fill Form w/ CV' },
+      { id: 'clear_popup_now', label: 'Climb Popups' },
+      { id: 'check_replies', label: 'Check Replies' }
+    ]
+  },
+  social_community: {
+    categoryId: 'social_community',
+    label: 'Social & Community',
+    capabilities: { ads: false, media: true, popups: true, shorts: false, replies: false, jobs: false },
+    defaultLoops: [],
+    suggestedActions: [
+      { id: 'clear_popup_now', label: 'Clear Popups' },
+      { id: 'engage_cta', label: 'Connect / Follow CTA' },
+      { id: 'read_screen', label: 'Summarize Feed' }
+    ]
+  },
+  general_web: {
+    categoryId: 'general_web',
+    label: 'General Web Page',
+    capabilities: { ads: false, media: false, popups: true, shorts: false, replies: false, jobs: false },
+    defaultLoops: [],
+    suggestedActions: [
+      { id: 'auto_apply_loop', label: 'Auto-Apply Loop' },
+      { id: 'watch_reply_loop', label: 'Watch & Reply (Loop)' },
+      { id: 'clear_popup_now', label: 'Clear Popups' },
+      { id: 'read_screen', label: 'Summarize Page' }
+    ]
+  }
+};
+
+// =============================================================================
+// LAYER 2: DOMAIN -> SUB-SURFACE PLAYBOOKS (Inherits Category Capabilities)
+// =============================================================================
+export const SITE_PLAYBOOKS = [
+  {
+    domainId: 'youtube',
+    hosts: ['youtube.com'],
+    category: 'video_media',
+    label: 'YouTube',
+    subSurfaces: [
+      {
+        siteId: 'youtube_shorts',
+        label: 'YouTube Shorts',
+        category: 'short_form_feed',
+        pathMatch: (p) => p.startsWith('/shorts')
+      },
+      {
+        siteId: 'youtube',
+        label: 'YouTube',
+        category: 'video_media',
+        pathMatch: () => true
+      }
+    ]
+  },
+  {
+    domainId: 'instagram',
+    hosts: ['instagram.com'],
+    category: 'social_community',
+    label: 'Instagram',
+    subSurfaces: [
+      {
+        siteId: 'instagram_reels',
+        label: 'Instagram Reels',
+        category: 'short_form_feed',
+        pathMatch: (p) => p.includes('/reel'),
+        suggestedActions: [
+          { id: 'toggle_shorts_loop', label: 'Auto-Scroll Reels', loop: true },
+          { id: 'clear_popup_now', label: 'Clear Popups' },
+          { id: 'media_toggle', label: 'Play / Pause' }
+        ]
+      }
+    ]
+  },
+  {
+    domainId: 'tiktok',
+    hosts: ['tiktok.com'],
+    category: 'short_form_feed',
+    label: 'TikTok',
+    suggestedActions: [
+      { id: 'toggle_shorts_loop', label: 'Auto-Scroll Feed', loop: true },
+      { id: 'clear_popup_now', label: 'Clear Popups' }
+    ]
+  },
+  {
+    domainId: 'linkedin',
+    hosts: ['linkedin.com'],
+    category: 'jobs_ats',
+    label: 'LinkedIn',
+    subSurfaces: [
+      {
+        siteId: 'linkedin_messaging',
+        label: 'LinkedIn Messaging',
+        category: 'messaging_inbox',
+        pathMatch: (p) => p.includes('/messaging'),
+        suggestedActions: [
+          { id: 'watch_reply_loop', label: 'Watch & Reply DMs (Loop)', primary: true },
+          { id: 'reply_all_now', label: 'Reply Unread Now' },
+          { id: 'check_replies', label: 'Scan Signals' },
+          { id: 'auto_apply_loop', label: 'Auto-Apply Loop' }
+        ]
+      },
+      {
+        siteId: 'linkedin_jobs',
+        label: 'LinkedIn',
+        category: 'jobs_ats',
+        pathMatch: () => true,
+        detectDynamicCapabilities: (doc) => ({
+          replies: Boolean(doc?.querySelector?.('.msg-overlay-list-bubble, .msg-form__contenteditable'))
+        }),
+        suggestedActions: [
+          { id: 'auto_apply_loop', label: 'Auto-Apply Loop', primary: true },
+          { id: 'watch_reply_loop', label: 'Watch & Reply DMs (Loop)' },
+          { id: 'clear_popup_now', label: 'Climb Popups' },
+          { id: 'check_replies', label: 'Check Replies' }
+        ]
+      }
+    ]
+  },
+  {
+    domainId: 'gmail',
+    hosts: ['mail.google.com'],
+    category: 'messaging_inbox',
+    label: 'Gmail',
+    suggestedActions: [
+      { id: 'watch_reply_loop', label: 'Watch & Reply Inbox (Loop)', primary: true },
+      { id: 'check_replies', label: 'Scan Interviews' },
+      { id: 'read_screen', label: 'Summarize Email' }
+    ]
+  },
+  {
+    domainId: 'chat_apps',
+    hosts: ['slack.com', 'whatsapp.com', 'discord.com'],
+    category: 'messaging_inbox',
+    label: 'Team Chat',
+    suggestedActions: [
+      { id: 'watch_reply_loop', label: 'Watch & Reply Chats (Loop)', primary: true },
+      { id: 'read_screen', label: 'Summarize Chat' },
+      { id: 'clear_popup_now', label: 'Clear Popups' }
+    ]
+  },
+  {
+    domainId: 'job_boards',
+    hosts: ['indeed.com', 'wellfound.com', 'greenhouse.io', 'lever.co', 'glassdoor.com', 'naukri.com'],
+    category: 'jobs_ats',
+    label: 'Job Portal'
+  }
+];
+
+// =============================================================================
+// LAYER 3: CATEGORIZED OBSTACLE TAXONOMY (Security Gates vs Safe Dismissals)
+// =============================================================================
+export const OBSTACLE_TAXONOMY = [
+  {
+    category: 'security_gate',
+    policy: 'pause_for_human',
+    priority: 100,
+    containers: ['[role="dialog"]', '[aria-modal="true"]', '.artdeco-modal', 'form'],
+    textMatch: /\b(captcha|recaptcha|hcaptcha|turnstile|two-factor|2fa|verification code|enter otp|one-time password|credit card|cvv|payment|checkout|confirm identity)\b/i,
+    selectorMatch: 'input[type="password"], iframe[src*="captcha" i], iframe[src*="turnstile" i]'
+  },
+  {
+    category: 'application_nudge',
+    policy: 'auto_dismiss',
+    priority: 80,
+    containers: ['.artdeco-modal', '.pg-modal-backdrop.open', '[role="dialog"]', '[aria-modal="true"]'],
+    buttonMatch: /^(?:continue applying|proceed anyway|yes, continue)$/i
+  },
+  {
+    category: 'consent_privacy',
+    policy: 'auto_dismiss',
+    priority: 60,
+    containers: ['[id*="cookie" i]', '[class*="cookie-banner" i]', '[role="dialog"]', '[aria-modal="true"]'],
+    buttonMatch: /^(?:accept all|accept cookies|reject non-essential|accept|got it)$/i
+  },
+  {
+    category: 'promo_nag',
+    policy: 'auto_dismiss',
+    priority: 40,
+    containers: ['ytd-popup-container tp-yt-paper-dialog', 'yt-mealbar-promo-renderer', '[role="dialog"]', '[aria-modal="true"]', '[class*="modal-backdrop" i].open'],
+    buttonMatch: /^(?:no thanks|not now|maybe later|skip|skip trial|dismiss|close|x|×|✕)$/i
+  }
+];
+
+function mergeCategoryChain(catId) {
+  const visited = new Set();
+  const chain = [];
+  let cur = SITE_CATEGORIES[catId] || SITE_CATEGORIES.general_web;
+  while (cur && !visited.has(cur.categoryId)) {
+    visited.add(cur.categoryId);
+    chain.unshift(cur);
+    cur = cur.parentCategory ? SITE_CATEGORIES[cur.parentCategory] : null;
+  }
+  const mergedCaps = {};
+  for (const node of chain) Object.assign(mergedCaps, node.capabilities || {});
+  const merged = Object.assign({}, ...chain);
+  merged.capabilities = mergedCaps;
+  merged.categoryChain = chain.map((n) => n.categoryId);
+  return merged;
+}
+
+/**
+ * Resolves hierarchical website classification:
+ * Category Defaults -> Sub-Category Inheritance -> Domain Playbook -> Path Sub-Surface.
+ */
 export function classifyWebsiteKnowledge(urlStr = '', doc = null) {
   let host = '';
   let path = '';
@@ -37,168 +329,62 @@ export function classifyWebsiteKnowledge(urlStr = '', doc = null) {
     path = (u.pathname + u.search).toLowerCase();
   } catch (_) {}
 
-  if (host.includes('youtube.com')) {
-    if (path.startsWith('/shorts')) {
-      return {
-        siteId: 'youtube_shorts',
-        label: 'YouTube Shorts',
-        supportsShorts: true,
-        supportsAds: true,
-        recommendedLoops: ['youtube_chill_loop', 'auto_clear_popups_once'],
-        suggestedActions: [
-          { id: 'toggle_shorts_loop', label: 'Auto-Scroll Shorts', loop: true },
-          { id: 'toggle_skip_ads', label: 'Auto-Skip Ads', watcher: true },
-          { id: 'clear_popup_now', label: 'Clear Popups' },
-          { id: 'media_toggle', label: 'Play / Pause' }
-        ]
-      };
-    }
-    return {
-      siteId: 'youtube',
-      label: 'YouTube',
-      supportsShorts: false,
-      supportsAds: true,
-      recommendedLoops: ['youtube_chill_loop'],
-      suggestedActions: [
-        { id: 'skip_ad_now', label: 'Skip Ad Now' },
-        { id: 'toggle_skip_ads', label: 'Auto-Skip Ads', watcher: true },
-        { id: 'clear_popup_now', label: 'Clear Nag Popup' },
-        { id: 'media_toggle', label: 'Play / Pause' }
-      ]
-    };
-  }
+  const domain = SITE_PLAYBOOKS.find((d) => d.hosts.some((h) => host === h || host.endsWith(`.${h}`)));
+  const sub = domain?.subSurfaces?.find((s) => s.pathMatch(path));
+  const categoryId = sub?.category || domain?.category || 'general_web';
+  const catBase = mergeCategoryChain(categoryId);
 
-  if (host.includes('instagram.com') && path.includes('/reel')) {
-    return {
-      siteId: 'instagram_reels',
-      label: 'Instagram Reels',
-      supportsShorts: true,
-      supportsAds: false,
-      recommendedLoops: ['youtube_chill_loop'],
-      suggestedActions: [
-        { id: 'toggle_shorts_loop', label: 'Auto-Scroll Reels', loop: true },
-        { id: 'clear_popup_now', label: 'Clear Popups' },
-        { id: 'media_toggle', label: 'Play / Pause' }
-      ]
-    };
-  }
+  const dynamicCaps = sub?.detectDynamicCapabilities?.(doc) || {};
+  const capabilities = { ...catBase.capabilities, ...dynamicCaps };
 
-  if (host.includes('tiktok.com')) {
-    return {
-      siteId: 'tiktok',
-      label: 'TikTok',
-      supportsShorts: true,
-      supportsAds: false,
-      recommendedLoops: ['youtube_chill_loop'],
-      suggestedActions: [
-        { id: 'toggle_shorts_loop', label: 'Auto-Scroll Feed', loop: true },
-        { id: 'clear_popup_now', label: 'Clear Popups' }
-      ]
-    };
-  }
-
-  if (host.includes('linkedin.com')) {
-    if (path.includes('/messaging')) {
-      return {
-        siteId: 'linkedin_messaging',
-        label: 'LinkedIn Messaging',
-        supportsReplies: true,
-        recommendedLoops: ['watch_reply_loop'],
-        suggestedActions: [
-          { id: 'watch_reply_loop', label: 'Watch & Reply DMs (Loop)', primary: true },
-          { id: 'reply_all_now', label: 'Reply Unread Now' },
-          { id: 'check_replies', label: 'Scan Signals' },
-          { id: 'auto_apply_loop', label: 'Auto-Apply Loop' }
-        ]
-      };
-    }
-    return {
-      siteId: 'linkedin_jobs',
-      label: 'LinkedIn',
-      supportsJobs: true,
-      supportsReplies: Boolean(doc?.querySelector?.('.msg-overlay-list-bubble, .msg-form__contenteditable')),
-      recommendedLoops: ['auto_apply_loop', 'watch_reply_loop'],
-      suggestedActions: [
-        { id: 'auto_apply_loop', label: 'Auto-Apply Loop', primary: true },
-        { id: 'watch_reply_loop', label: 'Watch & Reply DMs (Loop)' },
-        { id: 'clear_popup_now', label: 'Climb Popups' },
-        { id: 'check_replies', label: 'Check Replies' }
-      ]
-    };
-  }
-
-  if (host.includes('mail.google.com')) {
-    return {
-      siteId: 'gmail',
-      label: 'Gmail',
-      supportsReplies: true,
-      recommendedLoops: ['watch_reply_loop'],
-      suggestedActions: [
-        { id: 'watch_reply_loop', label: 'Watch & Reply Inbox (Loop)', primary: true },
-        { id: 'check_replies', label: 'Scan Interviews' },
-        { id: 'read_screen', label: 'Summarize Email' }
-      ]
-    };
-  }
-
-  if (host.includes('slack.com') || host.includes('whatsapp.com') || host.includes('discord.com')) {
-    return {
-      siteId: 'chat_app',
-      label: host.split('.')[0],
-      supportsReplies: true,
-      recommendedLoops: ['watch_reply_loop'],
-      suggestedActions: [
-        { id: 'watch_reply_loop', label: 'Watch & Reply Chats (Loop)', primary: true },
-        { id: 'read_screen', label: 'Summarize Chat' },
-        { id: 'clear_popup_now', label: 'Clear Popups' }
-      ]
-    };
-  }
-
-  if (/indeed\.com|wellfound\.com|greenhouse\.io|lever\.co|glassdoor\.com|naukri\.com/.test(host)) {
-    return {
-      siteId: 'job_portal',
-      label: host,
-      supportsJobs: true,
-      recommendedLoops: ['auto_apply_loop'],
-      suggestedActions: [
-        { id: 'auto_apply_loop', label: 'Auto-Apply Loop', primary: true },
-        { id: 'fill_form', label: 'Fill Form w/ CV' },
-        { id: 'clear_popup_now', label: 'Clear Popups' }
-      ]
-    };
+  // Dynamic fallback for unrecognized sites that still have an active composer on screen
+  if (!domain && doc?.querySelector?.('[id*="msg-input"], [contenteditable="true"], textarea')) {
+    capabilities.replies = true;
   }
 
   return {
-    siteId: 'generic',
-    label: host || 'This Page',
-    supportsReplies: Boolean(doc?.querySelector?.('[id*="msg-input"], [contenteditable="true"], textarea')),
-    suggestedActions: [
-      { id: 'auto_apply_loop', label: 'Auto-Apply Loop' },
-      { id: 'watch_reply_loop', label: 'Watch & Reply (Loop)' },
-      { id: 'clear_popup_now', label: 'Clear Popups' },
-      { id: 'read_screen', label: 'Summarize Page' }
-    ]
+    siteId: sub?.siteId || domain?.domainId || 'generic',
+    domainId: domain?.domainId || (host || 'generic'),
+    categoryId,
+    categoryLabel: catBase.label,
+    categoryChain: catBase.categoryChain,
+    label: sub?.label || (domain ? `${domain.label}${domain.domainId === 'job_boards' ? ` (${host})` : ''}` : (host || 'This Page')),
+    capabilities,
+    supportsAds: Boolean(capabilities.ads),
+    supportsShorts: Boolean(capabilities.shorts),
+    supportsReplies: Boolean(capabilities.replies),
+    supportsJobs: Boolean(capabilities.jobs),
+    adSelectors: sub?.adSelectors || domain?.adSelectors || catBase.adSelectors || [],
+    nextShortSelectors: sub?.nextShortSelectors || domain?.nextShortSelectors || catBase.nextShortSelectors || [],
+    threadRowSelectors: catBase.threadRowSelectors || SITE_CATEGORIES.messaging_inbox.threadRowSelectors,
+    composerSelectors: catBase.composerSelectors || SITE_CATEGORIES.messaging_inbox.composerSelectors,
+    incomingBubbleSelectors: catBase.incomingBubbleSelectors || SITE_CATEGORIES.messaging_inbox.incomingBubbleSelectors,
+    recommendedLoops: sub?.defaultLoops || domain?.defaultLoops || catBase.defaultLoops || [],
+    suggestedActions: sub?.suggestedActions || domain?.suggestedActions || catBase.suggestedActions || []
+  };
+}
+
+export function getWebsiteTaxonomySummary() {
+  return {
+    categories: Object.keys(SITE_CATEGORIES),
+    domains: SITE_PLAYBOOKS.map((d) => ({
+      domainId: d.domainId,
+      category: d.category,
+      subSurfaces: (d.subSurfaces || []).map((s) => ({ siteId: s.siteId, category: s.category }))
+    })),
+    obstacleCategories: OBSTACLE_TAXONOMY.map((o) => ({ category: o.category, policy: o.policy, priority: o.priority }))
   };
 }
 
 /**
- * Finds clickable YouTube / video-player Skip Ad or ad-overlay close buttons.
+ * Finds clickable ad-skip or ad-overlay close buttons using resolved category/site selectors.
  */
 export function findAdSkipTarget(doc = document, ignoreHost = null) {
   if (!doc?.querySelectorAll) return null;
-
-  const selectors = [
-    '.ytp-skip-ad-button',
-    '.ytp-ad-skip-button',
-    '.ytp-ad-skip-button-modern',
-    '.ytp-ad-skip-button-container button',
-    'button.ytp-ad-overlay-close-button',
-    '.ytp-ad-overlay-close-button',
-    '[id^="skip-button"] button',
-    '[class*="skip-ad" i] button',
-    'button[class*="skip" i]'
-  ];
+  const play = classifyWebsiteKnowledge(typeof window !== 'undefined' ? window.location.href : '', doc);
+  const selectors = play.adSelectors?.length
+    ? play.adSelectors
+    : SITE_CATEGORIES.video_media.adSelectors;
 
   for (const sel of selectors) {
     const list = doc.querySelectorAll(sel);
@@ -206,14 +392,12 @@ export function findAdSkipTarget(doc = document, ignoreHost = null) {
       if (el.disabled || el.getAttribute?.('aria-disabled') === 'true') continue;
       if (!isNodeVisible(el, ignoreHost)) continue;
       const lbl = getElLabel(el).toLowerCase();
-      // Skip buttons on YouTube often have countdown text like "5" before becoming "Skip"
       if (sel.includes('skip') && lbl && /^\d+$/.test(lbl)) continue;
       if (sel === 'button[class*="skip" i]' && !/\bskip\b/i.test(lbl)) continue;
       return { el, kind: sel.includes('overlay-close') ? 'ad_overlay_close' : 'skip_ad', label: lbl || 'Skip Ad' };
     }
   }
 
-  // Fallback text scan on video containers
   const buttons = doc.querySelectorAll('.html5-video-player button, [class*="player" i] button, [role="button"]');
   for (const el of buttons) {
     if (el.disabled || !isNodeVisible(el, ignoreHost)) continue;
@@ -227,19 +411,22 @@ export function findAdSkipTarget(doc = document, ignoreHost = null) {
 }
 
 /**
- * Detects whether a YouTube Short, Instagram Reel, or TikTok video has finished
- * (including seamless auto-loop wrap-around where currentTime drops from >=85% back to <0.45s).
+ * Detects whether a Short-Form Video (YouTube Shorts, Instagram Reels, TikTok) has finished
+ * (including seamless auto-loop wrap-around where currentTime wraps after reaching >= duration - 0.45).
  */
 export function detectShortVideoEnded(doc = document, urlStr = '', trackerMap = new WeakMap(), ignoreHost = null) {
   if (!doc?.querySelectorAll) return null;
+  const play = classifyWebsiteKnowledge(urlStr, doc);
+  const nextSelectors = play.nextShortSelectors?.length
+    ? play.nextShortSelectors
+    : SITE_CATEGORIES.short_form_feed.nextShortSelectors;
+
   const videos = [...doc.querySelectorAll('video')];
   let activeVideo = null;
-
   for (const v of videos) {
     if (!isNodeVisible(v, ignoreHost)) continue;
     const r = v.getBoundingClientRect();
     if (r.height < 180 || r.width < 120) continue;
-    // Prefer whichever video covers the center of viewport
     const cy = r.top + r.height * 0.5;
     if (cy >= 0 && cy <= window.innerHeight) {
       activeVideo = v;
@@ -265,15 +452,6 @@ export function detectShortVideoEnded(doc = document, urlStr = '', trackerMap = 
     prev.maxSeen = 0;
     trackerMap.set(activeVideo, prev);
 
-    // Find next button if available (YouTube Shorts / Reels / TikTok)
-    const nextSelectors = [
-      '#navigation-button-down button',
-      'button[aria-label*="Next video" i]',
-      'button[aria-label*="Next short" i]',
-      'button[aria-label="Next"]',
-      '[data-e2e="arrow-right"]',
-      '[class*="down" i] button[aria-label*="next" i]'
-    ];
     let nextEl = null;
     for (const sel of nextSelectors) {
       const cand = doc.querySelector(sel);
@@ -282,7 +460,6 @@ export function detectShortVideoEnded(doc = document, urlStr = '', trackerMap = 
         break;
       }
     }
-
     return { videoEl: activeVideo, nextEl, duration: dur, url: urlStr };
   }
 
@@ -290,97 +467,65 @@ export function detectShortVideoEnded(doc = document, urlStr = '', trackerMap = 
   return null;
 }
 
-const HUMAN_GATE_RE = /\b(captcha|recaptcha|hcaptcha|turnstile|two-factor|2fa|verification code|enter otp|one-time password|credit card|cvv|payment|checkout|confirm identity)\b/i;
-const SAFE_POPUP_DISMISS_RE = /^(?:continue applying|accept all|accept cookies|accept|got it|no thanks|not now|maybe later|skip|skip trial|dismiss|close)$/i;
-
 /**
- * Finds safe blocking popups (cookie walls, "not a fit" nudges, promo dialogs)
- * while NEVER dismissing authentication, 2FA, CAPTCHA, or payment modals.
+ * Hierarchical priority-ordered Obstacle Resolver using OBSTACLE_TAXONOMY.
+ * Always evaluates security gates FIRST so 2FA/CAPTCHAs/payments are never bypassed.
  */
 export function detectBlockingPopup(doc = document, ignoreHost = null) {
   if (!doc?.querySelectorAll) return null;
-  const containers = doc.querySelectorAll([
-    'ytd-popup-container tp-yt-paper-dialog',
-    'yt-mealbar-promo-renderer',
-    '[role="dialog"]',
-    '[aria-modal="true"]',
-    '.artdeco-modal',
-    '[id*="cookie" i]',
-    '[class*="cookie-banner" i]',
-    '[class*="modal-backdrop" i].open',
-    '.pg-modal-backdrop.open'
-  ].join(','));
+  const orderedRules = [...OBSTACLE_TAXONOMY].sort((a, b) => b.priority - a.priority);
 
-  for (const box of containers) {
-    if (!isNodeVisible(box, ignoreHost)) continue;
-    const text = (box.innerText || '').replace(/\s+/g, ' ').trim();
-    if (text.length < 8) continue;
-
-    if (HUMAN_GATE_RE.test(text) || box.querySelector('input[type="password"], iframe[src*="captcha" i], iframe[src*="turnstile" i]')) {
-      return { kind: 'human_gate', box, text: text.slice(0, 140), actionEl: null };
-    }
-
-    const buttons = [...box.querySelectorAll('button, a[role="button"], [role="button"], input[type="button"]')];
-    let bestBtn = null;
-    let bestScore = -1;
-
-    for (const b of buttons) {
-      if (b.disabled || !isNodeVisible(b, ignoreHost)) continue;
-      const lbl = getElLabel(b);
-      if (!lbl && b.getAttribute?.('aria-label')) {
-        // Icon-only close button
-        const al = b.getAttribute('aria-label');
-        if (/close|dismiss/i.test(al) && bestScore < 4) {
-          bestBtn = b;
-          bestScore = 4;
-        }
-        continue;
+  // 1. Check critical security_gate obstacles across the page before attempting any dismissal
+  const gateRule = orderedRules.find((r) => r.category === 'security_gate');
+  if (gateRule) {
+    for (const box of doc.querySelectorAll(gateRule.containers.join(','))) {
+      if (!isNodeVisible(box, ignoreHost)) continue;
+      const text = (box.innerText || '').replace(/\s+/g, ' ').trim();
+      if (gateRule.textMatch.test(text) || (gateRule.selectorMatch && box.querySelector(gateRule.selectorMatch))) {
+        return { kind: 'human_gate', obstacleCategory: 'security_gate', policy: 'pause_for_human', box, text: text.slice(0, 140), actionEl: null };
       }
-      if (/continue applying/i.test(lbl)) {
-        bestBtn = b;
-        bestScore = 10;
-        break;
-      }
-      if (SAFE_POPUP_DISMISS_RE.test(lbl)) {
-        const sc = /no thanks|not now|dismiss|skip/i.test(lbl) ? 8 : 6;
-        if (sc > bestScore) {
-          bestBtn = b;
-          bestScore = sc;
-        }
-      } else if (/^(x|×|✕)$/i.test(lbl) && bestScore < 3) {
-        bestBtn = b;
-        bestScore = 3;
-      }
-    }
-
-    if (bestBtn) {
-      return {
-        kind: 'dismissible_popup',
-        box,
-        actionEl: bestBtn,
-        label: getElLabel(bestBtn) || 'Dismiss popup'
-      };
     }
   }
+
+  // 2. Check safe auto_dismiss categories in strict priority order (application_nudge -> consent_privacy -> promo_nag)
+  for (const rule of orderedRules) {
+    if (rule.policy !== 'auto_dismiss') continue;
+    for (const box of doc.querySelectorAll(rule.containers.join(','))) {
+      if (!isNodeVisible(box, ignoreHost)) continue;
+      const text = (box.innerText || '').replace(/\s+/g, ' ').trim();
+      if (text.length < 8) continue;
+
+      const buttons = [...box.querySelectorAll('button, a[role="button"], [role="button"], input[type="button"]')];
+      for (const b of buttons) {
+        if (b.disabled || !isNodeVisible(b, ignoreHost)) continue;
+        const lbl = getElLabel(b);
+        const aria = b.getAttribute?.('aria-label') || '';
+        if (rule.buttonMatch.test(lbl) || (rule.category === 'promo_nag' && /close|dismiss/i.test(aria))) {
+          return {
+            kind: 'dismissible_popup',
+            obstacleCategory: rule.category,
+            policy: rule.policy,
+            box,
+            actionEl: b,
+            label: lbl || aria || 'Dismiss popup'
+          };
+        }
+      }
+    }
+  }
+
   return null;
 }
 
 /**
- * Scans open messaging UIs (LinkedIn Messaging / overlays, Gmail, Slack, WhatsApp, or generic inbox)
- * for unread conversations and incoming messages that haven't been replied to yet.
+ * Scans Messaging/Inbox DOM using hierarchical playbook selectors.
  */
 export function scanIncomingMessages(doc = document, ignoreHost = null) {
   if (!doc?.querySelectorAll) return { unreadThreads: [], activeIncoming: null };
+  const play = classifyWebsiteKnowledge(typeof window !== 'undefined' ? window.location.href : '', doc);
 
   const unreadThreads = [];
-  // 1. LinkedIn unread conversations + Gmail unread rows
-  const rowSelectors = [
-    '.msg-conversation-listitem',
-    '.msg-overlay-list-bubble__convo-item',
-    'tr.zE',
-    '[data-testid="conversation-list-item"]'
-  ];
-  for (const row of doc.querySelectorAll(rowSelectors.join(','))) {
+  for (const row of doc.querySelectorAll(play.threadRowSelectors.join(','))) {
     if (!isNodeVisible(row, ignoreHost)) continue;
     const hasUnread = row.classList.contains('zE')
       || Boolean(row.querySelector('.msg-conversation-card__unread-count, .notification-badge--show, [aria-label*="unread" i]'));
@@ -390,18 +535,8 @@ export function scanIncomingMessages(doc = document, ignoreHost = null) {
     unreadThreads.push({ el: row, sender: sender.slice(0, 50), preview: preview.slice(0, 120) });
   }
 
-  // 2. Find visible reply composer & send button on active view
-  const inputSelectors = [
-    '.msg-form__contenteditable[contenteditable="true"]',
-    '[role="textbox"][aria-label*="reply" i]',
-    '[role="textbox"][aria-label*="message" i]',
-    '#pg-msg-input',
-    'textarea[placeholder*="reply" i]',
-    'textarea[placeholder*="message" i]',
-    'div[contenteditable="true"][role="textbox"]'
-  ];
   let replyEl = null;
-  for (const sel of inputSelectors) {
+  for (const sel of play.composerSelectors) {
     const el = doc.querySelector(sel);
     if (el && isNodeVisible(el, ignoreHost)) {
       replyEl = el;
@@ -423,10 +558,7 @@ export function scanIncomingMessages(doc = document, ignoreHost = null) {
     }
   }
 
-  // 3. Extract active incoming message + verify the LAST message wasn't already sent by the user
   let activeIncoming = null;
-
-  // LinkedIn active message list
   const liEvents = [...doc.querySelectorAll('.msg-s-event-listitem')].filter((e) => isNodeVisible(e, ignoreHost));
   if (liEvents.length > 0) {
     const last = liEvents[liEvents.length - 1];
@@ -447,9 +579,8 @@ export function scanIncomingMessages(doc = document, ignoreHost = null) {
     }
   }
 
-  // Playground / Generic / Chat message containers
   if (!activeIncoming) {
-    const incomingNodes = [...doc.querySelectorAll('.pg-incoming-bubble, [data-message-direction="incoming"], [data-from="incoming"], .a3s.aiL')].filter((e) => isNodeVisible(e, ignoreHost));
+    const incomingNodes = [...doc.querySelectorAll(play.incomingBubbleSelectors.join(','))].filter((e) => isNodeVisible(e, ignoreHost));
     if (incomingNodes.length > 0) {
       const last = incomingNodes[incomingNodes.length - 1];
       const text = getElLabel(last);
@@ -471,7 +602,7 @@ export function scanIncomingMessages(doc = document, ignoreHost = null) {
 }
 
 /**
- * Generates a natural reply (asking for a meeting when appropriate) via Local LLM + smart heuristics.
+ * Generates a natural reply (asking for a meeting when appropriate) via Local LLM + intent fallback.
  */
 export async function buildSmartReply({
   sender = 'there',
@@ -508,7 +639,6 @@ export async function buildSmartReply({
     }
   }
 
-  // Deterministic intent-aware human reply fallback
   const low = cleanIn.toLowerCase();
   if (/\b(thursday|friday|monday|tuesday|wednesday|\d{1,2}\s*(?:am|pm))\b/i.test(low)) {
     const timeMention = cleanIn.match(/\b((?:mon|tues|wednes|thurs|fri)day(?:\s+at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?)?)\b/i)?.[1] || 'that time';
