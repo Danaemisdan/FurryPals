@@ -1004,30 +1004,53 @@ section {
   display: grid;
 }
 
-.pg-msg-pane.active,
+.pg-msg-pane.active {
+  display: grid;
+}
+
 .pg-text-pane.active {
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-.pg-msg-card {
-  width: 100%;
-  max-width: 660px;
-  background: #ffffff;
-  border: 1px solid var(--border);
-  border-radius: 18px;
-  padding: 22px 24px;
-  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.07);
-  display: flex;
-  flex-direction: column;
-  gap: 15px;
+.pg-msg-detail {
+  justify-content: space-between;
+  gap: 14px;
 }
 
 .pg-msg-head {
   display: flex;
   align-items: center;
   gap: 11px;
+}
+
+.pg-msg-status-pill {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  color: #1d4ed8;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  padding: 4px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.pg-thread-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pg-thread-hint {
+  display: flex;
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: #16a34a;
+  padding-left: 2px;
 }
 
 .pg-msg-head strong {

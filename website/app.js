@@ -28610,7 +28610,7 @@ void main() {
           if (pdfState) pdfState.textContent = "Attached \u2713";
           speakPg("Resume_2026.pdf attached \u2713");
           stepTimeout = setTimeout(() => {
-            const tInput = getLocalAnchor(formInput, 0.36, 0, 2);
+            const tInput = getLocalAnchor(formInput, 0.84, 0.06, 2);
             jumpTo(tInput, "writing experience note...", () => {
               petState = "typing";
               formInput?.classList.add("lit");
@@ -28678,7 +28678,7 @@ void main() {
       if (msgSend) msgSend.textContent = "Send Reply \u2713";
       const replyText = "Thursday 2pm works great \u2014 sent my calendar!";
       requestAnimationFrame(() => {
-        const tInput = getLocalAnchor(msgInput, 0.34, 0, 2);
+        const tInput = getLocalAnchor(msgInput, 0.88, 0.06, 2);
         jumpTo(tInput, "replying to Sarah...", () => {
           petState = "typing";
           msgInput?.classList.add("lit");
@@ -28691,7 +28691,7 @@ void main() {
               petState = "idle";
               speakPg("draft looks good!");
               stepTimeout = setTimeout(() => {
-                const tSend = getLocalAnchor(msgSend, 0.38, 0.06, 2);
+                const tSend = getLocalAnchor(msgSend, 0.54, 0.06, 2);
                 jumpTo(tSend, "reply sent \u2713", () => {
                   fireRing(tSend.x, tSend.y + 6);
                   msgSend?.classList.add("lit");
@@ -28718,7 +28718,7 @@ void main() {
       if (textBtn1) textBtn1.textContent = "Send Text";
       if (textBtn2) textBtn2.textContent = "Send Text";
       requestAnimationFrame(() => {
-        const tBtn1 = getLocalAnchor(textBtn1, 0.42, 0.08, 2);
+        const tBtn1 = getLocalAnchor(textBtn1, 0.82, 0.08, 2);
         jumpTo(tBtn1, "sending follow-up to Alex...", () => {
           fireRing(tBtn1.x, tBtn1.y + 6);
           textCard1?.classList.add("lit");
@@ -28727,7 +28727,7 @@ void main() {
           if (textBtn1) textBtn1.textContent = "Sent \u2713";
           speakPg("texted Alex \u2713");
           stepTimeout = setTimeout(() => {
-            const tBtn2 = getLocalAnchor(textBtn2, 0.42, 0.08, 2);
+            const tBtn2 = getLocalAnchor(textBtn2, 0.82, 0.08, 2);
             jumpTo(tBtn2, "confirming Friday w/ Maya...", () => {
               fireRing(tBtn2.x, tBtn2.y + 6);
               textCard2?.classList.add("lit");

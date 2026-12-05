@@ -73,7 +73,7 @@
     ]
   }
   </script>
-  <link rel="stylesheet" href="./styles.css?v=24" />
+  <link rel="stylesheet" href="./styles.css?v=25" />
 </head>
 <body>
   <div class="pixel-grid-bg"></div>
@@ -379,18 +379,41 @@
             </div>
 
             <!-- View B: Reply to Messages (Slack / LinkedIn / Gmail) -->
-            <div class="pg-mode-pane pg-msg-pane" id="pg-pane-messages">
-              <div class="pg-msg-card">
+            <div class="pg-page-grid pg-mode-pane pg-msg-pane" id="pg-pane-messages">
+              <div class="pg-list-col">
+                <div class="pg-job-row active">
+                  <strong>Sarah Chen · Eng Lead</strong>
+                  <span>LinkedIn DM · Unread · 2m</span>
+                </div>
+                <div class="pg-job-row">
+                  <strong>Jordan Patel · Staff Eng</strong>
+                  <span>Gmail · Portfolio note</span>
+                </div>
+                <div class="pg-job-row">
+                  <strong>Kira Sato · Cursor</strong>
+                  <span>Inbox · Coffee chat Thu</span>
+                </div>
+              </div>
+
+              <div class="pg-detail-col pg-msg-detail">
                 <div class="pg-msg-head">
                   <div class="pg-avatar">S</div>
                   <div>
                     <strong>Sarah Chen · Engineering Lead</strong>
-                    <span>Inbox · Unread DM</span>
+                    <span>LinkedIn InMail · Active thread</span>
+                  </div>
+                  <span class="pg-msg-status-pill">AI Draft Ready</span>
+                </div>
+
+                <div class="pg-thread-stack">
+                  <div class="pg-incoming-bubble">
+                    "Hey! Loved your portfolio — are you free Thursday at 2pm for a quick chat?"
+                  </div>
+                  <div class="pg-thread-hint">
+                    <span>Calendar synced · Thu 2:00 PM open</span>
                   </div>
                 </div>
-                <div class="pg-incoming-bubble">
-                  "Hey! Loved your portfolio — are you free Thursday at 2pm for a quick chat?"
-                </div>
+
                 <div class="pg-reply-composer">
                   <div class="pg-input-box" id="pg-msg-input">Drafting polite reply...</div>
                   <button class="pg-submit-btn" id="pg-msg-send" type="button">Send Reply ✓</button>
@@ -435,7 +458,15 @@
             <!-- Floating Extension Dock Inside Browser (Gradient sweeps dynamically with active pet step!) -->
             <div class="pg-ext-pill" id="pg-ext-pill">
               <span class="pg-dock-glow" id="pg-dock-glow" aria-hidden="true"></span>
-              <button type="button" class="pg-pill-paw active" id="pg-cmd-auto" data-pg-step="auto" title="Auto-Play All">🐾</button>
+              <button type="button" class="pg-pill-paw active" id="pg-cmd-auto" data-pg-step="auto" title="Auto-Play All" aria-label="Auto-Play All">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <circle cx="6.5" cy="8.5" r="2.1"/>
+                  <circle cx="10.2" cy="5.8" r="2.1"/>
+                  <circle cx="14.2" cy="5.8" r="2.1"/>
+                  <circle cx="17.8" cy="8.5" r="2.1"/>
+                  <path d="M12.1 10.4c-3.1 0-5.4 2.3-5.4 5.1 0 1.9 1.4 3.2 3.1 3.2.9 0 1.6-.3 2.3-.3s1.4.3 2.3.3c1.7 0 3.1-1.3 3.1-3.2 0-2.8-2.3-5.1-5.4-5.1z"/>
+                </svg>
+              </button>
               <button type="button" class="pg-pill-cmd active" id="pg-cmd-apply" data-pg-step="apply">Apply Jobs</button>
               <button type="button" class="pg-pill-cmd" id="pg-cmd-msg" data-pg-step="messages">Reply Messages</button>
               <button type="button" class="pg-pill-cmd" id="pg-cmd-text" data-pg-step="texts">Text Follow-Ups</button>
@@ -692,6 +723,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=24"></script>
+  <script src="./app.js?v=25"></script>
 </body>
 </html>
