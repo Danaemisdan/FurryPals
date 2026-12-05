@@ -156,18 +156,25 @@ export function buildStoryScene(world, profile, activeDocument, stats = DEFAULT_
     stageBadge = 'LOOP ACTIVE';
     questLine = loopStatus.stateText || `${loopStatus.label} (${loopStatus.count || 0})...`;
     choices.push({ id: 'stop_loop', label: 'Stop Loop', primary: true, xp: 0 });
-    choices.push({ id: 'quests_menu', label: 'Automations', xp: 0 });
+    choices.push({ id: 'quests_menu', label: 'Menu', xp: 0 });
     choices.push({ id: 'clear_popup_now', label: 'Clear Popup', xp: 5 });
-    return { stageBadge, questLine, choices: choices.slice(0, 4), cp, hasResume, lv, siteKnow };
+    return { stageBadge, questLine, choices: choices.slice(0, 3), cp, hasResume, lv, siteKnow };
   }
 
-  if (careerMode && quotaSummary && !quotaSummary.canApply) {
-    stageBadge = '10/10 USED';
-    questLine = 'Trial finished (10/10 free apps used) — Unlock 100 Applications for Rs. 20!';
-    choices.push({ id: 'open_plan_panel', label: 'Rs. 20 / 100 Apps', primary: true, xp: 0 });
-    choices.push({ id: 'toggle_career_mode', label: 'Exit Career Mode', xp: 0 });
-    choices.push({ id: 'quests_menu', label: 'Menu', xp: 0 });
-    return { stageBadge, questLine, choices: choices.slice(0, 4), cp, hasResume, lv, siteKnow };
+  if (careerMode) {
+    if (quotaSummary && !quotaSummary.canApply) {
+      stageBadge = '10/10 USED';
+      questLine = 'Trial finished (10/10 free apps used) — Unlock 100 Applications for Rs. 20!';
+      choices.push({ id: 'open_plan_panel', label: 'Rs. 20 / 100 Apps', primary: true, xp: 0 });
+      choices.push({ id: 'toggle_career_mode', label: 'Exit Job Mode', xp: 0 });
+      return { stageBadge, questLine, choices: choices.slice(0, 3), cp, hasResume, lv, siteKnow };
+    }
+    stageBadge = 'JOB MODE';
+    questLine = `Focused Job Mode${quotaSummary ? ` · ${quotaSummary.remaining} apps left` : ''} — ${cp.stage === 'form_open' ? 'Form ready to fill!' : `Ready on ${screen.where}`}`;
+    choices.push({ id: 'auto_apply_loop', label: hasResume ? 'Auto-Apply Loop' : 'Equip CV', primary: true, xp: 20 });
+    choices.push({ id: cp.isJobOrFormContext ? 'fill_form' : 'find_careers_here', label: cp.isJobOrFormContext ? 'Fill Form' : 'Find Careers', xp: 15 });
+    choices.push({ id: 'open_job_panel', label: 'Job Hub', xp: 0 });
+    return { stageBadge, questLine, choices: choices.slice(0, 3), cp, hasResume, lv, siteKnow };
   }
 
   // Priority 1: Auth / Login Gates (auto-fills email, handles Chrome Autofill or Google Sign-In)
@@ -230,18 +237,28 @@ export function buildStoryScene(world, profile, activeDocument, stats = DEFAULT_
     choices.push({ id: 'next_job', label: 'Next Job', xp: 10 });
   } else if (siteKnow.siteId === 'youtube_shorts' || siteKnow.siteId === 'instagram_reels' || siteKnow.siteId === 'tiktok') {
     stageBadge = 'SHORTS / REELS';
-    questLine = `${siteKnow.label} — Auto-scroll when clip finishes & auto-skip ads!`;
+    questLine = `${siteKnow.label} — Auto-scroll when finished & skip ads automatically.`;
     choices.push({ id: 'youtube_chill_loop', label: 'Auto-Scroll Loop', primary: true, xp: 10 });
-    choices.push({ id: 'toggle_shorts_loop', label: 'Toggle Shorts', xp: 0 });
-    choices.push({ id: 'clear_popup_now', label: 'Clear Popup', xp: 5 });
-    choices.push({ id: 'media_toggle', label: 'Play / Pause', xp: 5 });
+    choices.push({ id: 'next_short_now', label: 'Next Short', xp: 5 });
+    choices.push({ id: 'like_target', label: 'Like', xp: 5 });
   } else if (siteKnow.siteId === 'youtube') {
     stageBadge = 'YOUTUBE';
-    questLine = `On YouTube — Watching for Skip Ad & clearing promo popups automatically!`;
+    questLine = `On YouTube — Watching for Skip Ad & clearing promo popups.`;
     choices.push({ id: 'skip_ad_now', label: 'Skip Ad Now', primary: true, xp: 5 });
-    choices.push({ id: 'youtube_chill_loop', label: 'Ad + Scroll Loop', xp: 10 });
-    choices.push({ id: 'clear_popup_now', label: 'Clear Popup', xp: 5 });
     choices.push({ id: 'media_toggle', label: 'Play / Pause', xp: 5 });
+    choices.push({ id: 'clear_popup_now', label: 'Clear Popup', xp: 5 });
+  } else if (siteKnow.categoryId === 'design_workspace') {
+    stageBadge = 'DESIGN STUDIO';
+    questLine = `On ${siteKnow.label} — Present, Share, Zoom Fit & clear modals.`;
+    choices.push({ id: 'canva_share', label: 'Share / Export', primary: true, xp: 8 });
+    choices.push({ id: 'canva_present', label: 'Present', xp: 8 });
+    choices.push({ id: 'clear_popup_now', label: 'Clear Modal', xp: 5 });
+  } else if (siteKnow.categoryId === 'social_community') {
+    stageBadge = 'COMMUNITY';
+    questLine = `On ${siteKnow.label} — Upvote, summarize threads, or save images.`;
+    choices.push({ id: 'upvote_target', label: siteKnow.domainId === 'reddit' ? 'Upvote' : 'Like Post', primary: true, xp: 5 });
+    choices.push({ id: 'read_screen', label: 'Summarize', xp: 8 });
+    choices.push({ id: 'save_image', label: 'Save Pic', xp: 8 });
   } else if (
     world?.videos?.length > 0
     && (screen.siteCategory === 'Video / Media Player'
@@ -250,72 +267,72 @@ export function buildStoryScene(world, profile, activeDocument, stats = DEFAULT_
   ) {
     stageBadge = 'MEDIA';
     const v = world.videos[0];
-    questLine = `${v.paused ? 'Paused' : 'Playing'}${v.title ? ` "${v.title.slice(0, 26)}"` : ' video'} — Control or Apply!`;
+    questLine = `${v.paused ? 'Paused' : 'Playing'}${v.title ? ` "${v.title.slice(0, 26)}"` : ' video'}.`;
     choices.push({ id: 'media_toggle', label: v.paused ? 'Play Video' : 'Pause Video', primary: true, xp: 8 });
     choices.push({ id: 'skip_ad_now', label: 'Skip Ad', xp: 5 });
     choices.push({ id: 'clear_popup_now', label: 'Clear Popup', xp: 5 });
-    choices.push({ id: 'open_tabs_panel', label: 'Tabs', xp: 0 });
   } else if (siteKnow.supportsReplies || screen.siteCategory === 'Messaging / Chat App' || (world?.chatMessages?.length > 0 && screen.siteCategory !== 'Social Feed / Community')) {
     stageBadge = 'INBOX / REPLY';
-    questLine = `${screen.where} — Watch incoming replies & propose meetings in a loop!`;
-    choices.push({ id: 'watch_reply_loop', label: 'Watch & Reply (Loop)', primary: true, xp: 15 });
+    questLine = `${siteKnow.label} — Watch incoming replies & propose meetings in a loop.`;
+    choices.push({ id: 'watch_reply_loop', label: 'Watch & Reply', primary: true, xp: 15 });
     choices.push({ id: 'reply_all_now', label: 'Reply Once', xp: 12 });
-    choices.push({ id: 'check_replies', label: 'Scan Signals', xp: 10 });
-    choices.push({ id: 'open_tabs_panel', label: 'Tabs', xp: 0 });
-  } else if (careerMode) {
-    stageBadge = 'CAREER MODE';
-    questLine = `Career Mode ON${quotaSummary ? ` · ${quotaSummary.remaining} apps left` : ''} — Find Careers link or Auto-Apply on ${screen.where}!`;
-    choices.push({ id: 'auto_apply_loop', label: 'Auto-Apply Loop', primary: true, xp: 20 });
-    choices.push({ id: 'find_careers_here', label: 'Find Careers Here', xp: 10 });
-    choices.push({ id: 'fill_form', label: 'Fill Form', xp: 15 });
-    choices.push({ id: 'toggle_career_mode', label: 'Exit Career', xp: 0 });
+    choices.push({ id: 'read_screen', label: 'Summarize', xp: 8 });
   } else {
     stageBadge = dnd ? 'DND QUIET' : 'READY';
     questLine = dnd
-      ? `DND active · ${counts.applying} applying · ${counts.awaiting_reply} waiting reply`
-      : (hasResume
-        ? `Lv.${lv.level} ${lv.title} · ${counts.awaiting_reply} waiting reply — Ready!`
-        : `On ${screen.where} — Equip CV or Launch Automations!`);
-    choices.push({ id: hasResume ? 'auto_apply_loop' : 'upload_cv', label: hasResume ? 'Auto-Apply Loop' : 'Equip CV', primary: true, xp: 20 });
-    choices.push({ id: 'watch_reply_loop', label: 'Reply Loop', xp: 15 });
+      ? `DND active on ${screen.where}.`
+      : `On ${siteKnow.label} — Open Automations or switch to Job Mode!`;
+    choices.push({ id: 'read_screen', label: 'Summarize', primary: true, xp: 8 });
+    choices.push({ id: 'save_image', label: 'Save Pic', xp: 8 });
     choices.push({ id: 'clear_popup_now', label: 'Clear Popup', xp: 5 });
-    choices.push({ id: 'open_tabs_panel', label: 'Tabs', xp: 0 });
   }
 
-  return { stageBadge, questLine, choices: choices.slice(0, 4), cp, hasResume, lv, siteKnow };
+  return { stageBadge, questLine, choices: choices.slice(0, 3), cp, hasResume, lv, siteKnow };
 }
 
 export const AUTOMATIONS_REGISTRY = [
-  // Continuous Autonomous Loops
+  // Messaging & Continuous Loops
   { id: 'watch_reply_loop', category: 'loops', label: 'Watch & Reply DMs (Loop)', supportsDnd: false },
-  { id: 'auto_apply_loop', category: 'loops', label: 'Auto-Apply Jobs (Loop)', supportsDnd: true },
-  { id: 'youtube_chill_loop', category: 'loops', label: 'Ad Skip + Shorts Loop', supportsDnd: false },
   { id: 'reply_all_now', category: 'loops', label: 'Reply Unread + Ask Meeting', supportsDnd: false },
-  // Job Applying & Platform Reply States
-  { id: 'start_applying', category: 'job_applying', label: 'Start Applying (1-Click)', supportsDnd: true },
-  { id: 'next_job', category: 'job_applying', label: 'Next Unapplied Job', supportsDnd: false },
-  { id: 'check_replies', category: 'job_applying', label: 'Scan Platform Replies', supportsDnd: true },
-  { id: 'mark_waiting', category: 'job_applying', label: 'Mark Waiting Reply', supportsDnd: false },
-  { id: 'fill_form', category: 'job_applying', label: 'Fill Form w/ CV', supportsDnd: false },
-  { id: 'draft_pitch', category: 'job_applying', label: 'Tailor Pitch (Copy)', supportsDnd: false },
-  { id: 'score_match', category: 'job_applying', label: 'Score Job Match %', supportsDnd: false },
-  { id: 'roast_cv', category: 'job_applying', label: 'Roast My Resume', supportsDnd: false },
-  // Tabs & Accounts
-  { id: 'open_tabs_panel', category: 'account_tabs', label: 'Switch Open Tab', supportsDnd: false },
-  { id: 'cycle_job_tab', category: 'account_tabs', label: 'Jump to Job Tab', supportsDnd: false },
-  { id: 'smart_login', category: 'account_tabs', label: 'Smart Login / Google', supportsDnd: false },
-  { id: 'open_playground', category: 'account_tabs', label: 'Open Job Playground', supportsDnd: false },
-  // Screen & Small Automations
-  { id: 'skip_ad_now', category: 'screen_tools', label: 'Skip Video Ad Now', supportsDnd: false },
+  { id: 'youtube_chill_loop', category: 'loops', label: 'Ad Skip + Shorts Loop', supportsDnd: false },
+  { id: 'quick_reply', category: 'loops', label: 'Quick Type "Hey"', supportsDnd: false },
+  // Media & Streaming Controls
+  { id: 'skip_ad_now', category: 'media_tools', label: 'Skip Video Ad Now', supportsDnd: false },
+  { id: 'next_short_now', category: 'media_tools', label: 'Next Short / Reel', supportsDnd: false },
+  { id: 'media_toggle', category: 'media_tools', label: 'Play / Pause Media', supportsDnd: false },
+  { id: 'media_mute', category: 'media_tools', label: 'Mute / Unmute Media', supportsDnd: false },
+  { id: 'media_forward', category: 'media_tools', label: 'Forward +10s', supportsDnd: false },
+  { id: 'media_rewind', category: 'media_tools', label: 'Rewind -10s', supportsDnd: false },
+  // Community & Design Platform Actions
+  { id: 'upvote_target', category: 'platform_tools', label: 'Upvote / Like Post', supportsDnd: false },
+  { id: 'like_target', category: 'platform_tools', label: 'Like Video / Tweet', supportsDnd: false },
+  { id: 'open_comments', category: 'platform_tools', label: 'Open Comments', supportsDnd: false },
+  { id: 'engage_cta', category: 'platform_tools', label: 'Follow / Subscribe / Join', supportsDnd: false },
+  { id: 'canva_present', category: 'platform_tools', label: 'Present / Preview (Canva/Figma)', supportsDnd: false },
+  { id: 'canva_share', category: 'platform_tools', label: 'Share / Export Menu', supportsDnd: false },
+  { id: 'canva_zoom_fit', category: 'platform_tools', label: 'Fit Canvas View', supportsDnd: false },
+  { id: 'canva_undo', category: 'platform_tools', label: 'Undo Last Action', supportsDnd: false },
+  // Tabs & Universal Utilities
   { id: 'clear_popup_now', category: 'screen_tools', label: 'Clear Blocking Popup', supportsDnd: false },
   { id: 'save_image', category: 'screen_tools', label: 'Save This Pic', supportsDnd: false },
   { id: 'scroll_up', category: 'screen_tools', label: 'Scroll Up', supportsDnd: false },
   { id: 'scroll_down', category: 'screen_tools', label: 'Scroll Down', supportsDnd: false },
+  { id: 'read_screen', category: 'screen_tools', label: 'Summarize Page / Thread', supportsDnd: false },
   { id: 'extract_contacts', category: 'screen_tools', label: 'Extract Emails & Links', supportsDnd: false },
-  { id: 'read_screen', category: 'screen_tools', label: 'Summarize Page', supportsDnd: false },
-  { id: 'media_toggle', category: 'screen_tools', label: 'Play / Pause Media', supportsDnd: false },
-  { id: 'media_mute', category: 'screen_tools', label: 'Mute / Unmute Media', supportsDnd: false },
-  { id: 'engage_cta', category: 'screen_tools', label: 'Connect / Follow CTA', supportsDnd: false }
+  { id: 'open_tabs_panel', category: 'screen_tools', label: 'Switch Open Tab', supportsDnd: false }
+];
+
+export const JOB_MODE_ACTIONS = [
+  { id: 'auto_apply_loop', label: 'Start Auto-Apply Loop', primary: true, supportsDnd: true },
+  { id: 'find_careers_here', label: 'Find Careers on This Site', supportsDnd: false },
+  { id: 'start_applying', label: '1-Click Apply Step', supportsDnd: true },
+  { id: 'fill_form', label: 'Fill Active Form w/ CV', supportsDnd: false },
+  { id: 'score_match', label: 'Score Job Match %', supportsDnd: false },
+  { id: 'next_job', label: 'Next Unapplied Job', supportsDnd: false },
+  { id: 'check_replies', label: 'Scan Job Replies', supportsDnd: true },
+  { id: 'draft_pitch', label: 'Tailor Pitch (Copy)', supportsDnd: false },
+  { id: 'roast_cv', label: 'Roast My Resume', supportsDnd: false },
+  { id: 'smart_login', label: 'Smart Login / Google', supportsDnd: false }
 ];
 
 export function registerAutomation(entry) {
@@ -331,12 +348,12 @@ export function getAutomationCatalog() {
   const byCategory = (cat) => AUTOMATIONS_REGISTRY.filter((a) => a.category === cat);
   return {
     sections: [
-      { id: 'loops', title: 'Autonomous Loops (Run Continuously)', items: byCategory('loops') },
-      { id: 'job_applying', title: 'Job Pipeline & Replies', items: byCategory('job_applying') },
-      { id: 'account_tabs', title: 'Tabs & Auth', items: byCategory('account_tabs') },
-      { id: 'screen_tools', title: 'Screen & Site Smartness', items: byCategory('screen_tools') }
+      { id: 'loops', title: 'Messaging & Continuous Loops', items: byCategory('loops') },
+      { id: 'media_tools', title: 'Media, YouTube & Shorts Controls', items: byCategory('media_tools') },
+      { id: 'platform_tools', title: 'Social, Community & Design Actions', items: byCategory('platform_tools') },
+      { id: 'screen_tools', title: 'Popups, Screen & Voice Utilities', items: byCategory('screen_tools') }
     ],
-    jobQuests: byCategory('job_applying'),
-    smallAutomations: [...byCategory('account_tabs'), ...byCategory('screen_tools')]
+    jobQuests: JOB_MODE_ACTIONS,
+    smallAutomations: [...byCategory('media_tools'), ...byCategory('platform_tools'), ...byCategory('screen_tools')]
   };
 }

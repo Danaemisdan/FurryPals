@@ -1793,11 +1793,12 @@ if (!window.__PAWPLY_INSTANCE__) {
             animState = 'sit';
           }
 
-          // Always-on Smart Watchers (Auto-Skip YouTube Ads, Auto-Scroll Shorts/Reels, Auto-Clear Popups)
+          // Always-on Smart Watchers (Fast 280ms cadence when video/Shorts active, 900ms otherwise)
           if (!this.studioMode && !this.docMode && !this.busyScripted) {
-            this._watcherTimer = (this._watcherTimer ?? 0.9) - dt;
+            const hasVideo = Boolean(document.querySelector('video'));
+            this._watcherTimer = (this._watcherTimer ?? 0.3) - dt;
             if (this._watcherTimer <= 0) {
-              this._watcherTimer = 0.9;
+              this._watcherTimer = hasVideo ? 0.28 : 0.9;
               this.dock?.agent?.loopController?.tickWatchers?.(this.settings, this.isTabDnd())?.catch?.(() => {});
             }
           }

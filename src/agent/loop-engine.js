@@ -5,10 +5,12 @@ import {
   classifyWebsiteKnowledge,
   findAdSkipTarget,
   detectShortVideoEnded,
+  advanceShortVideo,
   detectBlockingPopup,
   scanIncomingMessages,
   buildSmartReply,
-  findCareerEntryLink
+  findCareerEntryLink,
+  dispatchRealClick
 } from './site-knowledge.js';
 import { loadQuota, summarizeQuota } from './quota-engine.js';
 import { waitForPageReady } from './agent-skills.js';
@@ -42,11 +44,10 @@ export const WATCHER_HANDLERS = [
     async run(ctx) {
       const shortHit = detectShortVideoEnded(document, window.location.href, ctx.shortTracker, ctx.host);
       if (!shortHit) return null;
-      if (shortHit.nextEl) {
-        await ctx.clickTarget(shortHit.nextEl, 'next short!');
+      advanceShortVideo(shortHit, document);
+      if (shortHit.nextEl && ctx.overlay?.jumpToElement) {
+        ctx.overlay.jumpToElement(shortHit.nextEl, { hoverOnly: true, allowScroll: false, bubble: 'next short!' }).catch(() => {});
       } else {
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, bubbles: true }));
-        window.scrollBy({ top: Math.round(window.innerHeight * 0.9), behavior: 'smooth' });
         ctx.overlay?.spawnBubble?.('next short!', { duration: 1500 });
       }
       return { action: 'scrolled_short', category: 'media' };
@@ -245,10 +246,10 @@ export class AgentLoopController {
 
   async _clickTarget(el, bubble = '', allowScroll = false) {
     if (!el) return;
+    // Dispatch real multi-event click immediately so countdown ads / SPA buttons trigger before animation settles
+    dispatchRealClick(el);
     if (this.overlay?.jumpToElement) {
-      await this.overlay.jumpToElement(el, { clickOnLand: true, allowScroll, bubble });
-    } else {
-      el.click?.();
+      await this.overlay.jumpToElement(el, { hoverOnly: true, clickOnLand: false, allowScroll, bubble });
     }
   }
 

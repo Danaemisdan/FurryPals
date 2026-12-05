@@ -20,7 +20,8 @@ import {
   awardQuestXP,
   getLevelInfo,
   buildStoryScene,
-  getAutomationCatalog
+  getAutomationCatalog,
+  JOB_MODE_ACTIONS
 } from './agent/story-quest-engine.js';
 import { classifyWebsiteKnowledge } from './agent/site-knowledge.js';
 import { VoiceCommandController } from './agent/voice-controller.js';
@@ -36,6 +37,7 @@ const SVG_GLASSES = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none"
 const SVG_SLIDERS = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>`;
 const SVG_CHECK = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
 const SVG_MIC = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>`;
+const SVG_BRIEFCASE = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/><path d="M2 13h20"/></svg>`;
 
 function buildPetAvatarSvg(species, coatId) {
   const pal = COAT_PALETTES[coatId] || COAT_PALETTES.ginger;
@@ -101,14 +103,17 @@ export function detectLightPage(sampleX = window.innerWidth * 0.5, sampleY = win
 }
 
 export const DOCK_CSS = `
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
   .pawply-hover-zone {
     position: fixed;
     bottom: 0;
     left: 50%;
     transform: translateX(-50%);
-    width: 600px;
+    width: 736px;
     max-width: 96vw;
-    padding: 16px 12px 12px;
+    padding: 16px 10px 12px;
     z-index: 2147483647;
     display: flex;
     flex-direction: column;
@@ -216,7 +221,7 @@ export const DOCK_CSS = `
     width: 100%;
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     padding: 6px 8px;
     border-radius: 999px;
     background: var(--glass-bg);
@@ -399,13 +404,45 @@ export const DOCK_CSS = `
     background: var(--glass-btn);
     color: var(--glass-text);
     border-radius: 999px;
-    padding: 6px 11px;
+    padding: 5px 10px;
     font-size: 11px;
     font-weight: 700;
     white-space: nowrap;
     cursor: pointer;
     flex-shrink: 0;
     transition: transform 120ms ease, background 120ms ease, box-shadow 120ms ease;
+  }
+  .job-mode-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 30px;
+    padding: 0 9px;
+    border-radius: 999px;
+    border: 1px solid var(--glass-border);
+    background: var(--glass-btn);
+    color: var(--glass-text);
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: transform 120ms ease, background 120ms ease, box-shadow 120ms ease;
+  }
+  .job-mode-btn:hover {
+    background: var(--glass-btn-hover);
+    transform: translateY(-1px);
+  }
+  .job-mode-btn.active {
+    background: var(--glass-active-bg);
+    color: var(--glass-active-text);
+    border-color: transparent;
+  }
+  .job-mode-btn.career-on {
+    background: linear-gradient(135deg, #10b981, #059669);
+    color: #fff;
+    border-color: transparent;
+    box-shadow: 0 4px 12px rgba(16, 185, 129, 0.32);
   }
   .story-choice-btn:hover {
     background: var(--glass-btn-hover);
@@ -699,7 +736,7 @@ export class BottomDock {
     this.agent.onLoopStatusChange((st) => {
       this.loopStatus = st;
       this.renderStoryHud();
-      if (this.activePanel === 'quests') this.renderPanel();
+      if (this.activePanel === 'quests' || this.activePanel === 'job') this.renderPanel();
     });
     this.activePanel = null;
     this.messages = [];
@@ -805,6 +842,13 @@ export class BottomDock {
     this.storyChoicesEl = document.createElement('div');
     this.storyChoicesEl.className = 'story-choices';
 
+    // Dedicated Job Mode toggle button (separated cleanly from general automations)
+    this.jobBtn = document.createElement('button');
+    this.jobBtn.className = 'job-mode-btn';
+    this.jobBtn.title = 'Job Mode (10 Free Apps, Resume Match, Find Careers, Auto-Apply)';
+    this.jobBtn.innerHTML = `${SVG_BRIEFCASE}<span>Job</span>`;
+    this.jobBtn.onclick = () => this.togglePanel('job');
+
     // Voice Command Toggle (Mic)
     this.micBtn = document.createElement('button');
     this.micBtn.className = 'icon-btn';
@@ -815,7 +859,7 @@ export class BottomDock {
     // Automations Menu toggle
     this.questsBtn = document.createElement('button');
     this.questsBtn.className = 'icon-btn';
-    this.questsBtn.title = 'Automations Menu & Job States';
+    this.questsBtn.title = 'Platform Automations Menu & Watchers';
     this.questsBtn.innerHTML = SVG_BOLT;
     this.questsBtn.onclick = () => this.togglePanel('quests');
 
@@ -844,6 +888,7 @@ export class BottomDock {
       this.fileInput,
       this.attachBtn,
       this.storyChoicesEl,
+      this.jobBtn,
       this.micBtn,
       this.questsBtn,
       this.dndBtn,
@@ -1090,6 +1135,8 @@ export class BottomDock {
       this.openDock();
       this.renderPanel();
     }
+    this.jobBtn?.classList.toggle('active', this.activePanel === 'job');
+    this.jobBtn?.classList.toggle('career-on', Boolean(this.overlay.settings?.careerMode));
     this.questsBtn?.classList.toggle('active', this.activePanel === 'quests');
     this.dndBtn?.classList.toggle('active', this.activePanel === 'tabs' || Boolean(this.overlay.settings?.dnd) || (this.overlay.settings?.dndTabIds?.length > 0));
     this.petBtn.classList.toggle('active', this.activePanel === 'pet');
@@ -1203,6 +1250,7 @@ export class BottomDock {
       loopStatus: this.loopStatus
     });
 
+    this.jobBtn?.classList.toggle('career-on', Boolean(this.overlay.settings?.careerMode));
     this.storyLevelEl.textContent = `Lv.${scene.lv.level} · ${this.questStats.appliedCount || 0} Applied`;
     this.storyXpFillEl.style.width = `${Math.max(6, scene.lv.progressPct)}%`;
     this.storyStageEl.textContent = scene.stageBadge;
@@ -1226,6 +1274,10 @@ export class BottomDock {
     }
     if (actionId === 'quests_menu') {
       this.togglePanel('quests');
+      return;
+    }
+    if (actionId === 'open_job_panel') {
+      this.togglePanel('job');
       return;
     }
     if (actionId === 'open_plan_panel') {
@@ -1265,7 +1317,7 @@ export class BottomDock {
         this.overlay.setPetActivity?.(null);
       }
       this.renderStoryHud();
-      if (this.activePanel === 'plan' || this.activePanel === 'quests') this.renderPanel();
+      if (this.activePanel === 'plan' || this.activePanel === 'quests' || this.activePanel === 'job') this.renderPanel();
     }
 
     if (reply) {
@@ -1388,6 +1440,7 @@ export class BottomDock {
   renderPanel() {
     this.panel.textContent = '';
     if (this.activePanel === 'quests') this._renderQuestsPanel();
+    else if (this.activePanel === 'job') this._renderJobPanel();
     else if (this.activePanel === 'tabs') this._renderTabsPanel();
     else if (this.activePanel === 'pet') this._renderPetPanel();
     else if (this.activePanel === 'plan') this._renderPlanPanel();
@@ -1634,7 +1687,7 @@ export class BottomDock {
     const header = document.createElement('div');
     header.className = 'panel-top';
     const title = document.createElement('span');
-    title.textContent = 'Automations Menu';
+    title.textContent = 'Platform Automations Menu';
 
     const actions = document.createElement('div');
     actions.style.display = 'flex';
@@ -1643,14 +1696,14 @@ export class BottomDock {
     dndTabsBtn.className = 'dnd-toggle-pill';
     const dndCount = Array.isArray(settings.dndTabIds) ? settings.dndTabIds.length : 0;
     if (dndCount > 0 || isDnd) dndTabsBtn.classList.add('active');
-    dndTabsBtn.textContent = dndCount > 0 ? `DND Tabs (${dndCount})` : 'Select DND Tabs';
+    dndTabsBtn.textContent = dndCount > 0 ? `DND Tabs (${dndCount})` : 'DND Tabs';
     dndTabsBtn.onclick = () => this.togglePanel('tabs');
 
-    const cvBtn = document.createElement('button');
-    cvBtn.className = 'panel-link';
-    cvBtn.textContent = 'Equip CV';
-    cvBtn.onclick = () => this.fileInput.click();
-    actions.append(dndTabsBtn, cvBtn);
+    const jobJumpBtn = document.createElement('button');
+    jobJumpBtn.className = 'panel-link';
+    jobJumpBtn.textContent = '💼 Job Mode →';
+    jobJumpBtn.onclick = () => this.togglePanel('job');
+    actions.append(dndTabsBtn, jobJumpBtn);
     header.append(title, actions);
     this.panel.appendChild(header);
 
@@ -1669,21 +1722,12 @@ export class BottomDock {
       this.panel.appendChild(bar);
     }
 
-    // Smart Passive Watchers Toggles (YouTube Ad Skip, Shorts/Reels Scroll, Popups, Ask Meeting)
+    // Smart Passive Watchers & Voice (non-job general browser helpers)
     const watchLbl = document.createElement('div');
     watchLbl.className = 'sec-label';
-    watchLbl.textContent = 'Modes & Smart Watchers';
+    watchLbl.textContent = 'Voice & Auto-Watchers';
     const watchRow = document.createElement('div');
     watchRow.className = 'opt-row';
-
-    const careerPill = document.createElement('button');
-    careerPill.className = `opt-btn${settings.careerMode ? ' active' : ''}`;
-    careerPill.textContent = `${settings.careerMode ? '✓ ' : ''}Career Mode (${this.quotaSummary?.remaining ?? 10} apps)`;
-    careerPill.onclick = () => {
-      this.togglePanel('quests');
-      this.runStoryChoice('toggle_career_mode');
-    };
-    watchRow.appendChild(careerPill);
 
     const voicePill = document.createElement('button');
     voicePill.className = `opt-btn${this.voice.enabled ? ' active' : ''}`;
@@ -1713,11 +1757,11 @@ export class BottomDock {
     }
     this.panel.append(watchLbl, watchRow);
 
-    // Site-Specific Playbook ("Right Here on YouTube / LinkedIn / Inbox")
+    // Site-Specific Playbook categorized by Platform Use
     if (siteKnow?.suggestedActions?.length) {
       const siteLbl = document.createElement('div');
       siteLbl.className = 'sec-label';
-      siteLbl.textContent = `Right Here · ${siteKnow.label}`;
+      siteLbl.textContent = `${siteKnow.categoryLabel || 'Site Playbook'} · ${siteKnow.label}`;
       const siteGrid = document.createElement('div');
       siteGrid.className = 'quest-grid';
       for (const act of siteKnow.suggestedActions) {
@@ -1743,21 +1787,6 @@ export class BottomDock {
       }
       this.panel.append(siteLbl, siteGrid);
     }
-
-    // Job Application States Row
-    const counts = this.pipelineCounts || DEFAULT_PIPELINE_COUNTS;
-    const pipeLabel = document.createElement('div');
-    pipeLabel.className = 'sec-label';
-    pipeLabel.textContent = 'Job Applying States';
-    const pipeRow = document.createElement('div');
-    pipeRow.className = 'pipeline-row';
-    for (const [key, label] of Object.entries(PIPELINE_STAGES)) {
-      const pill = document.createElement('div');
-      pill.className = 'pipeline-pill';
-      pill.innerHTML = `<strong>${counts[key] || 0}</strong><span>${label}</span>`;
-      pipeRow.appendChild(pill);
-    }
-    this.panel.append(pipeLabel, pipeRow);
 
     const catalog = getAutomationCatalog();
     const addSection = (secTitle, items) => {
@@ -1792,6 +1821,111 @@ export class BottomDock {
     for (const section of catalog.sections) {
       addSection(section.title, section.items);
     }
+  }
+
+  _renderJobPanel() {
+    const isDnd = Boolean(this.overlay.settings?.dnd);
+    const settings = this.overlay.settings || {};
+    const loopSt = this.agent.loopController?.getStatus?.() || { running: false };
+    const q = this.quotaSummary || summarizeQuota();
+    const counts = this.pipelineCounts || DEFAULT_PIPELINE_COUNTS;
+
+    const header = document.createElement('div');
+    header.className = 'panel-top';
+    const title = document.createElement('span');
+    title.textContent = '💼 Job Mode · Career Focus';
+
+    const actions = document.createElement('div');
+    actions.style.display = 'flex';
+    actions.style.gap = '6px';
+
+    const cvBtn = document.createElement('button');
+    cvBtn.className = 'panel-link';
+    cvBtn.textContent = this.profile ? `CV: ${this.profile.name.split(' ')[0]}` : 'Equip CV';
+    cvBtn.onclick = () => this.fileInput.click();
+
+    const focusBtn = document.createElement('button');
+    focusBtn.className = `dnd-toggle-pill${settings.careerMode ? ' active' : ''}`;
+    focusBtn.textContent = settings.careerMode ? '● Focus ON' : 'Start Focus';
+    focusBtn.onclick = () => {
+      this.togglePanel('job');
+      this.runStoryChoice('toggle_career_mode');
+    };
+    actions.append(cvBtn, focusBtn);
+    header.append(title, actions);
+    this.panel.appendChild(header);
+
+    // Quota & Credit Banner (10 Free Apps -> ₹20 / 100 Apps)
+    const quotaBox = document.createElement('div');
+    quotaBox.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:10px;background:rgba(16,185,129,0.14);border:1px solid rgba(16,185,129,0.35);margin-bottom:8px;';
+    const qText = document.createElement('div');
+    qText.style.cssText = 'font-size:11px;line-height:1.35;color:var(--glass-text);min-width:0;';
+    qText.innerHTML = `<strong>${q.tierLabel}</strong> · Applied: ${q.totalApplied || 0}${this.profile ? ` · CV Ready (${(this.profile.skills || []).slice(0, 3).join(', ')})` : ' · Equip Resume PDF for higher match rate'}`;
+    const qBtn = document.createElement('button');
+    qBtn.className = 'dnd-toggle-pill active';
+    qBtn.textContent = q.canApply ? '+100 Apps (₹20)' : 'Unlock 100 (₹20)';
+    qBtn.onclick = async () => {
+      const res = await activateCareerPack20();
+      this.quotaSummary = res.summary;
+      this.renderStoryHud();
+      this.renderPanel();
+      this.overlay?.spawnBubble?.(`Unlocked +100 job credits! (${res.summary.remaining} left)`, { duration: 2800 });
+    };
+    quotaBox.append(qText, qBtn);
+    this.panel.appendChild(quotaBox);
+
+    if (loopSt.running) {
+      const bar = document.createElement('div');
+      bar.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:10px;background:rgba(37,99,235,0.22);border:1px solid rgba(96,165,250,0.45);margin-bottom:8px;';
+      const info = document.createElement('span');
+      info.style.cssText = 'font-size:11px;font-weight:600;color:var(--glass-text);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+      info.textContent = `● ${loopSt.stateText || `${loopSt.label} (${loopSt.count})`}`;
+      const stopBtn = document.createElement('button');
+      stopBtn.className = 'dnd-toggle-pill active';
+      stopBtn.textContent = 'Stop Loop';
+      stopBtn.onclick = () => this.runStoryChoice('stop_loop');
+      bar.append(info, stopBtn);
+      this.panel.appendChild(bar);
+    }
+
+    // Pipeline counts (4 stages)
+    const pipeRow = document.createElement('div');
+    pipeRow.className = 'pipeline-row';
+    for (const [key, label] of Object.entries(PIPELINE_STAGES)) {
+      const pill = document.createElement('div');
+      pill.className = 'pipeline-pill';
+      pill.innerHTML = `<strong>${counts[key] || 0}</strong><span>${label}</span>`;
+      pipeRow.appendChild(pill);
+    }
+    this.panel.appendChild(pipeRow);
+
+    // Job Mode Focused Action Grid
+    const jLbl = document.createElement('div');
+    jLbl.className = 'sec-label';
+    jLbl.textContent = 'Focused Job Workflows';
+    const grid = document.createElement('div');
+    grid.className = 'quest-grid';
+    for (const item of JOB_MODE_ACTIONS) {
+      const b = document.createElement('button');
+      b.className = 'quest-card-btn';
+      const isActiveLoop = loopSt.running && loopSt.id === item.id;
+      if (isActiveLoop) b.style.borderColor = '#10b981';
+      const nameSpan = document.createElement('span');
+      nameSpan.textContent = isActiveLoop ? `● ${item.label}` : item.label;
+      b.appendChild(nameSpan);
+      if (isDnd && item.supportsDnd) {
+        const badge = document.createElement('span');
+        badge.className = 'dnd-tag';
+        badge.textContent = 'BG';
+        b.appendChild(badge);
+      }
+      b.onclick = () => {
+        this.togglePanel('job');
+        this.runStoryChoice(item.id);
+      };
+      grid.appendChild(b);
+    }
+    this.panel.append(jLbl, grid);
   }
 
   _renderPlanPanel() {

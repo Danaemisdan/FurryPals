@@ -7,7 +7,7 @@ import { planGoalWithSkillsAndAI, executeSkillStep, waitForPageReady, extractCle
 import { triggerHoverOnElement } from './world-model.js';
 import { awardQuestXP, upsertJobRecord } from './story-quest-engine.js';
 import { AgentLoopController } from './loop-engine.js';
-import { findAdSkipTarget, detectBlockingPopup, findProminentImageTarget, findCareerEntryLink } from './site-knowledge.js';
+import { findAdSkipTarget, detectBlockingPopup, findProminentImageTarget, findCareerEntryLink, advanceShortVideo, dispatchRealClick } from './site-knowledge.js';
 import { loadQuota, summarizeQuota, consumeApplicationCredit } from './quota-engine.js';
 
 export class PetAgentRunner {
@@ -277,6 +277,11 @@ export class PetAgentRunner {
       return '';
     }
 
+    if (actionId === 'open_job_panel') {
+      this.overlay.dock?.togglePanel?.('job');
+      return '';
+    }
+
     if (actionId === 'reply_all_now') {
       const res = await this.loopController.runSingleReplyPass(activeProf, this.overlay?.settings || {});
       if (res?.replied) return `+15 XP! Replied to ${res.sender}: "${res.replyText}"`;
@@ -287,7 +292,8 @@ export class PetAgentRunner {
     if (actionId === 'skip_ad_now') {
       const adHit = findAdSkipTarget(document, this.overlay?.host);
       if (adHit?.el) {
-        await this.overlay.jumpToElement(adHit.el, { clickOnLand: true, allowScroll: false, bubble: 'skipped ad!' });
+        dispatchRealClick(adHit.el);
+        await this.overlay.jumpToElement(adHit.el, { clickOnLand: false, allowScroll: false, bubble: 'skipped ad!' });
         await awardQuestXP(5, 'actionsCount', 'Skipped video ad');
         return `+5 XP! Clicked "${adHit.label}".`;
       }
@@ -301,11 +307,19 @@ export class PetAgentRunner {
         return 'Verification / 2FA / CAPTCHA modal detected — solve this step manually once.';
       }
       if (pop.actionEl) {
-        await this.overlay.jumpToElement(pop.actionEl, { clickOnLand: true, allowScroll: false, bubble: pop.label || 'cleared popup!' });
+        dispatchRealClick(pop.actionEl);
+        await this.overlay.jumpToElement(pop.actionEl, { clickOnLand: false, allowScroll: false, bubble: pop.label || 'cleared popup!' });
         await awardQuestXP(5, 'actionsCount', `Dismissed ${pop.label}`);
         return `+5 XP! Cleared popup via "${pop.label}".`;
       }
       return 'Popup detected, no safe dismiss button found.';
+    }
+
+    if (actionId === 'next_short_now') {
+      const nextEl = document.querySelector('#navigation-button-down button, ytd-shorts [aria-label*="Next" i], [aria-label*="Next video" i]');
+      const moved = advanceShortVideo({ nextEl }, document);
+      await awardQuestXP(5, 'actionsCount', 'Next Short');
+      return moved ? `Skipped to next Short/Reel (${nextEl ? 'next button' : 'scroll'}).` : 'Scrolled down to next video.';
     }
 
     if (actionId === 'toggle_skip_ads') {
@@ -484,11 +498,53 @@ export class PetAgentRunner {
 
     if (actionId === 'engage_cta') {
       const world = this.getWorld(true);
-      const btn = findBestIntentTarget(world.intentMap || [], 'connect follow subscribe like', { ignoreHost: this.overlay.host });
+      const btn = findBestIntentTarget(world.intentMap || [], 'connect follow subscribe like upvote', { ignoreHost: this.overlay.host });
       if (!btn?.el) return 'No Connect, Follow, or Subscribe CTA found right now.';
-      await this.overlay.jumpToElement(btn.el, { clickOnLand: true, bubble: btn.label || 'engaged!' });
+      dispatchRealClick(btn.el);
+      await this.overlay.jumpToElement(btn.el, { clickOnLand: false, bubble: btn.label || 'engaged!' });
       await awardQuestXP(10, 'actionsCount', `Clicked ${btn.label}`);
       return `+10 XP! Clicked "${btn.label}".`;
+    }
+
+    if (actionId === 'like_target' || actionId === 'upvote_target') {
+      const query = actionId === 'upvote_target' ? 'upvote like vote up' : 'like favorite love upvote';
+      const btn = findBestIntentTarget(this.getMap(), query, { ignoreHost: this.overlay.host });
+      if (!btn?.el) return `No ${actionId === 'upvote_target' ? 'Upvote' : 'Like'} button found here.`;
+      dispatchRealClick(btn.el);
+      await this.overlay.jumpToElement(btn.el, { clickOnLand: false, allowScroll: false, bubble: 'liked!' });
+      await awardQuestXP(5, 'actionsCount', btn.label || 'Liked');
+      return `+5 XP! Clicked "${btn.label || 'Like'}".`;
+    }
+
+    if (actionId === 'open_comments') {
+      const btn = findBestIntentTarget(this.getMap(), 'comments comment reply thread view replies', { ignoreHost: this.overlay.host });
+      if (!btn?.el) return 'No comments or thread button found here.';
+      dispatchRealClick(btn.el);
+      await this.overlay.jumpToElement(btn.el, { clickOnLand: false, allowScroll: true, bubble: 'comments!' });
+      await awardQuestXP(5, 'actionsCount', 'Opened comments');
+      return `+5 XP! Opened "${btn.label || 'comments'}".`;
+    }
+
+    if (actionId === 'canva_present' || actionId === 'canva_share' || actionId === 'canva_zoom_fit' || actionId === 'canva_undo') {
+      const queries = {
+        canva_present: 'present slideshow preview play',
+        canva_share: 'share export download publish',
+        canva_zoom_fit: 'fit zoom percentage canvas',
+        canva_undo: 'undo revert step back'
+      };
+      const btn = findBestIntentTarget(this.getMap(), queries[actionId], { ignoreHost: this.overlay.host });
+      if (btn?.el) {
+        dispatchRealClick(btn.el);
+        await this.overlay.jumpToElement(btn.el, { clickOnLand: false, allowScroll: false, bubble: btn.label || 'done!' });
+        await awardQuestXP(8, 'actionsCount', btn.label || actionId);
+        return `+8 XP! Triggered "${btn.label || actionId}".`;
+      }
+      if (actionId === 'canva_undo') {
+        const isMac = /mac/i.test(navigator.platform || '');
+        document.activeElement?.dispatchEvent?.(new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', metaKey: isMac, ctrlKey: !isMac, bubbles: true, cancelable: true }));
+        return 'Sent Undo shortcut (Cmd/Ctrl+Z).';
+      }
+      return `Couldn't spot the "${queries[actionId].split(' ')[0]}" button on screen right now.`;
     }
 
     if (actionId === 'open_linkedin_jobs') {
@@ -672,6 +728,17 @@ export class PetAgentRunner {
       vZone.videoEl.muted = !vZone.videoEl.muted;
       await awardQuestXP(5, 'actionsCount', 'Muted/unmuted video');
       return vZone.videoEl.muted ? 'Muted video.' : 'Unmuted video.';
+    }
+
+    if (actionId === 'media_forward' || actionId === 'media_rewind') {
+      const world = this.getWorld(true);
+      const vZone = world.videos?.[0];
+      if (!vZone?.videoEl) return 'No video player detected on screen.';
+      const delta = actionId === 'media_forward' ? 10 : -10;
+      const dur = Number.isFinite(vZone.videoEl.duration) ? vZone.videoEl.duration : (vZone.videoEl.currentTime + 120);
+      vZone.videoEl.currentTime = Math.max(0, Math.min(dur, (vZone.videoEl.currentTime || 0) + delta));
+      await awardQuestXP(5, 'actionsCount', delta > 0 ? 'Skipped +10s' : 'Rewound -10s');
+      return `${delta > 0 ? 'Skipped forward +10s' : 'Rewound -10s'} (${Math.round(vZone.videoEl.currentTime)}s).`;
     }
 
     if (actionId === 'hover_reveal') {
@@ -1339,7 +1406,7 @@ export class PetAgentRunner {
     if (parsed.isMultiStep) return 'task';
 
     const onlyStep = parsed.steps[0];
-    if (onlyStep && ['open_url', 'web_search', 'wait', 'history', 'scroll', 'hover', 'doc_viewer', 'builtin', 'type', 'skill'].includes(onlyStep.kind)) {
+    if (onlyStep && ['open_url', 'web_search', 'wait', 'history', 'scroll', 'hover', 'doc_viewer', 'builtin', 'type', 'skill', 'save_image', 'career_mode', 'voice_control', 'skill_trigger'].includes(onlyStep.kind)) {
       return 'task';
     }
     if (ACTION_VERB_RE.test(lower) || /\bsaying\b/i.test(lower)) return 'task';
@@ -1681,10 +1748,13 @@ export class PetAgentRunner {
       }, 650);
     }
     await this.overlay.jumpToElement(target.el, {
-      clickOnLand: !jumpOnly,
+      clickOnLand: false,
       allowScroll: true,
       bubble: jumpOnly ? 'landed' : 'boop'
     });
+    if (!jumpOnly && document.contains(target.el)) {
+      dispatchRealClick(target.el);
+    }
     const purposeNote = !jumpOnly && target.purpose && target.purpose !== 'trigger action' ? ` (${target.purpose})` : '';
     return {
       ok: true,
