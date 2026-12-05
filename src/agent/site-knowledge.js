@@ -659,3 +659,60 @@ export async function buildSmartReply({
     source: 'intent'
   };
 }
+
+/**
+ * Finds the best "Careers / Jobs / We're Hiring" entry link on ANY website when Career Mode is active.
+ */
+export function findCareerEntryLink(doc = document, ignoreHost = null) {
+  if (!doc?.querySelectorAll) return null;
+  const links = [...doc.querySelectorAll('a[href], button[role="link"], [role="button"]')];
+  let best = null;
+  let bestScore = -1;
+
+  for (const el of links) {
+    if (!isNodeVisible(el, ignoreHost)) continue;
+    const lbl = getElLabel(el).toLowerCase();
+    const href = String(el.getAttribute?.('href') || '').toLowerCase();
+    if (!lbl && !href) continue;
+
+    let score = 0;
+    if (/^(?:careers?|jobs?|open roles?|join us|work with us|we'?re hiring)$/i.test(lbl)) score += 10;
+    else if (/\b(careers?|job\s+openings?|view\s+jobs|see\s+open\s+roles)\b/i.test(lbl)) score += 7;
+    if (/\/(careers?|jobs?|openings|join|work-with-us)\b/i.test(href)) score += 6;
+    if (score > bestScore && score >= 6) {
+      bestScore = score;
+      best = { el, label: getElLabel(el) || 'Careers', href: el.href || href };
+    }
+  }
+  return best;
+}
+
+/**
+ * Finds the best image to save ("save this pic") prioritizing cursor hover target -> prominent visible <img>.
+ */
+export function findProminentImageTarget(doc = document, mousePt = null, ignoreHost = null) {
+  if (!doc?.querySelectorAll) return null;
+  if (mousePt && Number.isFinite(mousePt.x) && Number.isFinite(mousePt.y) && typeof doc.elementsFromPoint === 'function') {
+    for (const el of doc.elementsFromPoint(mousePt.x, mousePt.y)) {
+      if (el?.tagName === 'IMG' && (el.currentSrc || el.src) && isNodeVisible(el, ignoreHost)) {
+        return { el, src: el.currentSrc || el.src, alt: getElLabel(el) };
+      }
+    }
+  }
+
+  let best = null;
+  let bestArea = 0;
+  for (const img of doc.querySelectorAll('img[src]')) {
+    if (!isNodeVisible(img, ignoreHost)) continue;
+    const src = img.currentSrc || img.src || '';
+    if (!src || src.startsWith('data:image/svg')) continue;
+    const r = img.getBoundingClientRect();
+    const area = r.width * r.height;
+    if (r.width >= 64 && r.height >= 64 && area > bestArea) {
+      bestArea = area;
+      best = { el: img, src, alt: getElLabel(img) };
+    }
+  }
+  return best;
+}
+

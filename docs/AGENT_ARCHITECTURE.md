@@ -190,7 +190,40 @@ When sites navigate across full page reloads (e.g., LinkedIn -> external Lever/G
 
 ---
 
-## 6. Recommended Integration Roadmap
+## 6. Toggleable Voice Command Pipeline
+
+When voice is toggled **ON** in the dock (`Mic` button -> `src/agent/voice-controller.js`), FurryPals runs an interactive speech-to-action loop using `SpeechRecognition` / `webkitSpeechRecognition`:
+
+1. **Explicit Toggle Control:** Off by default; never listens when muted/off or on DND tabs.
+2. **Instant Tab-Local & Navigation Grammar (`task-parser.js`):**
+   - Navigation: `"open youtube"`, `"go to linkedin jobs"`, `"open stripe.com in new tab"`
+   - Viewport / Media Control: `"scroll up"`, `"scroll down"`, `"scroll top"`, `"pause video"`, `"skip ad"`, `"next short"`
+   - Asset Capture: `"save this pic"` / `"download image"` (`PAWPLY_DOWNLOAD_IMAGE` via `chrome.downloads`)
+   - Loops & Modes: `"turn on career mode"`, `"watch and reply messages"`, `"start applying"`, `"stop loop"`
+3. **Feedback:** Displays recognized transcript (`"🎤 heard: save this pic"`), jumps the 3D pet to the target element when relevant, and speaks concise confirmation.
+
+---
+
+## 7. Universal Career Mode (`careerMode`)
+
+Beyond dedicated job sites, toggling **Career Mode** focuses FurryPals across **any domain**:
+
+1. **Startup / Company Root Detection:** If enabled on a non-ATS company page (e.g. `stripe.com`, `linear.app`), `findCareerEntryLink()` scans nav/footer links for `Careers`, `Jobs`, `We're Hiring`, or `Open Roles` and opens the career board automatically.
+2. **Listing -> Form -> Submit Loop:** Once on an ATS or job listing, runs the adaptive Obstacle + Form pipeline (`auto_apply_loop`) cleanly step by step, pausing for 2FA/CAPTCHAs or missing required answers.
+
+---
+
+## 8. Application Quota Ledger & Plan Gate (`10 Free` ➔ `₹20 / 100 Applications`)
+
+General browsing automations (YouTube ad-skip, Shorts scroll, popup clearing, voice scroll/navigation/save-pic, and inbox reply watching) stay **unlimited & free**. Career / Job Application submissions are metered cleanly in `src/agent/quota-engine.js`:
+
+- **Initial Allocation:** `10 Free Job Applications` (`freeLimit: 10`, `freeUsed: 0`).
+- **Consumption Point:** Deducted on verified application submission (never charges on failed clicks, pauses, or browsed listings).
+- **Zero-Credit Gate:** Once `remaining === 0`, `auto_apply_loop` & single-click submit pause and open the **₹20 Career Pack (`+100 Applications`)** upgrade prompt (`pawplyQuota` synced locally).
+
+---
+
+## 9. Recommended ATS & Deep-Form Integration Roadmap
 
 | Phase | Target Module | Upgrade |
 |---|---|---|

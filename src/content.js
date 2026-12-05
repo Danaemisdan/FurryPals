@@ -7,6 +7,7 @@ import { DOCK_CSS, BottomDock, detectLightPage } from './dock.js';
 import { unlockAudio, playPetVoice } from './sound.js';
 import { analyzeScreenContext } from './agent/dom-intent-map.js';
 import { LiveWorldObserver, triggerHoverOnElement } from './agent/world-model.js';
+import { classifyWebsiteKnowledge } from './agent/site-knowledge.js';
 
 if (!window.__PAWPLY_INSTANCE__) {
   class PawplyOverlay {
@@ -103,7 +104,15 @@ if (!window.__PAWPLY_INSTANCE__) {
             setTimeout(() => {
               this.platforms = scanDomPlatforms(this.host);
               this.dock?.revealBriefly?.();
-              this.spawnFromPortal({ fromDock: true, force: true, text: 'hi' });
+              const site = classifyWebsiteKnowledge(window.location.href, document);
+              const enterText = site.siteId === 'youtube'
+                ? 'YouTube ready — ad skip active!'
+                : site.siteId === 'youtube_shorts'
+                  ? 'Shorts ready — tap menu for auto-scroll!'
+                  : site.domainId === 'linkedin'
+                    ? 'LinkedIn ready — DMs & Apply menu!'
+                    : 'hi';
+              this.spawnFromPortal({ fromDock: true, force: true, text: enterText });
             }, 180);
           });
         };

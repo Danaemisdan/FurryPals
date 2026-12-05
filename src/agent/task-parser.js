@@ -187,11 +187,13 @@ export function resolveWebSearch(rawText) {
 export function splitCompoundClauses(rawText) {
   const { masked, quotes } = maskQuotedStrings(rawText);
 
-  // Protect the internal comma/then inside "if <cond>, <action>" or "when <cond>, <action>" so conditional branches stay intact
-  let normalized = masked.replace(
-    /\b((?:if|when)\s+(?:(?!(?:;|->|=>)).){2,60}?)\s*(?:,\s*(?:then\s+)?|\bthen\s+)/gi,
-    '$1 \u0000THEN\u0000 '
-  );
+  // Protect multi-word compound phrases like "watch and reply" from splitting on "and"
+  let normalized = masked
+    .replace(/\bwatch\s+(?:and|&)\s+reply\b/gi, 'watch\u0000AND\u0000reply')
+    .replace(
+      /\b((?:if|when)\s+(?:(?!(?:;|->|=>)).){2,60}?)\s*(?:,\s*(?:then\s+)?|\bthen\s+)/gi,
+      '$1 \u0000THEN\u0000 '
+    );
 
   // Split implicit missing conjunction after "open <site>" / "go to <site>" (e.g. "open linkedin search ai")
   normalized = normalized.replace(
@@ -206,7 +208,10 @@ export function splitCompoundClauses(rawText) {
 
   return normalized
     .split(splitRegex)
-    .map((s) => unmaskQuotedStrings(s.replace(/\u0000THEN\u0000/g, ', '), quotes).trim())
+    .map((s) => unmaskQuotedStrings(
+      s.replace(/\u0000THEN\u0000/g, ', ').replace(/\u0000AND\u0000/g, ' and '),
+      quotes
+    ).trim())
     .filter((s) => s.length >= 2)
     .slice(0, 8);
 }
@@ -279,6 +284,27 @@ export function classifyStep(clause, currentHostname = '') {
   }
   if (/^hover\b/i.test(lower)) {
     return { ...base, kind: 'hover', target: lower.replace(/^hover(?:\s+(?:over|on|at))?\s*/i, '').trim() };
+  }
+
+  // 2b. Quick Voice / Menu utility triggers ("save this pic", "turn on career mode", "watch messages", "skip ad")
+  if (/\b(?:save|download|grab)\s+(?:this\s+|the\s+)?(?:pic|picture|photo|image|img)\b/i.test(lower)) {
+    return { ...base, kind: 'save_image' };
+  }
+  if (/\b(?:career\s*mode|job\s*apply\s*mode|apply\s*mode)\b/i.test(lower)) {
+    const enable = !/\b(off|disable|stop|exit)\b/i.test(lower);
+    return { ...base, kind: 'career_mode', enable };
+  }
+  if (/\b(?:turn\s+off|stop|disable|mute)\s+voice(?:\s+commands?)?\b/i.test(lower)) {
+    return { ...base, kind: 'voice_control', enable: false };
+  }
+  if (/\b(?:watch\s+(?:and\s+)?reply|reply\s+(?:to\s+)?(?:all\s+)?(?:incoming\s+)?messages?|auto\s+reply)\b/i.test(lower)) {
+    return { ...base, kind: 'skill_trigger', actionId: 'watch_reply_loop' };
+  }
+  if (/^(?:skip\s+ad|skip\s+this\s+ad|skip\s+ads)\b/i.test(lower)) {
+    return { ...base, kind: 'skill_trigger', actionId: 'skip_ad_now' };
+  }
+  if (/^(?:clear|dismiss|close)\s+(?:popup|modal|banner)\b/i.test(lower)) {
+    return { ...base, kind: 'skill_trigger', actionId: 'clear_popup_now' };
   }
 
   // 3. Pet animation / debug / resume actions

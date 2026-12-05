@@ -23,6 +23,8 @@ import {
   getAutomationCatalog
 } from './agent/story-quest-engine.js';
 import { classifyWebsiteKnowledge } from './agent/site-knowledge.js';
+import { VoiceCommandController } from './agent/voice-controller.js';
+import { loadQuota, summarizeQuota, activateCareerPack20 } from './agent/quota-engine.js';
 
 const SVG_PAW = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="6.5" cy="8.5" r="2.1"/><circle cx="10.2" cy="5.8" r="2.1"/><circle cx="14.2" cy="5.8" r="2.1"/><circle cx="17.8" cy="8.5" r="2.1"/><path d="M12.1 10.4c-3.1 0-5.4 2.3-5.4 5.1 0 1.9 1.4 3.2 3.1 3.2.9 0 1.6-.3 2.3-.3s1.4.3 2.3.3c1.7 0 3.1-1.3 3.1-3.2 0-2.8-2.3-5.1-5.4-5.1z"/></svg>`;
 const SVG_CLIP = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>`;
@@ -33,6 +35,7 @@ const SVG_PALETTE = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none"
 const SVG_GLASSES = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="15" r="4"/><circle cx="18" cy="15" r="4"/><path d="M14 15a2 2 0 0 0-4 0"/><path d="M2.5 13L5 7c.7-1.3 1.4-2 3-2"/><path d="M21.5 13L19 7c-.7-1.3-1.5-2-3-2"/></svg>`;
 const SVG_SLIDERS = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>`;
 const SVG_CHECK = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
+const SVG_MIC = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>`;
 
 function buildPetAvatarSvg(species, coatId) {
   const pal = COAT_PALETTES[coatId] || COAT_PALETTES.ginger;
@@ -684,6 +687,14 @@ export class BottomDock {
     this.shadow = shadowRoot;
     this.overlay = overlay;
     this.agent = new PetAgentRunner(overlay);
+    this.quotaSummary = summarizeQuota();
+    this.voice = new VoiceCommandController({
+      onTranscript: (text) => {
+        this.overlay?.spawnBubble?.(`🎤 "${text.slice(0, 48)}"`, { duration: 1800 });
+      },
+      onCommand: (cmd) => this.handleVoiceCommand(cmd),
+      onStateChange: (st) => this.syncVoiceUi(st)
+    });
     this.loopStatus = this.agent.loopController?.getStatus?.() || { running: false };
     this.agent.onLoopStatusChange((st) => {
       this.loopStatus = st;
@@ -794,6 +805,13 @@ export class BottomDock {
     this.storyChoicesEl = document.createElement('div');
     this.storyChoicesEl.className = 'story-choices';
 
+    // Voice Command Toggle (Mic)
+    this.micBtn = document.createElement('button');
+    this.micBtn.className = 'icon-btn';
+    this.micBtn.title = 'Toggle Voice Commands ("scroll up", "save this pic", "open youtube")';
+    this.micBtn.innerHTML = SVG_MIC;
+    this.micBtn.onclick = () => this.toggleVoiceCommands();
+
     // Automations Menu toggle
     this.questsBtn = document.createElement('button');
     this.questsBtn.className = 'icon-btn';
@@ -826,6 +844,7 @@ export class BottomDock {
       this.fileInput,
       this.attachBtn,
       this.storyChoicesEl,
+      this.micBtn,
       this.questsBtn,
       this.dndBtn,
       this.petBtn,
@@ -1078,6 +1097,67 @@ export class BottomDock {
     if (!this.activePanel) this.scheduleHide();
   }
 
+  syncVoiceUi(st = {}) {
+    const listening = Boolean(st?.listening);
+    this.micBtn?.classList.toggle('listening', listening);
+    this.overlay?.updateSettings?.({ voiceEnabled: listening });
+    if (st?.error === 'permission_denied') {
+      this.overlay?.spawnBubble?.('Mic permission blocked — allow microphone in Chrome!', { duration: 3200 });
+    } else if (st?.error === 'unsupported') {
+      this.overlay?.spawnBubble?.('Speech recognition unavailable on this page.', { duration: 2800 });
+    }
+    if (this.activePanel === 'quests') this.renderPanel();
+  }
+
+  toggleVoiceCommands() {
+    const res = this.voice.toggle();
+    if (res?.ok) {
+      this.overlay?.spawnBubble?.(
+        this.voice.enabled ? 'Voice ON — say "scroll up", "save this pic", "open youtube"' : 'Voice OFF',
+        { duration: 2400 }
+      );
+    } else if (res?.reason) {
+      this.overlay?.spawnBubble?.(res.reason, { duration: 2800 });
+    }
+  }
+
+  stopVoiceCommands() {
+    this.voice.stop();
+  }
+
+  async handleVoiceCommand(transcript) {
+    if (!transcript || this.runningChoice) return;
+    this.runningChoice = true;
+    this.overlay.setPetActivity?.('thinking');
+    try {
+      const reply = await this.agent.handleCommand(transcript, this.profile);
+      await this.refreshQuota();
+      this.questStats = await loadQuestStats();
+      this.jobPipeline = await loadJobPipeline();
+      this.pipelineCounts = getPipelineCounts(this.jobPipeline);
+      if (reply) {
+        this.pushChat('user', `🎤 ${transcript}`);
+        this.pushChat('pet', reply);
+        this.overlay?.spawnBubble?.(reply.slice(0, 140), { speak: true, duration: 3000 });
+      }
+    } finally {
+      this.runningChoice = false;
+      this.overlay.setPetActivity?.(null);
+      this.renderStoryHud();
+    }
+  }
+
+  async refreshQuota() {
+    this.quotaSummary = summarizeQuota(await loadQuota());
+    this.renderStoryHud();
+    if (this.activePanel === 'plan' || this.activePanel === 'quests') this.renderPanel();
+  }
+
+  openPlanPaywall() {
+    if (this.activePanel !== 'plan') this.togglePanel('plan');
+    else this.renderPanel();
+  }
+
   async _loadProfile() {
     try {
       const res = await chrome.storage.local.get([
@@ -1093,6 +1173,7 @@ export class BottomDock {
         this.jobPipeline = res.pawplyJobPipeline;
         this.pipelineCounts = getPipelineCounts(res.pawplyJobPipeline);
       }
+      this.quotaSummary = summarizeQuota(await loadQuota());
       this.renderStoryHud();
     } catch (_) {}
   }
@@ -1116,6 +1197,8 @@ export class BottomDock {
     const world = this.agent.getWorld(false);
     const scene = buildStoryScene(world, this.profile, this.agent.activeDocument, this.questStats, {
       dnd: Boolean(this.overlay.settings?.dnd),
+      careerMode: Boolean(this.overlay.settings?.careerMode),
+      quotaSummary: this.quotaSummary,
       pipelineCounts: this.pipelineCounts,
       loopStatus: this.loopStatus
     });
@@ -1143,6 +1226,10 @@ export class BottomDock {
     }
     if (actionId === 'quests_menu') {
       this.togglePanel('quests');
+      return;
+    }
+    if (actionId === 'open_plan_panel') {
+      this.openPlanPaywall();
       return;
     }
     if (actionId === 'stop_loop') {
@@ -1585,9 +1672,28 @@ export class BottomDock {
     // Smart Passive Watchers Toggles (YouTube Ad Skip, Shorts/Reels Scroll, Popups, Ask Meeting)
     const watchLbl = document.createElement('div');
     watchLbl.className = 'sec-label';
-    watchLbl.textContent = 'Smart Watchers (Always-On Auto Behaviors)';
+    watchLbl.textContent = 'Modes & Smart Watchers';
     const watchRow = document.createElement('div');
     watchRow.className = 'opt-row';
+
+    const careerPill = document.createElement('button');
+    careerPill.className = `opt-btn${settings.careerMode ? ' active' : ''}`;
+    careerPill.textContent = `${settings.careerMode ? '✓ ' : ''}Career Mode (${this.quotaSummary?.remaining ?? 10} apps)`;
+    careerPill.onclick = () => {
+      this.togglePanel('quests');
+      this.runStoryChoice('toggle_career_mode');
+    };
+    watchRow.appendChild(careerPill);
+
+    const voicePill = document.createElement('button');
+    voicePill.className = `opt-btn${this.voice.enabled ? ' active' : ''}`;
+    voicePill.textContent = this.voice.enabled ? '🎤 Voice ON' : '🎤 Voice OFF';
+    voicePill.onclick = () => {
+      this.toggleVoiceCommands();
+      this.renderPanel();
+    };
+    watchRow.appendChild(voicePill);
+
     const watcherDefs = [
       { key: 'autoSkipAds', label: 'Skip YT Ads', def: true },
       { key: 'autoScrollShorts', label: 'Auto-Scroll Shorts/Reels', def: false },
@@ -1690,29 +1796,44 @@ export class BottomDock {
 
   _renderPlanPanel() {
     const lv = getLevelInfo(this.questStats.xp);
-    this.panel.appendChild(this._makePanelTop(`Lv.${lv.level} ${lv.title} · Stats & Plans`));
+    const q = this.quotaSummary || summarizeQuota();
+    this.panel.appendChild(this._makePanelTop(`Lv.${lv.level} ${lv.title} · Career Credits`));
     const cvInfo = this.profile
       ? `Equipped CV: ${this.profile.name} (${(this.profile.skills || []).slice(0, 4).join(', ')})`
       : 'No CV equipped yet — drop a Resume PDF on the dock (+20 XP)!';
     const sub = document.createElement('div');
     sub.className = 'plan-sub';
-    sub.textContent = `XP: ${lv.xp} (${lv.intoLevel}/100 to next level) · Applied: ${this.questStats.appliedCount || 0} · Filled: ${this.questStats.filledCount || 0} · Actions: ${this.questStats.actionsCount || 0}\n${cvInfo}`;
+    sub.textContent = `${q.tierLabel} · Applied: ${q.totalApplied || 0} · XP: ${lv.xp}\n${cvInfo}`;
     sub.style.whiteSpace = 'pre-wrap';
     this.panel.appendChild(sub);
 
     const grid = document.createElement('div');
     grid.className = 'plan-grid';
-    const tiers = [
-      { title: 'Trial', price: 'Free', desc: '10 applications included', active: true },
-      { title: 'Starter', price: 'Rs. 10', desc: '50 applications + tie unlock', active: false },
-      { title: 'Sprint', price: 'Rs. 20', desc: '100 applications + co-op mode', active: false }
-    ];
-    for (const t of tiers) {
-      const c = document.createElement('div');
-      c.className = `plan-card ${t.active ? 'highlight' : ''}`;
-      c.innerHTML = `<div style="font-weight:700;font-size:11px;">${t.title}</div><div class="plan-price">${t.price}</div><div class="plan-sub">${t.desc}</div>`;
-      grid.appendChild(c);
-    }
+    grid.style.gridTemplateColumns = 'repeat(2, minmax(0, 1fr))';
+
+    const trialCard = document.createElement('div');
+    trialCard.className = `plan-card ${q.freeRemaining > 0 && q.paidCredits === 0 ? 'highlight' : ''}`;
+    trialCard.innerHTML = `<div style="font-weight:700;font-size:11px;">Free Trial</div><div class="plan-price">Free</div><div class="plan-sub">First 10 job applications (${q.freeRemaining}/10 left)</div>`;
+
+    const packCard = document.createElement('div');
+    packCard.className = `plan-card ${q.paidCredits > 0 || !q.canApply ? 'highlight' : ''}`;
+    packCard.innerHTML = `<div style="font-weight:700;font-size:11px;">Career Pack</div><div class="plan-price">₹20</div><div class="plan-sub">100 job applications across all sites</div>`;
+
+    const buyBtn = document.createElement('button');
+    buyBtn.className = 'opt-btn active';
+    buyBtn.style.marginTop = '8px';
+    buyBtn.style.width = '100%';
+    buyBtn.textContent = q.canApply ? 'Add 100 Apps (₹20)' : 'Unlock 100 Apps — ₹20';
+    buyBtn.onclick = async () => {
+      const res = await activateCareerPack20();
+      this.quotaSummary = res.summary;
+      this.renderStoryHud();
+      this.renderPanel();
+      this.overlay?.spawnBubble?.(`Unlocked +100 apps! (${res.summary.remaining} left)`, { duration: 2800 });
+    };
+    packCard.appendChild(buyBtn);
+
+    grid.append(trialCard, packCard);
     this.panel.appendChild(grid);
   }
 }

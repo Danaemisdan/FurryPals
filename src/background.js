@@ -370,4 +370,22 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     })();
     return true;
   }
+
+  if (msg?.type === 'PAWPLY_DOWNLOAD_IMAGE') {
+    (async () => {
+      const { url, filename } = msg.payload || {};
+      if (!url || !chrome.downloads?.download) {
+        sendResponse({ ok: false, error: 'downloads_unavailable' });
+        return;
+      }
+      const cleanName = String(filename || 'furrypals-image.jpg').replace(/[^a-zA-Z0-9._-]/g, '_');
+      const downloadId = await chrome.downloads.download({
+        url,
+        filename: cleanName,
+        saveAs: false
+      });
+      sendResponse({ ok: Boolean(downloadId), downloadId });
+    })().catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
+    return true;
+  }
 });

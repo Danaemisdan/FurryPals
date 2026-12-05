@@ -7,8 +7,10 @@ import {
   detectShortVideoEnded,
   detectBlockingPopup,
   scanIncomingMessages,
-  buildSmartReply
+  buildSmartReply,
+  findCareerEntryLink
 } from './site-knowledge.js';
+import { loadQuota, summarizeQuota } from './quota-engine.js';
 import { waitForPageReady } from './agent-skills.js';
 import { awardQuestXP, upsertJobRecord } from './story-quest-engine.js';
 
@@ -110,7 +112,15 @@ export const LOOP_STRATEGIES = {
         return { sleepMs: 250 };
       }
 
-      ctx.setPhase('sense_checkpoints', `Reading form/apply stage...`);
+      const qSum = summarizeQuota(await loadQuota());
+      if (!qSum.canApply) {
+        ctx.setPhase('quota_paused', 'Free trial ended (10/10 used) — unlock Rs. 20 / 100 apps!');
+        ctx.overlay?.spawnBubble?.('10/10 free apps used — Rs. 20 for 100 more!', { duration: 4000 });
+        ctx.overlay?.dock?.openPlanPaywall?.();
+        return { stop: true };
+      }
+
+      ctx.setPhase('sense_checkpoints', `Reading form/apply stage (${qSum.remaining} left)...`);
       ctx.runner?.getWorld?.(true);
       const cp = ctx.runner?.getCheckpoints?.().cp;
       if (!cp || cp.stage === 'auth_gate' || cp.stage === 'login_form') {
@@ -121,13 +131,22 @@ export const LOOP_STRATEGIES = {
       }
 
       if (cp.stage === 'submitted' || cp.stage === 'browsing') {
-        ctx.setPhase('advance_listing', `Looking for next role (${ctx.loop.count} submitted)...`);
+        ctx.setPhase('advance_listing', `Looking for role (${qSum.remaining} apps left)...`);
         const cards = (ctx.runner.getMap?.() || []).filter((n) => n.kind === 'link' && /job|engineer|developer|designer|product|apply/i.test(n.label));
         const nextCard = cards[ctx.loop.count % Math.max(1, cards.length)];
         if (nextCard?.el && ctx.loop.cycles <= 18) {
           await ctx.clickTarget(nextCard.el, 'next role!', true);
           await waitForPageReady({ minQuietMs: 420, maxWaitMs: 2400 });
           return { sleepMs: 1100 };
+        }
+        // Universal Career Mode: on arbitrary company homepages, locate "Careers" / "Jobs" link!
+        if (!cp.isJobOrFormContext && ctx.settings?.careerMode) {
+          const careerLink = findCareerEntryLink(document, ctx.host);
+          if (careerLink?.el) {
+            await ctx.clickTarget(careerLink.el, 'opening careers!', true);
+            await waitForPageReady({ minQuietMs: 460, maxWaitMs: 2800 });
+            return { sleepMs: 1100 };
+          }
         }
         ctx.setPhase('done', `Finished ${ctx.loop.count} application(s).`);
         return { stop: true };

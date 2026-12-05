@@ -7,7 +7,8 @@ import { planGoalWithSkillsAndAI, executeSkillStep, waitForPageReady, extractCle
 import { triggerHoverOnElement } from './world-model.js';
 import { awardQuestXP, upsertJobRecord } from './story-quest-engine.js';
 import { AgentLoopController } from './loop-engine.js';
-import { findAdSkipTarget, detectBlockingPopup } from './site-knowledge.js';
+import { findAdSkipTarget, detectBlockingPopup, findProminentImageTarget, findCareerEntryLink } from './site-knowledge.js';
+import { loadQuota, summarizeQuota, consumeApplicationCredit } from './quota-engine.js';
 
 export class PetAgentRunner {
   constructor(overlay) {
@@ -130,13 +131,19 @@ export class PetAgentRunner {
       this.getWorld(true);
       const after = this.getCheckpoints().cp;
       if (autoSubmit && after.nodes.submitNodes.length > 0) {
+        const quotaRes = await consumeApplicationCredit();
+        if (!quotaRes.allowed) {
+          this.overlay.dock?.openPlanPaywall?.();
+          return 'Free trial ended (10/10 used) — unlock 100 Applications for Rs. 20 in Plans!';
+        }
         const sub = after.nodes.submitNodes[0];
         await this.overlay.jumpToElement(sub.el, { clickOnLand: true, allowScroll: true, bubble: 'sent!' });
         markCheckpointDone(sub.el, 'done');
         this.overlay.handleExternalCommand('CELEBRATE', { text: 'applied!' });
+        this.overlay.dock?.refreshQuota?.();
         await upsertJobRecord({ title: jobTitle, platform, url: window.location.href, stage: 'awaiting_reply', note: 'Submitted application' });
         await awardQuestXP(50, 'appliedCount', `Applied via ${sub.label || 'Submit'}`);
-        return `+50 XP! Filled ${filled} field(s) & submitted via "${sub.label || 'Submit'}" (Waiting Reply).`;
+        return `+50 XP! Submitted via "${sub.label || 'Submit'}" (${quotaRes.summary.remaining} apps left).`;
       }
       await upsertJobRecord({ title: jobTitle, platform, url: window.location.href, stage: 'applying', note: `Filled ${filled} fields` });
       await awardQuestXP(20, 'filledCount', `Filled ${filled} field(s)`);
@@ -144,13 +151,19 @@ export class PetAgentRunner {
     }
 
     if (cp.stage === 'submit_ready') {
+      const quotaRes = await consumeApplicationCredit();
+      if (!quotaRes.allowed) {
+        this.overlay.dock?.openPlanPaywall?.();
+        return 'Free trial ended (10/10 used) — unlock 100 Applications for Rs. 20 in Plans!';
+      }
       const sub = cp.nodes.submitNodes[0];
       await this.overlay.jumpToElement(sub.el, { clickOnLand: true, allowScroll: true, bubble: 'submitted!' });
       markCheckpointDone(sub.el, 'done');
       this.overlay.handleExternalCommand('CELEBRATE', { text: 'submitted!' });
+      this.overlay.dock?.refreshQuota?.();
       await upsertJobRecord({ title: jobTitle, platform, url: window.location.href, stage: 'awaiting_reply', note: 'Submitted application' });
       await awardQuestXP(50, 'appliedCount', `Submitted ${sub.label || 'Application'}`);
-      return `+50 XP! Submitted via "${sub.label || 'Submit'}" (Waiting Reply).`;
+      return `+50 XP! Submitted via "${sub.label || 'Submit'}" (${quotaRes.summary.remaining} apps left).`;
     }
 
     if (cp.stage === 'next_step') {
@@ -595,6 +608,39 @@ export class PetAgentRunner {
     if (actionId === 'read_screen') {
       await awardQuestXP(8, 'actionsCount', 'Scanned screen');
       return this._answerChatOrPage('analyze this screen', this.getMap(), { wantsPageRead: true });
+    }
+
+    if (actionId === 'scroll_up') {
+      await awardQuestXP(5, 'actionsCount', 'Scrolled up');
+      return this._executeScrollCommand('scroll up', this.getMap());
+    }
+
+    if (actionId === 'save_image') {
+      return this.saveProminentImage();
+    }
+
+    if (actionId === 'toggle_career_mode') {
+      const next = !this.overlay.settings?.careerMode;
+      this.overlay.updateSettings({ careerMode: next });
+      const sum = summarizeQuota(await loadQuota());
+      if (next && !sum.canApply) {
+        this.overlay.dock?.openPlanPaywall?.();
+        return 'Career Mode ON — free 10 applications used! Unlock 100 applications for Rs. 20.';
+      }
+      if (next) {
+        return this.loopController.startLoop('auto_apply_loop', activeProf);
+      }
+      this.loopController.stopLoop();
+      return 'Career Mode OFF.';
+    }
+
+    if (actionId === 'find_careers_here') {
+      const link = findCareerEntryLink(document, this.overlay?.host);
+      if (link?.el) {
+        await this.overlay.jumpToElement(link.el, { clickOnLand: true, allowScroll: true, bubble: 'careers!' });
+        return `Opening "${link.label}" for Career Mode...`;
+      }
+      return 'No Careers/Jobs link spotted here — click Auto-Apply Loop or open a job board!';
     }
 
     if (actionId === 'scroll_down') {
@@ -1125,6 +1171,37 @@ export class PetAgentRunner {
     return best;
   }
 
+  async saveProminentImage() {
+    const pick = findProminentImageTarget(document, this.overlay?.mouse, this.overlay?.host);
+    if (!pick?.src) return 'No downloadable picture visible right here.';
+    await this.overlay.jumpToElement(pick.el, { hoverOnly: true, allowScroll: false, bubble: 'saving pic!' });
+    const extMatch = pick.src.match(/\.(png|jpe?g|webp|gif)(?:[?#]|$)/i);
+    const ext = extMatch ? extMatch[1].toLowerCase() : 'jpg';
+    const rawName = (pick.alt || 'furrypals-pic').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32) || 'furrypals-pic';
+    const filename = `${rawName}.${ext}`;
+
+    const res = await this._sendRuntime({
+      type: 'PAWPLY_DOWNLOAD_IMAGE',
+      payload: { url: pick.src, filename }
+    }, 1500);
+    if (res?.ok) {
+      await awardQuestXP(8, 'actionsCount', 'Saved image');
+      return `+8 XP! Saved "${filename}" cleanly!`;
+    }
+
+    try {
+      const a = document.createElement('a');
+      a.href = pick.src;
+      a.download = filename;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.click();
+      return `Triggered save for "${filename}".`;
+    } catch (_) {
+      return 'Could not download this protected image URL directly.';
+    }
+  }
+
   async _executeScrollCommand(text, map) {
     const lower = text.toLowerCase();
     const scroller = this._findScrollTarget();
@@ -1427,6 +1504,26 @@ export class PetAgentRunner {
       }
     }
 
+    if (step.kind === 'save_image') {
+      const msg = await this.saveProminentImage();
+      return { ok: true, msg };
+    }
+    if (step.kind === 'career_mode') {
+      const cur = Boolean(this.overlay.settings?.careerMode);
+      if (cur !== step.enable) {
+        const msg = await this.executeStoryAction('toggle_career_mode', profile);
+        return { ok: true, msg };
+      }
+      return { ok: true, msg: `Career Mode is already ${step.enable ? 'ON' : 'OFF'}.` };
+    }
+    if (step.kind === 'voice_control') {
+      if (!step.enable) this.overlay.dock?.stopVoiceCommands?.();
+      return { ok: true, msg: 'Voice commands paused.' };
+    }
+    if (step.kind === 'skill_trigger') {
+      const msg = await this.executeStoryAction(step.actionId, profile);
+      return { ok: true, msg };
+    }
     if (step.kind === 'scroll') {
       const msg = await this._executeScrollCommand(text, this.getMap());
       return { ok: true, msg };

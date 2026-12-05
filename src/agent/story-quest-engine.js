@@ -138,15 +138,19 @@ export function buildStoryScene(world, profile, activeDocument, stats = DEFAULT_
   const hasResume = Boolean(profile || activeDocument?.profile);
   const lv = getLevelInfo(stats.xp);
   const dnd = Boolean(opts?.dnd);
+  const careerMode = Boolean(opts?.careerMode);
+  const quotaSummary = opts?.quotaSummary || null;
   const loopStatus = opts?.loopStatus || null;
   const counts = opts?.pipelineCounts || DEFAULT_PIPELINE_COUNTS;
 
   const stageTitle = (screen.headings?.[0] || screen.where || 'this page').slice(0, 34);
   const choices = [];
-  let stageBadge = dnd ? 'DND QUIET' : 'ROAM';
+  let stageBadge = dnd ? 'DND QUIET' : (careerMode ? 'CAREER MODE' : 'ROAM');
   let questLine = dnd
     ? `DND active on ${screen.where} — runs in background tabs without stealing focus.`
-    : `${screen.where} — Pick an action or open Automations!`;
+    : careerMode
+      ? `Career Mode ON${quotaSummary ? ` (${quotaSummary.remaining} apps left)` : ''} — ready on ${screen.where}!`
+      : `${screen.where} — Pick an action or open Automations!`;
 
   if (loopStatus?.running) {
     stageBadge = 'LOOP ACTIVE';
@@ -154,6 +158,15 @@ export function buildStoryScene(world, profile, activeDocument, stats = DEFAULT_
     choices.push({ id: 'stop_loop', label: 'Stop Loop', primary: true, xp: 0 });
     choices.push({ id: 'quests_menu', label: 'Automations', xp: 0 });
     choices.push({ id: 'clear_popup_now', label: 'Clear Popup', xp: 5 });
+    return { stageBadge, questLine, choices: choices.slice(0, 4), cp, hasResume, lv, siteKnow };
+  }
+
+  if (careerMode && quotaSummary && !quotaSummary.canApply) {
+    stageBadge = '10/10 USED';
+    questLine = 'Trial finished (10/10 free apps used) — Unlock 100 Applications for Rs. 20!';
+    choices.push({ id: 'open_plan_panel', label: 'Rs. 20 / 100 Apps', primary: true, xp: 0 });
+    choices.push({ id: 'toggle_career_mode', label: 'Exit Career Mode', xp: 0 });
+    choices.push({ id: 'quests_menu', label: 'Menu', xp: 0 });
     return { stageBadge, questLine, choices: choices.slice(0, 4), cp, hasResume, lv, siteKnow };
   }
 
@@ -249,6 +262,13 @@ export function buildStoryScene(world, profile, activeDocument, stats = DEFAULT_
     choices.push({ id: 'reply_all_now', label: 'Reply Once', xp: 12 });
     choices.push({ id: 'check_replies', label: 'Scan Signals', xp: 10 });
     choices.push({ id: 'open_tabs_panel', label: 'Tabs', xp: 0 });
+  } else if (careerMode) {
+    stageBadge = 'CAREER MODE';
+    questLine = `Career Mode ON${quotaSummary ? ` · ${quotaSummary.remaining} apps left` : ''} — Find Careers link or Auto-Apply on ${screen.where}!`;
+    choices.push({ id: 'auto_apply_loop', label: 'Auto-Apply Loop', primary: true, xp: 20 });
+    choices.push({ id: 'find_careers_here', label: 'Find Careers Here', xp: 10 });
+    choices.push({ id: 'fill_form', label: 'Fill Form', xp: 15 });
+    choices.push({ id: 'toggle_career_mode', label: 'Exit Career', xp: 0 });
   } else {
     stageBadge = dnd ? 'DND QUIET' : 'READY';
     questLine = dnd
@@ -288,6 +308,9 @@ export const AUTOMATIONS_REGISTRY = [
   // Screen & Small Automations
   { id: 'skip_ad_now', category: 'screen_tools', label: 'Skip Video Ad Now', supportsDnd: false },
   { id: 'clear_popup_now', category: 'screen_tools', label: 'Clear Blocking Popup', supportsDnd: false },
+  { id: 'save_image', category: 'screen_tools', label: 'Save This Pic', supportsDnd: false },
+  { id: 'scroll_up', category: 'screen_tools', label: 'Scroll Up', supportsDnd: false },
+  { id: 'scroll_down', category: 'screen_tools', label: 'Scroll Down', supportsDnd: false },
   { id: 'extract_contacts', category: 'screen_tools', label: 'Extract Emails & Links', supportsDnd: false },
   { id: 'read_screen', category: 'screen_tools', label: 'Summarize Page', supportsDnd: false },
   { id: 'media_toggle', category: 'screen_tools', label: 'Play / Pause Media', supportsDnd: false },
