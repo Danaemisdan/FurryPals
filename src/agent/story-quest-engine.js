@@ -355,15 +355,11 @@ export function registerAutomation(entry) {
 
 export function getAutomationCatalog(siteKnow = null) {
   const byCategory = (cat) => AUTOMATIONS_REGISTRY.filter((a) => a.category === cat);
-  const allSections = [
-    { id: 'loops', title: 'Messaging & Continuous Loops', items: byCategory('loops') },
-    { id: 'media_tools', title: 'Media, YouTube & Shorts Controls', items: byCategory('media_tools') },
-    { id: 'platform_tools', title: 'Social, Code & Design Actions', items: byCategory('platform_tools') },
-    { id: 'screen_tools', title: 'Popups, Screen & Tab Utilities', items: byCategory('screen_tools') }
-  ];
 
-  // Build platform-aware catalog: ONLY show watchers and actions relevant to the current platform!
+  // Strictly show ONLY watchers & automations for THIS platform (or useful general ones on unmapped pages)
   const caps = siteKnow?.capabilities || {};
+  const isRecognizedPlatform = Boolean(siteKnow?.domainId && siteKnow.domainId !== 'generic' && siteKnow.categoryId !== 'general_web');
+
   const relevantWatchers = [];
   if (caps.ads) relevantWatchers.push({ key: 'autoSkipAds', label: 'Skip Video Ads', def: true });
   if (caps.shorts) relevantWatchers.push({ key: 'autoScrollShorts', label: 'Auto-Scroll Shorts/Reels', def: false });
@@ -372,29 +368,44 @@ export function getAutomationCatalog(siteKnow = null) {
 
   const suggested = Array.isArray(siteKnow?.suggestedActions) ? siteKnow.suggestedActions : [];
   const seenIds = new Set(suggested.map((a) => a.id));
-  const utilityItems = byCategory('screen_tools').filter((u) => !seenIds.has(u.id)).slice(0, 4);
+  const usefulGeneralPool = [
+    { id: 'clear_popup_now', label: 'Clear Blocking Popup', supportsDnd: false },
+    { id: 'save_image', label: 'Save This Pic', supportsDnd: false },
+    { id: 'read_screen', label: 'Summarize Page', supportsDnd: false },
+    { id: 'scroll_up', label: 'Scroll Up', supportsDnd: false },
+    { id: 'scroll_down', label: 'Scroll Down', supportsDnd: false },
+    { id: 'open_tabs_panel', label: 'Switch Open Tab', supportsDnd: false }
+  ];
 
   const sections = [];
-  if (suggested.length) {
+  if (isRecognizedPlatform && suggested.length) {
     sections.push({
       id: 'active_platform',
-      title: `${siteKnow.label || 'Current Site'} · ${siteKnow.categoryLabel || 'Automations'}`,
+      title: `${siteKnow.label} · Platform Automations`,
       items: suggested.map((a) => ({ ...a, supportsDnd: Boolean(a.supportsDnd) }))
     });
-  }
-  if (utilityItems.length) {
+    const extraGeneral = usefulGeneralPool.filter((u) => !seenIds.has(u.id)).slice(0, 4);
+    if (extraGeneral.length) {
+      sections.push({
+        id: 'general_utils',
+        title: 'Useful General Automations',
+        items: extraGeneral
+      });
+    }
+  } else {
     sections.push({
-      id: 'page_utils',
-      title: 'Page & Tab Controls',
-      items: utilityItems
+      id: 'general_utils',
+      title: 'General Browser Automations',
+      items: suggested.length
+        ? suggested.map((a) => ({ ...a, supportsDnd: Boolean(a.supportsDnd) }))
+        : usefulGeneralPool
     });
   }
 
   return {
-    sections: sections.length ? sections : allSections,
-    allSections,
+    sections,
+    isRecognizedPlatform,
     relevantWatchers,
-    jobQuests: JOB_MODE_ACTIONS,
-    smallAutomations: [...byCategory('media_tools'), ...byCategory('platform_tools'), ...byCategory('screen_tools')]
+    jobQuests: JOB_MODE_ACTIONS
   };
 }

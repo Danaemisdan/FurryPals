@@ -38,6 +38,7 @@ const SVG_SLIDERS = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none"
 const SVG_CHECK = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
 const SVG_MIC = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>`;
 const SVG_BRIEFCASE = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/><path d="M2 13h20"/></svg>`;
+const SVG_SEND = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>`;
 
 function buildPetAvatarSvg(species, coatId) {
   const pal = COAT_PALETTES[coatId] || COAT_PALETTES.ginger;
@@ -389,28 +390,44 @@ export const DOCK_CSS = `
     font-weight: 600;
     opacity: 0.92;
   }
-  .story-choices {
+  .dock-input-wrap {
     flex: 1;
     display: flex;
     align-items: center;
     gap: 5px;
     min-width: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .story-choices::-webkit-scrollbar { display: none; }
-  .story-choice-btn {
-    border: 1px solid var(--glass-border);
     background: var(--glass-btn);
-    color: var(--glass-text);
+    border: 1px solid var(--glass-border);
     border-radius: 999px;
-    padding: 5px 10px;
-    font-size: 11px;
+    padding: 2px 4px 2px 11px;
+  }
+  .dock-input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--glass-text);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.3;
+    padding: 4px 0;
+  }
+  .dock-input::placeholder {
+    color: var(--glass-muted);
+    opacity: 0.85;
+  }
+  .story-stop-pill {
+    border: none;
+    border-radius: 999px;
+    padding: 2px 8px;
+    font-size: 10px;
     font-weight: 700;
-    white-space: nowrap;
+    background: #ef4444;
+    color: #fff;
     cursor: pointer;
     flex-shrink: 0;
-    transition: transform 120ms ease, background 120ms ease, box-shadow 120ms ease;
+    display: none;
   }
   .job-mode-btn {
     display: inline-flex;
@@ -836,11 +853,41 @@ export class BottomDock {
     this.storyStageEl.className = 'story-stage-tag';
     this.storyLineEl = document.createElement('span');
     this.storyLineEl.className = 'story-line';
-    this.storyBanner.append(this.storyLevelEl, this.storyXpTrackEl, this.storyStageEl, this.storyLineEl);
+    this.storyLineEl.style.cursor = 'pointer';
+    this.storyLineEl.title = 'Click to view command log & replies';
+    this.storyLineEl.onclick = () => this.togglePanel('chat');
+    this.storyStopBtn = document.createElement('button');
+    this.storyStopBtn.className = 'story-stop-pill';
+    this.storyStopBtn.textContent = 'Stop';
+    this.storyStopBtn.onclick = () => this.runStoryChoice('stop_loop');
+    this.storyBanner.append(this.storyLevelEl, this.storyXpTrackEl, this.storyStageEl, this.storyLineEl, this.storyStopBtn);
 
-    // Center 1-Click Story Choice Buttons Row (all interactive buttons — no chat box!)
-    this.storyChoicesEl = document.createElement('div');
-    this.storyChoicesEl.className = 'story-choices';
+    // Center Command Input Bar (understands single commands, multi-step bifurcation, & page questions)
+    this.inputWrap = document.createElement('div');
+    this.inputWrap.className = 'dock-input-wrap';
+    this.input = document.createElement('input');
+    this.input.type = 'text';
+    this.input.className = 'dock-input';
+    this.input.placeholder = 'Tell Pawply what to do (supports multi-step)...';
+    this.input.setAttribute('aria-label', 'Ask Pawply or give a command');
+    const stopKey = (e) => e.stopPropagation();
+    this.input.addEventListener('keyup', stopKey);
+    this.input.addEventListener('keypress', stopKey);
+    this.input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        this.submitCommand(this.input.value);
+      }
+    });
+    this.sendBtn = document.createElement('button');
+    this.sendBtn.className = 'icon-btn send';
+    this.sendBtn.style.width = '26px';
+    this.sendBtn.style.height = '26px';
+    this.sendBtn.title = 'Run command';
+    this.sendBtn.innerHTML = SVG_SEND;
+    this.sendBtn.onclick = () => this.submitCommand(this.input.value);
+    this.inputWrap.append(this.input, this.sendBtn);
 
     // Dedicated Job Mode toggle button (separated cleanly from general automations)
     this.jobBtn = document.createElement('button');
@@ -887,7 +934,7 @@ export class BottomDock {
       this.portalBtn,
       this.fileInput,
       this.attachBtn,
-      this.storyChoicesEl,
+      this.inputWrap,
       this.jobBtn,
       this.micBtn,
       this.questsBtn,
@@ -1173,24 +1220,54 @@ export class BottomDock {
   }
 
   async handleVoiceCommand(transcript) {
-    if (!transcript || this.runningChoice) return;
+    return this.submitCommand(transcript, { fromVoice: true });
+  }
+
+  async submitCommand(rawText, { fromVoice = false } = {}) {
+    const text = String(rawText || '').trim();
+    if (!text || this.runningChoice) return;
+    if (!fromVoice && this.input) this.input.value = '';
+    if (typeof chrome !== 'undefined' && chrome.runtime && !chrome.runtime.id) {
+      this.overlay?.spawnBubble?.('Pawply updated — refresh tab (Cmd+R / F5) once!', { duration: 4000 });
+      return;
+    }
+
     this.runningChoice = true;
-    this.overlay.setPetActivity?.('thinking');
+    this.sendBtn && (this.sendBtn.disabled = true);
+    this.overlay?.setPetActivity?.('thinking');
+    this.pushChat('user', fromVoice ? `🎤 ${text}` : text);
+    let reply = '';
     try {
-      const reply = await this.agent.handleCommand(transcript, this.profile);
+      reply = await Promise.race([
+        this.agent.handleCommand(text, this.profile),
+        new Promise((resolve) => setTimeout(() => resolve('Step timed out — try again or open a specific tab.'), 18000))
+      ]);
       await this.refreshQuota();
       this.questStats = await loadQuestStats();
       this.jobPipeline = await loadJobPipeline();
       this.pipelineCounts = getPipelineCounts(this.jobPipeline);
-      if (reply) {
-        this.pushChat('user', `🎤 ${transcript}`);
-        this.pushChat('pet', reply);
-        this.overlay?.spawnBubble?.(reply.slice(0, 140), { speak: true, duration: 3000 });
-      }
+    } catch (err) {
+      reply = `Command hiccup: ${err?.message || 'failed'}`;
     } finally {
       this.runningChoice = false;
-      this.overlay.setPetActivity?.(null);
+      this.sendBtn && (this.sendBtn.disabled = false);
+      if (this.overlay?.petActivity === 'thinking') {
+        this.overlay?.setPetActivity?.(null);
+      }
       this.renderStoryHud();
+    }
+
+    if (reply) {
+      this.pushChat('pet', reply);
+      if (this.storyLineEl) this.storyLineEl.textContent = reply.split('\n')[0].slice(0, 96);
+      this.overlay?.rig?.triggerBark?.(0.35);
+      const bubbleText = reply.length > 160 ? `${reply.slice(0, 157)}...` : reply;
+      this.overlay?.spawnBubble?.(bubbleText, { speak: true, duration: 3600 });
+      if (this.activePanel === 'chat' || reply.includes('\n') || reply.length > 130) {
+        this.activePanel = 'chat';
+        this.panel?.classList?.add('open');
+        this.renderPanel();
+      }
     }
   }
 
@@ -1240,7 +1317,7 @@ export class BottomDock {
   }
 
   renderStoryHud() {
-    if (!this.storyChoicesEl || !this.storyLevelEl) return;
+    if (!this.storyLevelEl) return;
     const world = this.agent.getWorld(false);
     const scene = buildStoryScene(world, this.profile, this.agent.activeDocument, this.questStats, {
       dnd: Boolean(this.overlay.settings?.dnd),
@@ -1255,15 +1332,8 @@ export class BottomDock {
     this.storyXpFillEl.style.width = `${Math.max(6, scene.lv.progressPct)}%`;
     this.storyStageEl.textContent = scene.stageBadge;
     this.storyLineEl.textContent = scene.questLine;
-
-    this.storyChoicesEl.textContent = '';
-    for (const ch of scene.choices) {
-      const btn = document.createElement('button');
-      btn.className = `story-choice-btn${ch.primary ? ' primary' : ''}`;
-      btn.textContent = ch.label;
-      btn.disabled = this.runningChoice;
-      btn.onclick = () => this.runStoryChoice(ch.id);
-      this.storyChoicesEl.appendChild(btn);
+    if (this.storyStopBtn) {
+      this.storyStopBtn.style.display = this.loopStatus?.running ? 'inline-flex' : 'none';
     }
   }
 
@@ -1441,9 +1511,53 @@ export class BottomDock {
     this.panel.textContent = '';
     if (this.activePanel === 'quests') this._renderQuestsPanel();
     else if (this.activePanel === 'job') this._renderJobPanel();
+    else if (this.activePanel === 'chat') this._renderChatPanel();
     else if (this.activePanel === 'tabs') this._renderTabsPanel();
     else if (this.activePanel === 'pet') this._renderPetPanel();
     else if (this.activePanel === 'plan') this._renderPlanPanel();
+  }
+
+  _renderChatPanel() {
+    const header = document.createElement('div');
+    header.className = 'panel-top';
+    const title = document.createElement('span');
+    title.textContent = 'Command Output & Chat';
+    const actions = document.createElement('div');
+    actions.style.display = 'flex';
+    actions.style.gap = '6px';
+    const clearBtn = document.createElement('button');
+    clearBtn.className = 'panel-link';
+    clearBtn.textContent = 'Clear';
+    clearBtn.onclick = () => {
+      this.messages = [];
+      chrome.storage?.local?.set?.({ pawplyHistory: [] }).catch(() => {});
+      this.renderPanel();
+    };
+    const closeBtn = document.createElement('button');
+    closeBtn.className = 'panel-link';
+    closeBtn.textContent = 'Close';
+    closeBtn.onclick = () => this.togglePanel('chat');
+    actions.append(clearBtn, closeBtn);
+    header.append(title, actions);
+    this.panel.appendChild(header);
+
+    const feed = document.createElement('div');
+    feed.className = 'chat-feed';
+    const recent = (this.messages || []).slice(-14);
+    if (!recent.length) {
+      const empty = document.createElement('div');
+      empty.className = 'plan-sub';
+      empty.textContent = 'Type any command below (e.g. "open youtube and search lofi", "scroll down and save pic") to run it here.';
+      feed.appendChild(empty);
+    } else {
+      for (const m of recent) {
+        const bubble = document.createElement('div');
+        bubble.className = `msg ${m.role === 'user' ? 'user' : 'pet'}`;
+        bubble.textContent = m.text;
+        feed.appendChild(bubble);
+      }
+    }
+    this.panel.appendChild(feed);
   }
 
   async _renderTabsPanel() {
@@ -1791,20 +1905,9 @@ export class BottomDock {
       this.panel.append(lbl, grid);
     };
 
-    const visibleSections = this.showAllPlatformTools ? catalog.allSections : catalog.sections;
-    for (const section of visibleSections) {
+    for (const section of catalog.sections) {
       addSection(section.title, section.items);
     }
-
-    const moreBtn = document.createElement('button');
-    moreBtn.className = 'panel-link';
-    moreBtn.style.marginTop = '4px';
-    moreBtn.textContent = this.showAllPlatformTools ? 'Show Current Site Only ▴' : 'Show All Platform Tools ▾';
-    moreBtn.onclick = () => {
-      this.showAllPlatformTools = !this.showAllPlatformTools;
-      this.renderPanel();
-    };
-    this.panel.appendChild(moreBtn);
   }
 
   _renderJobPanel() {

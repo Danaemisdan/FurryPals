@@ -55,7 +55,7 @@ const SITE_DIRECTORY = {
 const TLD_REGEX = /^(?:https?:\/\/)?(?:www\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|ai|dev|app|co|in|edu|gov|xyz|me|tv|gg|us|uk|so|fm|info|biz|site|tech)(?:\/[^\s]*)?)$/i;
 const LOCAL_URL_REGEX = /^(?:https?:\/\/)?((?:localhost|127\.0\.0\.1)(?::\d+)?(?:\/[^\s]*)?)$/i;
 
-const LEADING_STEP_VERBS = '(?:open|go|visit|launch|navigate|browse|hover|click|press|tap|hit|select|jump|hop|type|write|enter|say|send|reply|text|dm|message|tell|search|find|google|scroll|page|wait|pause|play|mute|unmute|close|dismiss|cancel|minimize|apply|fill|submit|refresh|reload|back|forward|skip|if|try|ask|explain|summariz\\w*|what|check|show|hide|reset|spin|flip|dance|portal|teleport)';
+const LEADING_STEP_VERBS = '(?:open|go|visit|launch|navigate|browse|hover|click|press|tap|hit|select|jump|hop|type|write|enter|say|send|reply|text|dm|message|tell|search|find|google|scroll|page|wait|pause|play|mute|unmute|close|dismiss|cancel|minimize|apply|fill|submit|refresh|reload|back|forward|skip|if|try|ask|explain|summariz\\w*|what|check|show|hide|reset|spin|flip|dance|portal|teleport|save|download|grab|like|upvote|star|follow|subscribe|present|share|undo|zoom|copy|read)';
 
 function maskQuotedStrings(text) {
   const quotes = [];
@@ -302,6 +302,12 @@ export function classifyStep(clause, currentHostname = '') {
   }
   if (/^(?:skip\s+ad|skip\s+this\s+ad|skip\s+ads)\b/i.test(lower)) {
     return { ...base, kind: 'skill_trigger', actionId: 'skip_ad_now' };
+  }
+  if (/^(?:next\s+(?:short|reel|video))\b/i.test(lower)) {
+    return { ...base, kind: 'skill_trigger', actionId: 'next_short_now' };
+  }
+  if (/^(?:play|pause|resume)\s*(?:video|media|this)?$/i.test(lower)) {
+    return { ...base, kind: 'skill_trigger', actionId: 'media_toggle' };
   }
   if (/^(?:clear|dismiss|close)\s+(?:popup|modal|banner)\b/i.test(lower)) {
     return { ...base, kind: 'skill_trigger', actionId: 'clear_popup_now' };
