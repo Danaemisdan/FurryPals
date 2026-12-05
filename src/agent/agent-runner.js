@@ -7,7 +7,7 @@ import { planGoalWithSkillsAndAI, executeSkillStep, waitForPageReady, extractCle
 import { triggerHoverOnElement } from './world-model.js';
 import { awardQuestXP, upsertJobRecord } from './story-quest-engine.js';
 import { AgentLoopController } from './loop-engine.js';
-import { findAdSkipTarget, detectBlockingPopup, findProminentImageTarget, findCareerEntryLink, advanceShortVideo, dispatchRealClick } from './site-knowledge.js';
+import { findAdSkipTarget, detectBlockingPopup, findProminentImageTarget, findCareerEntryLink, advanceShortVideo, dispatchRealClick, getContextualImageOptions, getContextualSubscribeOptions } from './site-knowledge.js';
 import { loadQuota, summarizeQuota, consumeApplicationCredit } from './quota-engine.js';
 
 export class PetAgentRunner {
@@ -15,6 +15,7 @@ export class PetAgentRunner {
     this.overlay = overlay;
     this.showBoxes = false;
     this.activeDocument = null;
+    this.pendingClarification = null;
     this.loopListeners = new Set();
     this.loopController = new AgentLoopController({
       overlay,
@@ -260,7 +261,7 @@ export class PetAgentRunner {
     return 'No active login form detected on this screen.';
   }
 
-  async executeStoryAction(actionId, profile) {
+  async executeStoryAction(actionId, profile, { targetName = '' } = {}) {
     const activeProf = profile || this.activeDocument?.profile || null;
     const isDnd = Boolean(this.overlay.settings?.dnd);
 
@@ -528,20 +529,47 @@ export class PetAgentRunner {
       return findBestIntentTarget(buttonsOnly, fallbackQuery, { ignoreHost: this.overlay.host });
     };
 
+    if (actionId === 'search_prompt') {
+      this.pendingClarification = {
+        kind: 'search_prompt',
+        prompt: 'What video or topic should I search for? Tell me by voice or type/pick below:',
+        options: [],
+        createdAt: Date.now()
+      };
+      this.overlay.dock?.openClarificationPanel?.(this.pendingClarification);
+      return this.pendingClarification.prompt;
+    }
+
     if (actionId === 'engage_cta') {
-      const btn = findActionBtn([
-        'ytd-subscribe-button-renderer button',
-        '#subscribe-button button',
-        'button[aria-label*="Subscribe to" i]',
-        'button[aria-label^="Subscribe" i]',
-        'button[aria-label^="Follow" i]',
-        'button[aria-label^="Connect" i]'
-      ], 'subscribe follow connect join');
-      if (!btn?.el) return 'No Subscribe / Follow / Connect button found here (open a video or profile page first).';
-      dispatchRealClick(btn.el);
-      await this.overlay.jumpToElement(btn.el, { clickOnLand: false, bubble: btn.label || 'engaged!' });
-      await awardQuestXP(10, 'actionsCount', `Clicked ${btn.label || 'Subscribe'}`);
-      return `+10 XP! Clicked "${btn.label || 'Subscribe'}".`;
+      const pick = getContextualSubscribeOptions(document, window.location.href, targetName, this.overlay?.host);
+      if (pick.exact?.el) {
+        dispatchRealClick(pick.exact.el);
+        await this.overlay.jumpToElement(pick.exact.el, { clickOnLand: false, bubble: 'subscribed!' });
+        await awardQuestXP(10, 'actionsCount', `Subscribed ${pick.exact.label}`);
+        return `+10 XP! Clicked Subscribe (${pick.exact.label}).`;
+      }
+      if (pick.openUrl) {
+        await this._sendRuntime({
+          type: 'PAWPLY_OPEN_URL',
+          payload: {
+            url: pick.openUrl,
+            newTab: false,
+            pendingSteps: [{ kind: 'wait', ms: 1200 }, { kind: 'skill_trigger', actionId: 'engage_cta' }],
+            priorResults: [`Opening ${pick.label} to subscribe`],
+            totalSteps: 2
+          }
+        }, 1200);
+        return `Opening ${pick.label}'s channel to subscribe...`;
+      }
+      if (pick.openSearchChannel) {
+        return this._executeTypeIntent(`search ${pick.openSearchChannel}`, this.getMap(), pick.openSearchChannel, { pressEnter: true });
+      }
+      if (pick.ambiguous) {
+        this.pendingClarification = { ...pick, createdAt: Date.now() };
+        this.overlay.dock?.openClarificationPanel?.(this.pendingClarification);
+        return pick.prompt;
+      }
+      return 'No Subscribe / Follow button found here — say who to subscribe to (e.g. "subscribe to Fireship") or open a video!';
     }
 
     if (actionId === 'like_target' || actionId === 'upvote_target') {
@@ -1070,7 +1098,11 @@ export class PetAgentRunner {
     if (!inputNode) {
       const msgInputs = inputs.filter((n) => n.intent === 'input_message');
       if (wantsSearch) {
-        inputNode = allInputs.find((n) => n.intent === 'search_input') || inputs[0];
+        const directSearch = document.querySelector(
+          'input[name="search_query"], input.yt-searchbox-input, input.ytSearchboxComponentInput, input#search, input[type="search"], [role="search"] input'
+        );
+        inputNode = allInputs.find((n) => n.intent === 'search_input')
+          || (directSearch ? { el: directSearch, label: 'Search', contextLabel: 'Search box', intent: 'search_input' } : inputs[0]);
       } else if (msgInputs.length > 0) {
         inputNode = msgInputs.slice().sort((a, b) => {
           const modalDiff = (b.isModal ? 1 : 0) - (a.isModal ? 1 : 0);
@@ -1082,13 +1114,28 @@ export class PetAgentRunner {
       }
     }
 
+    const urlBefore = typeof window !== 'undefined' ? window.location.href : '';
     if (!inputNode) {
+      if (wantsSearch && /youtube\.com$/i.test(window.location?.hostname?.replace(/^www\./, '') || '')) {
+        const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(msgToType)}`;
+        const r = await this._sendRuntime({ type: 'PAWPLY_OPEN_URL', payload: { url: searchUrl, newTab: false } }, 1200);
+        if (!r?.ok) window.location.href = searchUrl;
+        return `Searching YouTube for "${msgToType}"...`;
+      }
       return targetQuery
         ? `Couldn't find an input box for "${targetQuery}".`
         : 'Couldn\'t find an open message or text box to type into.';
     }
 
     await this.overlay.barkTypeInto(inputNode.el, msgToType, wantsSearch ? 'searching...' : 'typing...', { pressEnter });
+    if (wantsSearch && /youtube\.com$/i.test(window.location?.hostname?.replace(/^www\./, '') || '')) {
+      await new Promise((r) => setTimeout(r, 480));
+      if (window.location.href === urlBefore) {
+        const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(msgToType)}`;
+        const r = await this._sendRuntime({ type: 'PAWPLY_OPEN_URL', payload: { url: searchUrl, newTab: false } }, 1200);
+        if (!r?.ok) window.location.href = searchUrl;
+      }
+    }
     return `${wantsSearch ? 'Searched' : 'Typed'} "${msgToType}"${inputNode.contextLabel || inputNode.label ? ` into ${inputNode.contextLabel || inputNode.label}` : ''}.`;
   }
 
@@ -1309,19 +1356,26 @@ export class PetAgentRunner {
     return best;
   }
 
-  async saveProminentImage() {
-    const pick = findProminentImageTarget(document, this.overlay?.mouse, this.overlay?.host);
+  async _downloadImageTarget(pick) {
     if (!pick?.src) return 'No downloadable picture visible right here.';
-    await this.overlay.jumpToElement(pick.el, { hoverOnly: true, allowScroll: false, bubble: 'saving pic!' });
+    if (pick.el) {
+      await this.overlay.jumpToElement(pick.el, { hoverOnly: true, allowScroll: false, bubble: 'saving pic!' });
+    }
     const extMatch = pick.src.match(/\.(png|jpe?g|webp|gif)(?:[?#]|$)/i);
     const ext = extMatch ? extMatch[1].toLowerCase() : 'jpg';
-    const rawName = (pick.alt || 'furrypals-pic').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32) || 'furrypals-pic';
+    const rawName = (pick.alt || pick.label || 'furrypals-pic').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32) || 'furrypals-pic';
     const filename = `${rawName}.${ext}`;
 
-    const res = await this._sendRuntime({
+    let res = await this._sendRuntime({
       type: 'PAWPLY_DOWNLOAD_IMAGE',
       payload: { url: pick.src, filename }
     }, 1500);
+    if (!res?.ok && pick.fallbackSrc) {
+      res = await this._sendRuntime({
+        type: 'PAWPLY_DOWNLOAD_IMAGE',
+        payload: { url: pick.fallbackSrc, filename }
+      }, 1500);
+    }
     if (res?.ok) {
       await awardQuestXP(8, 'actionsCount', 'Saved image');
       return `+8 XP! Saved "${filename}" cleanly!`;
@@ -1338,6 +1392,93 @@ export class PetAgentRunner {
     } catch (_) {
       return 'Could not download this protected image URL directly.';
     }
+  }
+
+  async saveProminentImage() {
+    const res = getContextualImageOptions(document, window.location.href, this.overlay?.mouse, this.overlay?.host);
+    if (res.exact) return this._downloadImageTarget(res.exact);
+    if (res.ambiguous) {
+      this.pendingClarification = { ...res, createdAt: Date.now() };
+      this.overlay.dock?.openClarificationPanel?.(this.pendingClarification);
+      return res.prompt;
+    }
+    return 'No downloadable thumbnail or picture visible right here.';
+  }
+
+  async resolveClarificationChoice(inputOrIndex) {
+    const pending = this.pendingClarification;
+    if (!pending) return '';
+    this.pendingClarification = null;
+
+    if (typeof inputOrIndex === 'number') {
+      const opt = pending.options?.[inputOrIndex];
+      if (!opt) return 'Invalid option.';
+      if (pending.kind === 'save_image') return this._downloadImageTarget(opt);
+      if (pending.kind === 'subscribe' && opt.href) {
+        await this._sendRuntime({
+          type: 'PAWPLY_OPEN_URL',
+          payload: {
+            url: opt.href,
+            newTab: false,
+            pendingSteps: [{ kind: 'wait', ms: 1200 }, { kind: 'skill_trigger', actionId: 'engage_cta' }],
+            priorResults: [`Opening ${opt.label} to subscribe`],
+            totalSteps: 2
+          }
+        }, 1200);
+        return `Opening ${opt.label}'s channel to subscribe...`;
+      }
+      if (opt.el) dispatchRealClick(opt.el);
+      return `Selected "${opt.label}".`;
+    }
+
+    const raw = String(inputOrIndex || '').trim();
+    const lower = raw.toLowerCase();
+    if (/^(?:cancel|nevermind|never mind|stop|forget it|none)$/i.test(lower)) {
+      return 'Cancelled.';
+    }
+    if (pending.kind === 'search_prompt') {
+      return this._executeTypeIntent(`search ${raw}`, this.getMap(), raw, { pressEnter: true });
+    }
+
+    // Parse ordinal or number ("1", "number 2", "second one", "third")
+    const ordMap = { first: 0, one: 0, second: 1, two: 1, third: 2, three: 2, fourth: 3, four: 3 };
+    let idx = -1;
+    const numM = lower.match(/\b([1-4])\b/);
+    if (numM) idx = parseInt(numM[1], 10) - 1;
+    else {
+      for (const [k, v] of Object.entries(ordMap)) {
+        if (new RegExp(`\\b${k}\\b`).test(lower)) { idx = v; break; }
+      }
+    }
+    if (idx < 0 && pending.options?.length) {
+      idx = pending.options.findIndex((o) => o.label.toLowerCase().includes(lower) || lower.includes(o.label.toLowerCase().split(' ')[0]));
+    }
+    if (idx >= 0 && pending.options?.[idx]) {
+      return this.resolveClarificationChoiceFromOption(pending, pending.options[idx]);
+    }
+    if (pending.kind === 'subscribe') {
+      return this.executeStoryAction('engage_cta', null, { targetName: raw });
+    }
+    return `Could not match "${raw}" — try picking 1–${pending.options?.length || 4} or repeating cleanly.`;
+  }
+
+  async resolveClarificationChoiceFromOption(pending, opt) {
+    if (pending.kind === 'save_image') return this._downloadImageTarget(opt);
+    if (pending.kind === 'subscribe' && opt.href) {
+      await this._sendRuntime({
+        type: 'PAWPLY_OPEN_URL',
+        payload: {
+          url: opt.href,
+          newTab: false,
+          pendingSteps: [{ kind: 'wait', ms: 1200 }, { kind: 'skill_trigger', actionId: 'engage_cta' }],
+          priorResults: [`Opening ${opt.label} to subscribe`],
+          totalSteps: 2
+        }
+      }, 1200);
+      return `Opening ${opt.label}'s channel to subscribe...`;
+    }
+    if (opt.el) dispatchRealClick(opt.el);
+    return `Selected "${opt.label}".`;
   }
 
   async _executeScrollCommand(text, map) {
@@ -1659,7 +1800,7 @@ export class PetAgentRunner {
       return { ok: true, msg: 'Voice commands paused.' };
     }
     if (step.kind === 'skill_trigger') {
-      const msg = await this.executeStoryAction(step.actionId, profile);
+      const msg = await this.executeStoryAction(step.actionId, profile, { targetName: step.targetName || '' });
       return { ok: true, msg };
     }
     if (step.kind === 'scroll') {
@@ -1894,6 +2035,17 @@ export class PetAgentRunner {
   async handleCommand(rawText, profile) {
     const text = String(rawText || '').trim();
     if (!text) return '';
+
+    if (this.pendingClarification && (Date.now() - (this.pendingClarification.createdAt || 0)) < 120000) {
+      const pending = this.pendingClarification;
+      const lowerAns = text.toLowerCase();
+      const looksLikeNewCommand = /^(?:open|go to|scroll|skip|clear|pause|play|mute|turn\s+(?:on|off))\b/i.test(lowerAns);
+      if (!looksLikeNewCommand) {
+        return this.resolveClarificationChoice(text);
+      }
+      this.pendingClarification = null;
+    }
+
     const lower = text.toLowerCase();
     const map = this.getMap();
 

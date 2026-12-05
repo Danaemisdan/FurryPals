@@ -715,6 +715,7 @@ export class BottomDock {
   constructor(shadowRoot, overlay) {
     this.shadow = shadowRoot;
     this.overlay = overlay;
+    if (overlay && !overlay.dock) overlay.dock = this;
     this.agent = new PetAgentRunner(overlay);
     this.quotaSummary = summarizeQuota();
     this.voice = new VoiceCommandController({
@@ -1454,14 +1455,107 @@ export class BottomDock {
     }
   }
 
+  openClarificationPanel(clarification) {
+    clearTimeout(this.hideTimer);
+    this.pendingClarificationUi = clarification;
+    this.activePanel = 'clarify';
+    this.panel.classList.add('open');
+    this.openDock();
+    this.renderPanel();
+  }
+
   renderPanel() {
     this.panel.textContent = '';
     if (this.activePanel === 'quests') this._renderQuestsPanel();
     else if (this.activePanel === 'job') this._renderJobPanel();
+    else if (this.activePanel === 'clarify') this._renderClarificationPanel();
     else if (this.activePanel === 'chat') this._renderChatPanel();
     else if (this.activePanel === 'tabs') this._renderTabsPanel();
     else if (this.activePanel === 'pet') this._renderPetPanel();
     else if (this.activePanel === 'plan') this._renderPlanPanel();
+  }
+
+  _renderClarificationPanel() {
+    const q = this.pendingClarificationUi || this.agent.pendingClarification;
+    if (!q) {
+      this.activePanel = null;
+      this.panel.classList.remove('open');
+      return;
+    }
+
+    const header = document.createElement('div');
+    header.className = 'panel-top';
+    const title = document.createElement('span');
+    title.textContent = q.kind === 'subscribe'
+      ? 'Choose Channel / Creator'
+      : (q.kind === 'search_prompt' ? 'Search Video / Topic' : 'Choose Thumbnail / Image');
+    const closeBtn = document.createElement('button');
+    closeBtn.className = 'panel-link';
+    closeBtn.textContent = 'Cancel';
+    closeBtn.onclick = () => {
+      this.agent.pendingClarification = null;
+      this.pendingClarificationUi = null;
+      this.togglePanel('clarify');
+    };
+    header.append(title, closeBtn);
+    this.panel.appendChild(header);
+
+    const promptEl = document.createElement('div');
+    promptEl.className = 'plan-sub';
+    promptEl.style.marginBottom = '8px';
+    promptEl.textContent = q.prompt;
+    this.panel.appendChild(promptEl);
+
+    if (Array.isArray(q.options) && q.options.length) {
+      const grid = document.createElement('div');
+      grid.className = 'quest-grid';
+      q.options.forEach((opt, idx) => {
+        const b = document.createElement('button');
+        b.className = 'quest-card-btn';
+        b.textContent = `${idx + 1}. ${opt.label}`;
+        b.onclick = async () => {
+          this.activePanel = null;
+          this.panel.classList.remove('open');
+          this.pendingClarificationUi = null;
+          const reply = await this.agent.resolveClarificationChoice(idx);
+          if (reply) this.overlay?.spawnBubble?.(reply.slice(0, 140), { speak: true, duration: 3200 });
+          this.renderStoryHud();
+        };
+        grid.appendChild(b);
+      });
+      this.panel.appendChild(grid);
+    }
+
+    // Small contextual answer box (appears ONLY when Pawply asks "To whom?" or "What to search?")
+    const answerRow = document.createElement('div');
+    answerRow.style.cssText = 'display:flex;gap:6px;margin-top:6px;align-items:center;';
+    const ansInput = document.createElement('input');
+    ansInput.type = 'text';
+    ansInput.placeholder = q.kind === 'subscribe' ? 'Or type channel name / number...' : (q.kind === 'search_prompt' ? 'e.g. lofi beats...' : 'Or type 1-4 / title...');
+    ansInput.style.cssText = 'flex:1;min-width:0;border:1px solid var(--glass-border);background:var(--glass-btn);color:var(--glass-text);border-radius:10px;padding:6px 10px;font-size:12px;outline:none;';
+    const stopK = (e) => e.stopPropagation();
+    ansInput.addEventListener('keyup', stopK);
+    ansInput.addEventListener('keypress', stopK);
+    const submitAns = async () => {
+      const v = ansInput.value.trim();
+      if (!v) return;
+      this.activePanel = null;
+      this.panel.classList.remove('open');
+      this.pendingClarificationUi = null;
+      const reply = await this.agent.resolveClarificationChoice(v);
+      if (reply) this.overlay?.spawnBubble?.(reply.slice(0, 140), { speak: true, duration: 3200 });
+      this.renderStoryHud();
+    };
+    ansInput.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { e.preventDefault(); submitAns(); }
+    });
+    const goBtn = document.createElement('button');
+    goBtn.className = 'dnd-toggle-pill active';
+    goBtn.textContent = 'Go';
+    goBtn.onclick = submitAns;
+    answerRow.append(ansInput, goBtn);
+    this.panel.appendChild(answerRow);
   }
 
   _renderChatPanel() {

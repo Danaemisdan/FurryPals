@@ -1413,7 +1413,21 @@ if (!window.__PAWPLY_INSTANCE__) {
         el.dispatchEvent(new KeyboardEvent('keydown', evtOpts));
         el.dispatchEvent(new KeyboardEvent('keypress', evtOpts));
         el.dispatchEvent(new KeyboardEvent('keyup', evtOpts));
-        if (el.form && (el.type === 'search' || /search/i.test(el.name || el.getAttribute('aria-label') || el.placeholder || ''))) {
+        const searchScope = el.closest('form, yt-searchbox, [role="search"]');
+        const submitBtn = searchScope?.querySelector?.(
+          'button.ytSearchboxComponentSearchButton, button#search-icon-legacy, button[type="submit"], button[aria-label*="Search" i]'
+        );
+        if (submitBtn) {
+          setTimeout(() => {
+            try {
+              submitBtn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+              submitBtn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+              submitBtn.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true }));
+              submitBtn.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
+              submitBtn.click();
+            } catch (_) {}
+          }, 70);
+        } else if (el.form && (el.type === 'search' || /search/i.test(el.name || el.getAttribute('aria-label') || el.placeholder || ''))) {
           setTimeout(() => {
             try {
               if (typeof el.form.requestSubmit === 'function') el.form.requestSubmit();
@@ -1423,7 +1437,15 @@ if (!window.__PAWPLY_INSTANCE__) {
         }
       };
 
+      const setNativeInputValue = (node, nextVal) => {
+        const proto = node.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement?.prototype : window.HTMLInputElement?.prototype;
+        const desc = proto ? Object.getOwnPropertyDescriptor(proto, 'value') : null;
+        if (desc?.set) desc.set.call(node, nextVal);
+        else node.value = nextVal;
+      };
+
       try {
+        el.click?.();
         el.focus();
         if (el.isContentEditable || el.getAttribute('role') === 'textbox' || el.getAttribute('role') === 'combobox') {
           const doc = el.ownerDocument || document;
@@ -1450,21 +1472,22 @@ if (!window.__PAWPLY_INSTANCE__) {
               el.dispatchEvent(new InputEvent('input', { bubbles: true, data: ch, inputType: 'insertText' }));
             }
             if (i % 6 === 0) this.spawnParticle(ch === ' ' ? '·' : ch, '#7b84a8');
-            await new Promise((r) => setTimeout(r, 34));
+            await new Promise((r) => setTimeout(r, 24));
           }
           triggerSubmitEnter();
           return;
         }
 
-        el.value = '';
+        setNativeInputValue(el, '');
+        el.dispatchEvent(new Event('input', { bubbles: true }));
         for (let i = 0; i < text.length; i++) {
           if (!el.isConnected) break;
-          el.value += text[i];
-          el.dispatchEvent(new Event('input', { bubbles: true }));
+          setNativeInputValue(el, text.slice(0, i + 1));
+          el.dispatchEvent(new InputEvent('input', { bubbles: true, data: text[i], inputType: 'insertText' }));
           if (i % 6 === 0) {
             this.spawnParticle(text[i] === ' ' ? '·' : text[i], '#7b84a8');
           }
-          await new Promise((r) => setTimeout(r, 34));
+          await new Promise((r) => setTimeout(r, 24));
         }
         el.dispatchEvent(new Event('change', { bubbles: true }));
         triggerSubmitEnter();

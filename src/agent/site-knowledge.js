@@ -252,12 +252,13 @@ export const SITE_PLAYBOOKS = [
         suggestedActions: [
           { id: 'skip_ad_now', label: 'Skip Ad Now', primary: true },
           { id: 'youtube_chill_loop', label: 'Ad Skip Loop' },
+          { id: 'search_prompt', label: 'Search Video' },
           { id: 'media_toggle', label: 'Play / Pause' },
           { id: 'media_mute', label: 'Mute / Unmute' },
           { id: 'like_target', label: 'Like Video' },
-          { id: 'engage_cta', label: 'Subscribe' },
-          { id: 'clear_popup_now', label: 'Clear Promo Popup' },
-          { id: 'save_image', label: 'Save Thumbnail Pic' }
+          { id: 'engage_cta', label: 'Subscribe Channel' },
+          { id: 'save_image', label: 'Download Thumbnail' },
+          { id: 'clear_popup_now', label: 'Clear Promo Popup' }
         ]
       },
       {
@@ -269,11 +270,12 @@ export const SITE_PLAYBOOKS = [
           ads: Boolean(doc?.querySelector?.('.html5-video-player video'))
         }),
         suggestedActions: [
+          { id: 'search_prompt', label: 'Search Video', primary: true },
+          { id: 'save_image', label: 'Download Thumbnail' },
+          { id: 'engage_cta', label: 'Subscribe to Channel...' },
           { id: 'clear_popup_now', label: 'Clear Promo Popup' },
-          { id: 'save_image', label: 'Save Thumbnail Pic' },
           { id: 'read_screen', label: 'Summarize Feed' },
-          { id: 'scroll_down', label: 'Scroll Down' },
-          { id: 'scroll_up', label: 'Scroll Up' }
+          { id: 'scroll_down', label: 'Scroll Down' }
         ]
       }
     ]
@@ -568,27 +570,38 @@ export function getWebsiteTaxonomySummary() {
 export function findAdSkipTarget(doc = document, ignoreHost = null) {
   if (!doc?.querySelectorAll) return null;
   const play = classifyWebsiteKnowledge(typeof window !== 'undefined' ? window.location.href : '', doc);
-  const selectors = play.adSelectors?.length
-    ? play.adSelectors
-    : SITE_CATEGORIES.video_media.adSelectors;
+  const selectors = [
+    ...(play.adSelectors || SITE_CATEGORIES.video_media.adSelectors),
+    '.ytp-skip-ad-button__text',
+    'button[aria-label*="Skip" i]',
+    '[class*="skip-ad" i]'
+  ];
 
-  // Hover player gently to force modern YouTube controls visibility when an ad is active
+  // Wake modern YouTube ad player controls with pointermove + mousemove so hidden/fading skip button exposes itself
   const adPlayer = doc.querySelector('.html5-video-player.ad-showing, .html5-video-player');
   if (adPlayer && adPlayer.classList?.contains('ad-showing')) {
     try {
+      adPlayer.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }));
       adPlayer.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+      adPlayer.querySelector('video')?.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
     } catch (_) {}
   }
 
   for (const sel of selectors) {
     const list = doc.querySelectorAll(sel);
-    for (const el of list) {
+    for (const rawEl of list) {
+      const el = rawEl.closest('button, [role="button"]') || rawEl;
       if (el.disabled || el.getAttribute?.('aria-disabled') === 'true') continue;
-      if (!isNodeVisible(el, ignoreHost)) continue;
+      if (ignoreHost && (el === ignoreHost || ignoreHost.contains(el))) continue;
+      try {
+        const st = window.getComputedStyle(el);
+        if (st.display === 'none' || st.visibility === 'hidden') continue;
+        const r = el.getBoundingClientRect();
+        if (r.width < 8 || r.height < 8 || r.bottom <= 0 || r.top >= window.innerHeight) continue;
+      } catch (_) { continue; }
       const lbl = getElLabel(el).toLowerCase();
-      if (sel.includes('skip') && lbl && /^\d+$/.test(lbl)) continue;
-      if (/^skip\s+in\s+\d+/i.test(lbl)) continue;
-      if (sel === 'button[class*="skip" i]' && !/\bskip\b/i.test(lbl)) continue;
+      if (lbl && (/^\d+$/.test(lbl) || /^skip\s+in\s+\d+/i.test(lbl) || /\bin\s+\d+\s*s\b/i.test(lbl))) continue;
+      if (sel.includes('skip') && lbl && !/\bskip\b/i.test(lbl) && !el.classList?.contains('ytp-skip-ad-button') && !el.classList?.contains('ytp-ad-skip-button-modern')) continue;
       return { el, kind: sel.includes('overlay-close') ? 'ad_overlay_close' : 'skip_ad', label: lbl || 'Skip Ad' };
     }
   }
@@ -607,7 +620,7 @@ export function findAdSkipTarget(doc = document, ignoreHost = null) {
 
 /**
  * Reliable Short-Form Video end & loop-wrap detector for YouTube Shorts / Instagram Reels / TikTok.
- * Tracks lastTime + maxSeen across ticks AND native video events so 0.25s..0.9s intervals never miss loops.
+ * Prioritizes actively playing / marked-active reel video over preloaded paused siblings.
  */
 export function detectShortVideoEnded(doc = document, urlStr = '', trackerMap = new WeakMap(), ignoreHost = null) {
   if (!doc?.querySelectorAll) return null;
@@ -616,17 +629,24 @@ export function detectShortVideoEnded(doc = document, urlStr = '', trackerMap = 
     ? play.nextShortSelectors
     : SITE_CATEGORIES.short_form_feed.nextShortSelectors;
 
-  const videos = [...doc.querySelectorAll('video')];
-  let activeVideo = null;
-  for (const v of videos) {
-    if (!isNodeVisible(v, ignoreHost)) continue;
-    const r = v.getBoundingClientRect();
-    if (r.height < 160 || r.width < 110) continue;
-    const cy = r.top + r.height * 0.5;
-    if (cy >= 0 && cy <= window.innerHeight) {
-      activeVideo = v;
-      break;
-    }
+  let activeVideo = doc.querySelector('ytd-reel-video-renderer[is-active] video, [data-e2e="feed-video"] video');
+  if (activeVideo && !isNodeVisible(activeVideo, ignoreHost)) activeVideo = null;
+
+  if (!activeVideo) {
+    const candidates = [...doc.querySelectorAll('video')].filter((v) => {
+      if (!isNodeVisible(v, ignoreHost)) return false;
+      const r = v.getBoundingClientRect();
+      return r.height >= 160 && r.width >= 110;
+    });
+    const centerY = (window.innerHeight || 800) * 0.5;
+    candidates.sort((a, b) => {
+      const playingDiff = ((!b.paused && b.readyState >= 2) ? 1 : 0) - ((!a.paused && a.readyState >= 2) ? 1 : 0);
+      if (playingDiff !== 0) return playingDiff;
+      const ra = a.getBoundingClientRect();
+      const rb = b.getBoundingClientRect();
+      return Math.abs((ra.top + ra.height * 0.5) - centerY) - Math.abs((rb.top + rb.height * 0.5) - centerY);
+    });
+    activeVideo = candidates[0] || null;
   }
   if (!activeVideo) return null;
 
@@ -636,8 +656,8 @@ export function detectShortVideoEnded(doc = document, urlStr = '', trackerMap = 
 
   const prev = trackerMap.get(activeVideo) || { maxSeen: 0, lastTime: cur, lastTriggeredAt: 0 };
   const now = Date.now();
-  const nearEnd = (dur - cur) <= 0.36;
-  const wrappedBackward = cur + 0.5 < prev.lastTime && prev.maxSeen >= Math.max(1.2, dur * 0.72);
+  const nearEnd = (dur - cur) <= 0.65;
+  const wrappedBackward = cur + 0.5 < prev.lastTime && prev.maxSeen >= Math.max(1.2, dur * 0.65);
   const loopedAfterEnd = wrappedBackward && (now - prev.lastTriggeredAt > 1800);
 
   if (cur > prev.maxSeen) prev.maxSeen = cur;
@@ -668,17 +688,30 @@ export function detectShortVideoEnded(doc = document, urlStr = '', trackerMap = 
 }
 
 export function advanceShortVideo(shortHit, doc = document) {
-  if (shortHit?.nextEl && dispatchRealClick(shortHit.nextEl)) {
-    return true;
+  let clicked = false;
+  if (shortHit?.nextEl) {
+    clicked = dispatchRealClick(shortHit.nextEl);
   }
   try {
-    doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, which: 40, bubbles: true }));
-    const shortsPlayer = doc.querySelector('ytd-shorts, #shorts-inner-container, [role="main"]');
-    shortsPlayer?.dispatchEvent?.(new WheelEvent('wheel', { deltaY: 420, bubbles: true }));
-    window.scrollBy({ top: Math.round((window.innerHeight || 800) * 0.92), behavior: 'smooth' });
+    const ytHost = doc.querySelector('ytd-shorts, #shorts-container, #shorts-inner-container');
+    if (clicked) {
+      ytHost?.scrollBy?.({ top: Math.round((ytHost.clientHeight || window.innerHeight || 720) * 0.9), behavior: 'smooth' });
+      return true;
+    }
+    const keyOpts = { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, which: 40, bubbles: true, cancelable: true };
+    ytHost?.dispatchEvent?.(new KeyboardEvent('keydown', keyOpts));
+    doc.body?.dispatchEvent?.(new KeyboardEvent('keydown', keyOpts));
+    doc.dispatchEvent(new KeyboardEvent('keydown', keyOpts));
+    const scroller = doc.querySelector('#shorts-container, ytd-shorts #shorts-inner-container, [role="feed"]');
+    if (scroller && scroller.scrollHeight > scroller.clientHeight + 40) {
+      scroller.scrollBy({ top: scroller.clientHeight || 720, behavior: 'smooth' });
+    } else {
+      ytHost?.dispatchEvent?.(new WheelEvent('wheel', { deltaY: 480, bubbles: true }));
+      window.scrollBy({ top: Math.round((window.innerHeight || 800) * 0.92), behavior: 'smooth' });
+    }
     return true;
   } catch (_) {
-    return false;
+    return clicked;
   }
 }
 
@@ -911,4 +944,147 @@ export function findProminentImageTarget(doc = document, mousePt = null, ignoreH
     }
   }
   return best;
+}
+
+export function getContextualImageOptions(doc = document, urlStr = '', mousePt = null, ignoreHost = null) {
+  if (!doc?.querySelectorAll) return { empty: true };
+
+  // 1. Exact single video watch page -> resolve exact YouTube video thumbnail directly!
+  try {
+    const u = new URL(urlStr || (typeof window !== 'undefined' ? window.location.href : ''));
+    if (/youtube\.com$/i.test(u.hostname.replace(/^www\./, '')) && u.pathname.startsWith('/watch')) {
+      const vidId = u.searchParams.get('v');
+      if (vidId) {
+        const title = getElLabel(doc.querySelector('ytd-watch-metadata h1, #title h1, h1')) || `youtube-${vidId}`;
+        return {
+          exact: {
+            el: doc.querySelector('video, .html5-video-player') || doc.body,
+            src: `https://i.ytimg.com/vi/${vidId}/maxresdefault.jpg`,
+            fallbackSrc: `https://i.ytimg.com/vi/${vidId}/hqdefault.jpg`,
+            alt: title.slice(0, 64)
+          }
+        };
+      }
+    }
+  } catch (_) {}
+
+  // 2. If user is literally pointing at a specific large image, prefer it directly
+  if (mousePt && Number.isFinite(mousePt.x) && Number.isFinite(mousePt.y) && typeof doc.elementsFromPoint === 'function') {
+    for (const el of doc.elementsFromPoint(mousePt.x, mousePt.y)) {
+      if (el?.tagName === 'IMG' && (el.currentSrc || el.src) && isNodeVisible(el, ignoreHost)) {
+        const r = el.getBoundingClientRect();
+        if (r.width >= 90 && r.height >= 70) {
+          return { exact: { el, src: el.currentSrc || el.src, alt: getElLabel(el) } };
+        }
+      }
+    }
+  }
+
+  // 3. Collect all distinct visible candidate thumbnails / pictures on screen
+  const seenSrc = new Set();
+  const candidates = [];
+  for (const img of doc.querySelectorAll('img[src]')) {
+    if (!isNodeVisible(img, ignoreHost)) continue;
+    const src = img.currentSrc || img.src || '';
+    if (!src || src.startsWith('data:image/svg') || seenSrc.has(src)) continue;
+    const r = img.getBoundingClientRect();
+    if (r.width < 110 || r.height < 72) continue;
+    // Skip tiny channel avatars
+    if (img.closest('#avatar, ytd-channel-avatar, [class*="avatar" i]')) continue;
+    seenSrc.add(src);
+    const card = img.closest('ytd-rich-item-renderer, ytd-video-renderer, ytd-compact-video-renderer, ytd-grid-video-renderer, shreddit-post, article, [role="listitem"]');
+    const titleEl = card?.querySelector?.('#video-title, h1, h2, h3, [slot="title"]');
+    const label = (getElLabel(titleEl) || getElLabel(img) || `Image ${candidates.length + 1}`).slice(0, 56);
+    candidates.push({
+      id: `img_${candidates.length + 1}`,
+      label,
+      src,
+      el: img,
+      area: r.width * r.height
+    });
+  }
+
+  candidates.sort((a, b) => b.area - a.area);
+  if (candidates.length === 0) {
+    const single = findProminentImageTarget(doc, null, ignoreHost);
+    return single ? { exact: single } : { empty: true };
+  }
+  if (candidates.length === 1) {
+    return { exact: { el: candidates[0].el, src: candidates[0].src, alt: candidates[0].label } };
+  }
+  return {
+    ambiguous: true,
+    kind: 'save_image',
+    prompt: 'Which thumbnail or pic should I download? Pick one or tell me the number/name:',
+    options: candidates.slice(0, 4)
+  };
+}
+
+export function getContextualSubscribeOptions(doc = document, urlStr = '', queryName = '', ignoreHost = null) {
+  if (!doc?.querySelectorAll) return { empty: true };
+  const cleanTarget = String(queryName || '').replace(/^(?:to|the)\s+/i, '').trim().toLowerCase();
+
+  const isValidSubBtn = (el) => {
+    if (!el || !isNodeVisible(el, ignoreHost)) return false;
+    if (el.closest?.('ytd-guide-renderer, ytd-mini-guide-renderer, nav[aria-label*="sidebar" i], [role="navigation"]')) return false;
+    if (el.tagName === 'A') return false;
+    return true;
+  };
+
+  // 1. Direct visible Subscribe / Follow buttons (like YouTube watch page or open channel profile)
+  const directBtns = [];
+  for (const sel of [
+    'ytd-subscribe-button-renderer button',
+    '#subscribe-button button',
+    'button[aria-label*="Subscribe to" i]',
+    'button[aria-label^="Subscribe" i]',
+    'button[aria-label^="Follow" i]',
+    'button[aria-label^="Connect" i]'
+  ]) {
+    for (const el of doc.querySelectorAll(sel)) {
+      if (!isValidSubBtn(el) || directBtns.includes(el)) continue;
+      directBtns.push(el);
+    }
+  }
+
+  if (directBtns.length === 1 && !cleanTarget) {
+    const chTitle = getElLabel(doc.querySelector('ytd-watch-metadata #channel-name a, #channel-name #text, ytd-c4-tabbed-header-renderer #channel-name, h1')) || getElLabel(directBtns[0]);
+    return { exact: { el: directBtns[0], label: chTitle || 'Subscribe' } };
+  }
+
+  // 2. Match explicit channel/creator name if user already said e.g. "subscribe to Fireship"
+  if (cleanTarget) {
+    const btnHit = directBtns.find((b) => getElLabel(b).toLowerCase().includes(cleanTarget));
+    if (btnHit) return { exact: { el: btnHit, label: getElLabel(btnHit) } };
+  }
+
+  // 3. Scan visible creator/channel cards on feed
+  const seenCh = new Set();
+  const channels = [];
+  for (const a of doc.querySelectorAll('#channel-name a, ytd-channel-name a, [data-testid="User-Name"] a, a[href^="/@"], a[href*="/channel/"]')) {
+    if (!isNodeVisible(a, ignoreHost)) continue;
+    if (a.closest?.('ytd-guide-renderer, ytd-mini-guide-renderer, [role="navigation"]')) continue;
+    const ch = getElLabel(a);
+    const href = a.href || a.getAttribute('href') || '';
+    if (!ch || ch.length < 2 || seenCh.has(ch.toLowerCase())) continue;
+    seenCh.add(ch.toLowerCase());
+    channels.push({ id: `ch_${channels.length + 1}`, label: ch.slice(0, 44), href, el: a });
+  }
+
+  if (cleanTarget) {
+    const matchedCh = channels.find((c) => c.label.toLowerCase().includes(cleanTarget));
+    if (matchedCh) return { openUrl: matchedCh.href, label: matchedCh.label };
+    return { openSearchChannel: queryName.trim() };
+  }
+
+  if (channels.length >= 1) {
+    return {
+      ambiguous: true,
+      kind: 'subscribe',
+      prompt: 'Who should I subscribe to? Pick a creator below or say a channel name:',
+      options: channels.slice(0, 4)
+    };
+  }
+
+  return directBtns.length ? { exact: { el: directBtns[0], label: getElLabel(directBtns[0]) } } : { empty: true };
 }

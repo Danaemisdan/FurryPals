@@ -286,9 +286,13 @@ export function classifyStep(clause, currentHostname = '') {
     return { ...base, kind: 'hover', target: lower.replace(/^hover(?:\s+(?:over|on|at))?\s*/i, '').trim() };
   }
 
-  // 2b. Quick Voice / Menu utility triggers ("save this pic", "turn on career mode", "watch messages", "skip ad")
-  if (/\b(?:save|download|grab)\s+(?:this\s+|the\s+)?(?:pic|picture|photo|image|img)\b/i.test(lower)) {
+  // 2b. Quick Voice / Menu utility triggers ("download this thumbnail", "save this pic", "subscribe to X", "skip ad")
+  if (/\b(?:save|download|grab)\s+(?:this\s+|the\s+)?(?:pic|picture|photo|image|img|thumbnail|thumb)\b/i.test(lower)) {
     return { ...base, kind: 'save_image' };
+  }
+  const subMatch = lower.match(/^(?:subscribe|follow)(?:\s+(?:to\s+)?(.+))?$/i);
+  if (subMatch) {
+    return { ...base, kind: 'skill_trigger', actionId: 'engage_cta', targetName: (subMatch[1] || '').trim() };
   }
   if (/\b(?:career\s*mode|job\s*apply\s*mode|apply\s*mode)\b/i.test(lower)) {
     const enable = !/\b(off|disable|stop|exit)\b/i.test(lower);
