@@ -1683,11 +1683,12 @@ export class BottomDock {
     const settings = this.overlay.settings || {};
     const loopSt = this.agent.loopController?.getStatus?.() || { running: false };
     const siteKnow = classifyWebsiteKnowledge(window.location.href, document);
+    const catalog = getAutomationCatalog(siteKnow);
 
     const header = document.createElement('div');
     header.className = 'panel-top';
     const title = document.createElement('span');
-    title.textContent = 'Platform Automations Menu';
+    title.textContent = `${siteKnow.label} · Automations`;
 
     const actions = document.createElement('div');
     actions.style.display = 'flex';
@@ -1722,10 +1723,10 @@ export class BottomDock {
       this.panel.appendChild(bar);
     }
 
-    // Smart Passive Watchers & Voice (non-job general browser helpers)
+    // Platform-Relevant Watchers & Voice ONLY (no YouTube/Shorts toggles on GitHub/Canva/etc.)
     const watchLbl = document.createElement('div');
     watchLbl.className = 'sec-label';
-    watchLbl.textContent = 'Voice & Auto-Watchers';
+    watchLbl.textContent = `${siteKnow.categoryLabel} · Watchers & Voice`;
     const watchRow = document.createElement('div');
     watchRow.className = 'opt-row';
 
@@ -1738,13 +1739,7 @@ export class BottomDock {
     };
     watchRow.appendChild(voicePill);
 
-    const watcherDefs = [
-      { key: 'autoSkipAds', label: 'Skip YT Ads', def: true },
-      { key: 'autoScrollShorts', label: 'Auto-Scroll Shorts/Reels', def: false },
-      { key: 'autoClearPopups', label: 'Auto-Clear Popups', def: false },
-      { key: 'autoProposeMeeting', label: 'Ask Meeting in Replies', def: true }
-    ];
-    for (const w of watcherDefs) {
+    for (const w of catalog.relevantWatchers) {
       const enabled = w.def ? settings[w.key] !== false : Boolean(settings[w.key]);
       const pill = document.createElement('button');
       pill.className = `opt-btn${enabled ? ' active' : ''}`;
@@ -1757,38 +1752,6 @@ export class BottomDock {
     }
     this.panel.append(watchLbl, watchRow);
 
-    // Site-Specific Playbook categorized by Platform Use
-    if (siteKnow?.suggestedActions?.length) {
-      const siteLbl = document.createElement('div');
-      siteLbl.className = 'sec-label';
-      siteLbl.textContent = `${siteKnow.categoryLabel || 'Site Playbook'} · ${siteKnow.label}`;
-      const siteGrid = document.createElement('div');
-      siteGrid.className = 'quest-grid';
-      for (const act of siteKnow.suggestedActions) {
-        const b = document.createElement('button');
-        b.className = 'quest-card-btn';
-        if (loopSt.running && loopSt.id === act.id) b.style.borderColor = '#60a5fa';
-        b.textContent = act.label;
-        b.onclick = () => {
-          if (act.id === 'toggle_shorts_loop') {
-            this.overlay.updateSettings({ autoScrollShorts: !settings.autoScrollShorts });
-            this.renderPanel();
-            return;
-          }
-          if (act.id === 'toggle_skip_ads') {
-            this.overlay.updateSettings({ autoSkipAds: !(settings.autoSkipAds !== false) });
-            this.renderPanel();
-            return;
-          }
-          this.togglePanel('quests');
-          this.runStoryChoice(act.id);
-        };
-        siteGrid.appendChild(b);
-      }
-      this.panel.append(siteLbl, siteGrid);
-    }
-
-    const catalog = getAutomationCatalog();
     const addSection = (secTitle, items) => {
       const lbl = document.createElement('div');
       lbl.className = 'sec-label';
@@ -1810,6 +1773,16 @@ export class BottomDock {
           b.appendChild(badge);
         }
         b.onclick = () => {
+          if (item.id === 'toggle_shorts_loop') {
+            this.overlay.updateSettings({ autoScrollShorts: !settings.autoScrollShorts });
+            this.renderPanel();
+            return;
+          }
+          if (item.id === 'toggle_skip_ads') {
+            this.overlay.updateSettings({ autoSkipAds: !(settings.autoSkipAds !== false) });
+            this.renderPanel();
+            return;
+          }
           this.togglePanel('quests');
           this.runStoryChoice(item.id);
         };
@@ -1818,9 +1791,20 @@ export class BottomDock {
       this.panel.append(lbl, grid);
     };
 
-    for (const section of catalog.sections) {
+    const visibleSections = this.showAllPlatformTools ? catalog.allSections : catalog.sections;
+    for (const section of visibleSections) {
       addSection(section.title, section.items);
     }
+
+    const moreBtn = document.createElement('button');
+    moreBtn.className = 'panel-link';
+    moreBtn.style.marginTop = '4px';
+    moreBtn.textContent = this.showAllPlatformTools ? 'Show Current Site Only ▴' : 'Show All Platform Tools ▾';
+    moreBtn.onclick = () => {
+      this.showAllPlatformTools = !this.showAllPlatformTools;
+      this.renderPanel();
+    };
+    this.panel.appendChild(moreBtn);
   }
 
   _renderJobPanel() {

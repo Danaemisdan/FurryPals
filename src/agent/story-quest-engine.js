@@ -253,6 +253,12 @@ export function buildStoryScene(world, profile, activeDocument, stats = DEFAULT_
     choices.push({ id: 'canva_share', label: 'Share / Export', primary: true, xp: 8 });
     choices.push({ id: 'canva_present', label: 'Present', xp: 8 });
     choices.push({ id: 'clear_popup_now', label: 'Clear Modal', xp: 5 });
+  } else if (siteKnow.categoryId === 'dev_workspace') {
+    stageBadge = 'CODE STUDIO';
+    questLine = `On ${siteKnow.label} — Star repos, jump to Issues/PRs, or summarize code.`;
+    choices.push({ id: 'star_follow_repo', label: 'Star / Follow', primary: true, xp: 8 });
+    choices.push({ id: 'read_screen', label: 'Summarize Repo', xp: 8 });
+    choices.push({ id: 'open_issues_prs', label: 'Issues / PRs', xp: 5 });
   } else if (siteKnow.categoryId === 'social_community') {
     stageBadge = 'COMMUNITY';
     questLine = `On ${siteKnow.label} — Upvote, summarize threads, or save images.`;
@@ -312,6 +318,9 @@ export const AUTOMATIONS_REGISTRY = [
   { id: 'canva_share', category: 'platform_tools', label: 'Share / Export Menu', supportsDnd: false },
   { id: 'canva_zoom_fit', category: 'platform_tools', label: 'Fit Canvas View', supportsDnd: false },
   { id: 'canva_undo', category: 'platform_tools', label: 'Undo Last Action', supportsDnd: false },
+  { id: 'star_follow_repo', category: 'platform_tools', label: 'Star / Follow Repo', supportsDnd: false },
+  { id: 'open_issues_prs', category: 'platform_tools', label: 'Open Issues / PRs', supportsDnd: false },
+  { id: 'copy_code_block', category: 'platform_tools', label: 'Copy Code Snippet', supportsDnd: false },
   // Tabs & Universal Utilities
   { id: 'clear_popup_now', category: 'screen_tools', label: 'Clear Blocking Popup', supportsDnd: false },
   { id: 'save_image', category: 'screen_tools', label: 'Save This Pic', supportsDnd: false },
@@ -344,15 +353,47 @@ export function registerAutomation(entry) {
   return AUTOMATIONS_REGISTRY;
 }
 
-export function getAutomationCatalog() {
+export function getAutomationCatalog(siteKnow = null) {
   const byCategory = (cat) => AUTOMATIONS_REGISTRY.filter((a) => a.category === cat);
+  const allSections = [
+    { id: 'loops', title: 'Messaging & Continuous Loops', items: byCategory('loops') },
+    { id: 'media_tools', title: 'Media, YouTube & Shorts Controls', items: byCategory('media_tools') },
+    { id: 'platform_tools', title: 'Social, Code & Design Actions', items: byCategory('platform_tools') },
+    { id: 'screen_tools', title: 'Popups, Screen & Tab Utilities', items: byCategory('screen_tools') }
+  ];
+
+  // Build platform-aware catalog: ONLY show watchers and actions relevant to the current platform!
+  const caps = siteKnow?.capabilities || {};
+  const relevantWatchers = [];
+  if (caps.ads) relevantWatchers.push({ key: 'autoSkipAds', label: 'Skip Video Ads', def: true });
+  if (caps.shorts) relevantWatchers.push({ key: 'autoScrollShorts', label: 'Auto-Scroll Shorts/Reels', def: false });
+  relevantWatchers.push({ key: 'autoClearPopups', label: 'Auto-Clear Popups', def: false });
+  if (caps.replies || caps.jobs) relevantWatchers.push({ key: 'autoProposeMeeting', label: 'Ask Meeting in Replies', def: true });
+
+  const suggested = Array.isArray(siteKnow?.suggestedActions) ? siteKnow.suggestedActions : [];
+  const seenIds = new Set(suggested.map((a) => a.id));
+  const utilityItems = byCategory('screen_tools').filter((u) => !seenIds.has(u.id)).slice(0, 4);
+
+  const sections = [];
+  if (suggested.length) {
+    sections.push({
+      id: 'active_platform',
+      title: `${siteKnow.label || 'Current Site'} · ${siteKnow.categoryLabel || 'Automations'}`,
+      items: suggested.map((a) => ({ ...a, supportsDnd: Boolean(a.supportsDnd) }))
+    });
+  }
+  if (utilityItems.length) {
+    sections.push({
+      id: 'page_utils',
+      title: 'Page & Tab Controls',
+      items: utilityItems
+    });
+  }
+
   return {
-    sections: [
-      { id: 'loops', title: 'Messaging & Continuous Loops', items: byCategory('loops') },
-      { id: 'media_tools', title: 'Media, YouTube & Shorts Controls', items: byCategory('media_tools') },
-      { id: 'platform_tools', title: 'Social, Community & Design Actions', items: byCategory('platform_tools') },
-      { id: 'screen_tools', title: 'Popups, Screen & Voice Utilities', items: byCategory('screen_tools') }
-    ],
+    sections: sections.length ? sections : allSections,
+    allSections,
+    relevantWatchers,
     jobQuests: JOB_MODE_ACTIONS,
     smallAutomations: [...byCategory('media_tools'), ...byCategory('platform_tools'), ...byCategory('screen_tools')]
   };

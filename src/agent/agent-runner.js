@@ -547,6 +547,34 @@ export class PetAgentRunner {
       return `Couldn't spot the "${queries[actionId].split(' ')[0]}" button on screen right now.`;
     }
 
+    if (actionId === 'star_follow_repo') {
+      const btn = findBestIntentTarget(this.getMap(), 'star follow bookmark watch repo', { ignoreHost: this.overlay.host });
+      if (!btn?.el) return 'No Star or Follow button found here.';
+      dispatchRealClick(btn.el);
+      await this.overlay.jumpToElement(btn.el, { clickOnLand: false, allowScroll: false, bubble: 'starred!' });
+      await awardQuestXP(8, 'actionsCount', btn.label || 'Starred');
+      return `+8 XP! Clicked "${btn.label || 'Star / Follow'}".`;
+    }
+
+    if (actionId === 'open_issues_prs') {
+      const tab = findBestIntentTarget(this.getMap(), 'issues pull requests pull-requests discussions', { ignoreHost: this.overlay.host });
+      if (!tab?.el) return 'No Issues or Pull Requests tab found here.';
+      dispatchRealClick(tab.el);
+      await this.overlay.jumpToElement(tab.el, { clickOnLand: false, allowScroll: false, bubble: 'opening!' });
+      await awardQuestXP(8, 'actionsCount', tab.label || 'Opened Issues/PRs');
+      return `+8 XP! Opened "${tab.label || 'Issues / PRs'}".`;
+    }
+
+    if (actionId === 'copy_code_block') {
+      const codeEl = document.querySelector('pre code, .highlight pre, article pre, pre');
+      const txt = (codeEl?.innerText || codeEl?.textContent || '').trim();
+      if (!txt) return 'No code block spotted on this screen.';
+      try { await navigator.clipboard?.writeText(txt.slice(0, 12000)); } catch (_) {}
+      await this.overlay.jumpToElement(codeEl, { clickOnLand: false, allowScroll: true, bubble: 'copied code!' });
+      await awardQuestXP(8, 'actionsCount', 'Copied code snippet');
+      return `+8 XP! Copied code block (${txt.split('\n').length} lines) to clipboard.`;
+    }
+
     if (actionId === 'open_linkedin_jobs') {
       await awardQuestXP(10, 'actionsCount', 'Opened LinkedIn Jobs');
       return this.handleCommand('open linkedin jobs', activeProf);

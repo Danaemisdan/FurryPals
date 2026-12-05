@@ -172,6 +172,20 @@ export const SITE_CATEGORIES = {
       { id: 'clear_popup_now', label: 'Clear Promo / Popups' }
     ]
   },
+  dev_workspace: {
+    categoryId: 'dev_workspace',
+    label: 'Developer & Code Workspace',
+    capabilities: { ads: false, media: false, popups: true, shorts: false, replies: false, jobs: false, code: true },
+    defaultLoops: [],
+    suggestedActions: [
+      { id: 'star_follow_repo', label: 'Star / Follow Repo', primary: true },
+      { id: 'open_issues_prs', label: 'Open Issues / PRs' },
+      { id: 'copy_code_block', label: 'Copy Code Snippet' },
+      { id: 'read_screen', label: 'Summarize Repo / PR' },
+      { id: 'extract_contacts', label: 'Extract Links & Emails' },
+      { id: 'clear_popup_now', label: 'Clear Popups' }
+    ]
+  },
   jobs_ats: {
     categoryId: 'jobs_ats',
     label: 'Job Boards & ATS (Use Job Mode)',
@@ -204,6 +218,20 @@ export const SITE_CATEGORIES = {
 // LAYER 2: PLATFORM PLAYBOOKS BY USE CATEGORY (With Real Mapped Actions)
 // =============================================================================
 export const SITE_PLAYBOOKS = [
+  {
+    domainId: 'github',
+    hosts: ['github.com', 'gitlab.com', 'bitbucket.org', 'stackoverflow.com', 'codepen.io', 'replit.com'],
+    category: 'dev_workspace',
+    label: 'GitHub & Code',
+    suggestedActions: [
+      { id: 'star_follow_repo', label: 'Star / Follow Repo', primary: true },
+      { id: 'open_issues_prs', label: 'Issues / Pull Requests' },
+      { id: 'copy_code_block', label: 'Copy Code Snippet' },
+      { id: 'read_screen', label: 'Summarize Repo / PR' },
+      { id: 'extract_contacts', label: 'Extract Maintainers / Links' },
+      { id: 'clear_popup_now', label: 'Clear Popups' }
+    ]
+  },
   {
     domainId: 'youtube',
     hosts: ['youtube.com'],
@@ -378,13 +406,33 @@ export const SITE_PLAYBOOKS = [
     domainId: 'gmail',
     hosts: ['mail.google.com'],
     category: 'messaging_inbox',
-    label: 'Gmail'
+    label: 'Gmail',
+    suggestedActions: [
+      { id: 'watch_reply_loop', label: 'Watch & Reply Threads (Loop)', primary: true },
+      { id: 'reply_all_now', label: 'Reply Unread + Ask Meeting' },
+      { id: 'read_screen', label: 'Summarize Thread' },
+      { id: 'extract_contacts', label: 'Extract Sender Emails' },
+      { id: 'clear_popup_now', label: 'Clear Promo Popup' }
+    ]
   },
   {
     domainId: 'whatsapp',
     hosts: ['web.whatsapp.com', 'whatsapp.com'],
     category: 'messaging_inbox',
-    label: 'WhatsApp Web'
+    label: 'WhatsApp Web',
+    suggestedActions: [
+      { id: 'watch_reply_loop', label: 'Watch & Reply Chats (Loop)', primary: true },
+      { id: 'reply_all_now', label: 'Reply Unread + Ask Meeting' },
+      { id: 'quick_reply', label: 'Quick Type "Hey"' },
+      { id: 'read_screen', label: 'Summarize Chat' },
+      { id: 'save_image', label: 'Save Shared Pic' }
+    ]
+  },
+  {
+    domainId: 'streaming',
+    hosts: ['twitch.tv', 'netflix.com', 'vimeo.com'],
+    category: 'video_media',
+    label: 'Video Stream'
   },
   {
     domainId: 'job_boards',
