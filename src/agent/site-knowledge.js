@@ -246,9 +246,9 @@ export const SITE_PLAYBOOKS = [
       },
       {
         siteId: 'youtube',
-        label: 'YouTube',
+        label: 'YouTube Video',
         category: 'video_media',
-        pathMatch: () => true,
+        pathMatch: (p) => p.startsWith('/watch'),
         suggestedActions: [
           { id: 'skip_ad_now', label: 'Skip Ad Now', primary: true },
           { id: 'youtube_chill_loop', label: 'Ad Skip Loop' },
@@ -258,6 +258,22 @@ export const SITE_PLAYBOOKS = [
           { id: 'engage_cta', label: 'Subscribe' },
           { id: 'clear_popup_now', label: 'Clear Promo Popup' },
           { id: 'save_image', label: 'Save Thumbnail Pic' }
+        ]
+      },
+      {
+        siteId: 'youtube_home',
+        label: 'YouTube Home',
+        category: 'video_media',
+        pathMatch: () => true,
+        detectDynamicCapabilities: (doc) => ({
+          ads: Boolean(doc?.querySelector?.('.html5-video-player video'))
+        }),
+        suggestedActions: [
+          { id: 'clear_popup_now', label: 'Clear Promo Popup' },
+          { id: 'save_image', label: 'Save Thumbnail Pic' },
+          { id: 'read_screen', label: 'Summarize Feed' },
+          { id: 'scroll_down', label: 'Scroll Down' },
+          { id: 'scroll_up', label: 'Scroll Up' }
         ]
       }
     ]

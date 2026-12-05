@@ -496,20 +496,63 @@ export class PetAgentRunner {
       return `+10 XP! Copied ${items.length} contact(s):\n${items.join(' | ')}`;
     }
 
+    const findActionBtn = (selectors = [], fallbackQuery = '', { rejectLinkNav = true } = {}) => {
+      const isBadNavTarget = (el) => {
+        if (!el || !el.isConnected) return true;
+        if (this.overlay?.host && (el === this.overlay.host || this.overlay.host.contains(el))) return true;
+        if (el.closest?.('ytd-guide-renderer, ytd-mini-guide-renderer, nav[aria-label*="sidebar" i], [role="navigation"]')) return true;
+        if (rejectLinkNav && el.tagName === 'A') {
+          const href = (el.getAttribute('href') || '').toLowerCase();
+          if (href && /^\/?(?:feed|playlist|subscriptions|history|library|@|\?|http)/i.test(href)) return true;
+        }
+        try {
+          const st = window.getComputedStyle(el);
+          if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity || '1') <= 0.04) return true;
+          const r = el.getBoundingClientRect();
+          return r.width < 10 || r.height < 10 || r.bottom <= 0 || r.top >= window.innerHeight;
+        } catch (_) {
+          return true;
+        }
+      };
+      for (const sel of selectors) {
+        const list = document.querySelectorAll(sel);
+        for (const el of list) {
+          if (!isBadNavTarget(el)) {
+            const label = (el.getAttribute('aria-label') || el.innerText || el.title || '').replace(/\s+/g, ' ').trim();
+            return { el, label };
+          }
+        }
+      }
+      if (!fallbackQuery) return null;
+      const buttonsOnly = (this.getMap() || []).filter((n) => !isBadNavTarget(n.el) && (n.kind === 'button' || n.el?.tagName === 'BUTTON' || n.el?.getAttribute?.('role') === 'button'));
+      return findBestIntentTarget(buttonsOnly, fallbackQuery, { ignoreHost: this.overlay.host });
+    };
+
     if (actionId === 'engage_cta') {
-      const world = this.getWorld(true);
-      const btn = findBestIntentTarget(world.intentMap || [], 'connect follow subscribe like upvote', { ignoreHost: this.overlay.host });
-      if (!btn?.el) return 'No Connect, Follow, or Subscribe CTA found right now.';
+      const btn = findActionBtn([
+        'ytd-subscribe-button-renderer button',
+        '#subscribe-button button',
+        'button[aria-label*="Subscribe to" i]',
+        'button[aria-label^="Subscribe" i]',
+        'button[aria-label^="Follow" i]',
+        'button[aria-label^="Connect" i]'
+      ], 'subscribe follow connect join');
+      if (!btn?.el) return 'No Subscribe / Follow / Connect button found here (open a video or profile page first).';
       dispatchRealClick(btn.el);
       await this.overlay.jumpToElement(btn.el, { clickOnLand: false, bubble: btn.label || 'engaged!' });
-      await awardQuestXP(10, 'actionsCount', `Clicked ${btn.label}`);
-      return `+10 XP! Clicked "${btn.label}".`;
+      await awardQuestXP(10, 'actionsCount', `Clicked ${btn.label || 'Subscribe'}`);
+      return `+10 XP! Clicked "${btn.label || 'Subscribe'}".`;
     }
 
     if (actionId === 'like_target' || actionId === 'upvote_target') {
-      const query = actionId === 'upvote_target' ? 'upvote like vote up' : 'like favorite love upvote';
-      const btn = findBestIntentTarget(this.getMap(), query, { ignoreHost: this.overlay.host });
-      if (!btn?.el) return `No ${actionId === 'upvote_target' ? 'Upvote' : 'Like'} button found here.`;
+      const isUpvote = actionId === 'upvote_target';
+      const btn = findActionBtn(
+        isUpvote
+          ? ['button[aria-label*="upvote" i]', 'shreddit-post button[upvote]', '[data-click-id="upvote"]']
+          : ['#segmented-like-button button', 'like-button-view-model button', 'ytd-toggle-button-renderer#like-button button', 'button[aria-label*="like this video" i]', 'button[aria-label^="Like" i]', '[data-testid="like"]'],
+        isUpvote ? 'upvote vote up' : 'like favorite heart'
+      );
+      if (!btn?.el) return `No ${isUpvote ? 'Upvote' : 'Like'} button found here (open a video or post first).`;
       dispatchRealClick(btn.el);
       await this.overlay.jumpToElement(btn.el, { clickOnLand: false, allowScroll: false, bubble: 'liked!' });
       await awardQuestXP(5, 'actionsCount', btn.label || 'Liked');

@@ -38,7 +38,6 @@ const SVG_SLIDERS = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none"
 const SVG_CHECK = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
 const SVG_MIC = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>`;
 const SVG_BRIEFCASE = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/><path d="M2 13h20"/></svg>`;
-const SVG_SEND = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>`;
 
 function buildPetAvatarSvg(species, coatId) {
   const pal = COAT_PALETTES[coatId] || COAT_PALETTES.ginger;
@@ -112,7 +111,7 @@ export const DOCK_CSS = `
     bottom: 0;
     left: 50%;
     transform: translateX(-50%);
-    width: 736px;
+    width: fit-content;
     max-width: 96vw;
     padding: 16px 10px 12px;
     z-index: 2147483647;
@@ -181,11 +180,12 @@ export const DOCK_CSS = `
     background: rgba(160, 170, 195, 0.75);
   }
   .pawply-dock-shell {
-    width: 100%;
+    width: fit-content;
+    max-width: 96vw;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 8px;
+    gap: 7px;
     transform: translateY(calc(100% + 28px));
     opacity: 0;
     pointer-events: none;
@@ -201,7 +201,7 @@ export const DOCK_CSS = `
     pointer-events: none;
   }
   .pawply-glass-panel {
-    width: 100%;
+    width: min(500px, 94vw);
     max-height: 290px;
     overflow-y: auto;
     background: var(--glass-panel-bg);
@@ -219,11 +219,12 @@ export const DOCK_CSS = `
     display: block;
   }
   .pawply-chat-bar {
-    width: 100%;
+    width: fit-content;
+    max-width: 96vw;
     display: flex;
     align-items: center;
-    gap: 5px;
-    padding: 6px 8px;
+    gap: 6px;
+    padding: 5px 8px;
     border-radius: 999px;
     background: var(--glass-bg);
     backdrop-filter: blur(32px) saturate(190%);
@@ -328,7 +329,8 @@ export const DOCK_CSS = `
     50% { transform: scale(1.09); }
   }
   .story-banner {
-    width: 100%;
+    width: fit-content;
+    max-width: min(460px, 94vw);
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -389,33 +391,6 @@ export const DOCK_CSS = `
     white-space: nowrap;
     font-weight: 600;
     opacity: 0.92;
-  }
-  .dock-input-wrap {
-    flex: 1;
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    min-width: 0;
-    background: var(--glass-btn);
-    border: 1px solid var(--glass-border);
-    border-radius: 999px;
-    padding: 2px 4px 2px 11px;
-  }
-  .dock-input {
-    flex: 1;
-    min-width: 0;
-    border: none;
-    outline: none;
-    background: transparent;
-    color: var(--glass-text);
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 1.3;
-    padding: 4px 0;
-  }
-  .dock-input::placeholder {
-    color: var(--glass-muted);
-    opacity: 0.85;
   }
   .story-stop-pill {
     border: none;
@@ -862,33 +837,6 @@ export class BottomDock {
     this.storyStopBtn.onclick = () => this.runStoryChoice('stop_loop');
     this.storyBanner.append(this.storyLevelEl, this.storyXpTrackEl, this.storyStageEl, this.storyLineEl, this.storyStopBtn);
 
-    // Center Command Input Bar (understands single commands, multi-step bifurcation, & page questions)
-    this.inputWrap = document.createElement('div');
-    this.inputWrap.className = 'dock-input-wrap';
-    this.input = document.createElement('input');
-    this.input.type = 'text';
-    this.input.className = 'dock-input';
-    this.input.placeholder = 'Tell Pawply what to do (supports multi-step)...';
-    this.input.setAttribute('aria-label', 'Ask Pawply or give a command');
-    const stopKey = (e) => e.stopPropagation();
-    this.input.addEventListener('keyup', stopKey);
-    this.input.addEventListener('keypress', stopKey);
-    this.input.addEventListener('keydown', (e) => {
-      e.stopPropagation();
-      if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-        this.submitCommand(this.input.value);
-      }
-    });
-    this.sendBtn = document.createElement('button');
-    this.sendBtn.className = 'icon-btn send';
-    this.sendBtn.style.width = '26px';
-    this.sendBtn.style.height = '26px';
-    this.sendBtn.title = 'Run command';
-    this.sendBtn.innerHTML = SVG_SEND;
-    this.sendBtn.onclick = () => this.submitCommand(this.input.value);
-    this.inputWrap.append(this.input, this.sendBtn);
-
     // Dedicated Job Mode toggle button (separated cleanly from general automations)
     this.jobBtn = document.createElement('button');
     this.jobBtn.className = 'job-mode-btn';
@@ -934,10 +882,9 @@ export class BottomDock {
       this.portalBtn,
       this.fileInput,
       this.attachBtn,
-      this.inputWrap,
       this.jobBtn,
-      this.micBtn,
       this.questsBtn,
+      this.micBtn,
       this.dndBtn,
       this.petBtn,
       this.planBtn
@@ -1547,7 +1494,7 @@ export class BottomDock {
     if (!recent.length) {
       const empty = document.createElement('div');
       empty.className = 'plan-sub';
-      empty.textContent = 'Type any command below (e.g. "open youtube and search lofi", "scroll down and save pic") to run it here.';
+      empty.textContent = 'Turn on Voice (🎤) or open a menu to instruct Pawply.';
       feed.appendChild(empty);
     } else {
       for (const m of recent) {
