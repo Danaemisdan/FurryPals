@@ -487,14 +487,15 @@ if (!window.__PAWPLY_INSTANCE__) {
       Object.assign(this.settings, clean);
       const tabDnd = this.isTabDnd();
       const petActive = Boolean(this.settings.enabled && !tabDnd);
-      this.host.style.display = tabDnd ? 'none' : '';
+      this.host.style.display = '';
       this.stageEl.style.display = petActive ? 'block' : 'none';
       this.hitbox.style.display = petActive ? 'block' : 'none';
       if (this.dock) {
-        this.dock.setVisible(!tabDnd && this.settings.dockOpen !== false);
+        this.dock.setVisible(this.settings.dockOpen !== false);
         this.dock.syncTheme();
+        this.dock.renderStoryHud?.();
       }
-      if (!tabDnd) this._ensureTopLayer();
+      this._ensureTopLayer();
       this.rig.setAppearance(clean.species, clean.coat, clean.hat, {
         eyeColor: clean.eyeColor
       });

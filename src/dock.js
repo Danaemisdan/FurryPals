@@ -1518,13 +1518,18 @@ export class BottomDock {
     actions.style.display = 'flex';
     actions.style.gap = '6px';
 
+    const myTabId = this.overlay?.myTabId;
+    const isTabMuted = Boolean(myTabId && Array.isArray(this.overlay.settings?.dndTabIds) && this.overlay.settings.dndTabIds.includes(myTabId));
     const silenceHereBtn = document.createElement('button');
-    silenceHereBtn.className = 'panel-link';
-    silenceHereBtn.textContent = 'Mute This Tab';
-    silenceHereBtn.title = 'Turn DND ON for the current tab — Pawply goes inactive here';
+    silenceHereBtn.className = `panel-link${isTabMuted ? ' active' : ''}`;
+    silenceHereBtn.textContent = isTabMuted ? 'Unmute This Tab' : 'Mute This Tab';
+    silenceHereBtn.title = isTabMuted
+      ? 'Turn DND OFF for the current tab — bring your pet back here'
+      : 'Turn DND ON for the current tab — hides the pet while keeping the dock accessible';
     silenceHereBtn.onclick = async () => {
-      this.togglePanel('tabs');
-      await this.agent._sendRuntime({ type: 'PAWPLY_TOGGLE_TAB_DND', payload: { force: true } }, 800);
+      const res = await this.agent._sendRuntime({ type: 'PAWPLY_TOGGLE_TAB_DND', payload: { force: !isTabMuted } }, 800);
+      if (res?.dndTabIds) this.overlay.updateSettings({ dndTabIds: res.dndTabIds });
+      this._renderTabsPanelWrapper();
     };
 
     const allDndBtn = document.createElement('button');
@@ -1547,7 +1552,7 @@ export class BottomDock {
     const hint = document.createElement('div');
     hint.className = 'plan-sub';
     hint.style.marginBottom = '8px';
-    hint.textContent = 'Select tabs to mark DND (Pawply stays completely off those tabs). Click a tab title to switch.';
+    hint.textContent = 'Select tabs for DND — your pet stays hidden & quiet there while the dock stays available to toggle DND.';
     this.panel.appendChild(hint);
 
     const loading = document.createElement('div');
