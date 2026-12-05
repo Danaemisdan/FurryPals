@@ -22,6 +22,7 @@ import {
   buildStoryScene,
   getAutomationCatalog
 } from './agent/story-quest-engine.js';
+import { classifyWebsiteKnowledge } from './agent/site-knowledge.js';
 
 const SVG_PAW = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="6.5" cy="8.5" r="2.1"/><circle cx="10.2" cy="5.8" r="2.1"/><circle cx="14.2" cy="5.8" r="2.1"/><circle cx="17.8" cy="8.5" r="2.1"/><path d="M12.1 10.4c-3.1 0-5.4 2.3-5.4 5.1 0 1.9 1.4 3.2 3.1 3.2.9 0 1.6-.3 2.3-.3s1.4.3 2.3.3c1.7 0 3.1-1.3 3.1-3.2 0-2.8-2.3-5.1-5.4-5.1z"/></svg>`;
 const SVG_CLIP = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>`;
@@ -683,6 +684,12 @@ export class BottomDock {
     this.shadow = shadowRoot;
     this.overlay = overlay;
     this.agent = new PetAgentRunner(overlay);
+    this.loopStatus = this.agent.loopController?.getStatus?.() || { running: false };
+    this.agent.onLoopStatusChange((st) => {
+      this.loopStatus = st;
+      this.renderStoryHud();
+      if (this.activePanel === 'quests') this.renderPanel();
+    });
     this.activePanel = null;
     this.messages = [];
     this.profile = null;
@@ -1109,7 +1116,8 @@ export class BottomDock {
     const world = this.agent.getWorld(false);
     const scene = buildStoryScene(world, this.profile, this.agent.activeDocument, this.questStats, {
       dnd: Boolean(this.overlay.settings?.dnd),
-      pipelineCounts: this.pipelineCounts
+      pipelineCounts: this.pipelineCounts,
+      loopStatus: this.loopStatus
     });
 
     this.storyLevelEl.textContent = `Lv.${scene.lv.level} · ${this.questStats.appliedCount || 0} Applied`;
@@ -1131,6 +1139,17 @@ export class BottomDock {
   async runStoryChoice(actionId) {
     if (actionId === 'upload_cv') {
       this.fileInput.click();
+      return;
+    }
+    if (actionId === 'quests_menu') {
+      this.togglePanel('quests');
+      return;
+    }
+    if (actionId === 'stop_loop') {
+      const msg = this.agent.loopController?.stopLoop?.() || 'Loop stopped.';
+      this.renderStoryHud();
+      if (this.activePanel === 'quests') this.renderPanel();
+      this.overlay.spawnBubble?.(msg, { duration: 2000 });
       return;
     }
     if (this.runningChoice) return;
@@ -1521,6 +1540,10 @@ export class BottomDock {
 
   _renderQuestsPanel() {
     const isDnd = Boolean(this.overlay.settings?.dnd);
+    const settings = this.overlay.settings || {};
+    const loopSt = this.agent.loopController?.getStatus?.() || { running: false };
+    const siteKnow = classifyWebsiteKnowledge(window.location.href, document);
+
     const header = document.createElement('div');
     header.className = 'panel-top';
     const title = document.createElement('span');
@@ -1531,7 +1554,7 @@ export class BottomDock {
     actions.style.gap = '6px';
     const dndTabsBtn = document.createElement('button');
     dndTabsBtn.className = 'dnd-toggle-pill';
-    const dndCount = Array.isArray(this.overlay.settings?.dndTabIds) ? this.overlay.settings.dndTabIds.length : 0;
+    const dndCount = Array.isArray(settings.dndTabIds) ? settings.dndTabIds.length : 0;
     if (dndCount > 0 || isDnd) dndTabsBtn.classList.add('active');
     dndTabsBtn.textContent = dndCount > 0 ? `DND Tabs (${dndCount})` : 'Select DND Tabs';
     dndTabsBtn.onclick = () => this.togglePanel('tabs');
@@ -1543,6 +1566,77 @@ export class BottomDock {
     actions.append(dndTabsBtn, cvBtn);
     header.append(title, actions);
     this.panel.appendChild(header);
+
+    // Active Continuous Loop Banner + Stop Button
+    if (loopSt.running) {
+      const bar = document.createElement('div');
+      bar.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:10px;background:rgba(37,99,235,0.22);border:1px solid rgba(96,165,250,0.45);margin-bottom:8px;';
+      const info = document.createElement('span');
+      info.style.cssText = 'font-size:11px;font-weight:600;color:var(--glass-text);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+      info.textContent = `● ${loopSt.stateText || `${loopSt.label} (${loopSt.count})`}`;
+      const stopBtn = document.createElement('button');
+      stopBtn.className = 'dnd-toggle-pill active';
+      stopBtn.textContent = 'Stop Loop';
+      stopBtn.onclick = () => this.runStoryChoice('stop_loop');
+      bar.append(info, stopBtn);
+      this.panel.appendChild(bar);
+    }
+
+    // Smart Passive Watchers Toggles (YouTube Ad Skip, Shorts/Reels Scroll, Popups, Ask Meeting)
+    const watchLbl = document.createElement('div');
+    watchLbl.className = 'sec-label';
+    watchLbl.textContent = 'Smart Watchers (Always-On Auto Behaviors)';
+    const watchRow = document.createElement('div');
+    watchRow.className = 'opt-row';
+    const watcherDefs = [
+      { key: 'autoSkipAds', label: 'Skip YT Ads', def: true },
+      { key: 'autoScrollShorts', label: 'Auto-Scroll Shorts/Reels', def: false },
+      { key: 'autoClearPopups', label: 'Auto-Clear Popups', def: false },
+      { key: 'autoProposeMeeting', label: 'Ask Meeting in Replies', def: true }
+    ];
+    for (const w of watcherDefs) {
+      const enabled = w.def ? settings[w.key] !== false : Boolean(settings[w.key]);
+      const pill = document.createElement('button');
+      pill.className = `opt-btn${enabled ? ' active' : ''}`;
+      pill.textContent = `${enabled ? '✓ ' : ''}${w.label}`;
+      pill.onclick = () => {
+        this.overlay.updateSettings({ [w.key]: !enabled });
+        this.renderPanel();
+      };
+      watchRow.appendChild(pill);
+    }
+    this.panel.append(watchLbl, watchRow);
+
+    // Site-Specific Playbook ("Right Here on YouTube / LinkedIn / Inbox")
+    if (siteKnow?.suggestedActions?.length) {
+      const siteLbl = document.createElement('div');
+      siteLbl.className = 'sec-label';
+      siteLbl.textContent = `Right Here · ${siteKnow.label}`;
+      const siteGrid = document.createElement('div');
+      siteGrid.className = 'quest-grid';
+      for (const act of siteKnow.suggestedActions) {
+        const b = document.createElement('button');
+        b.className = 'quest-card-btn';
+        if (loopSt.running && loopSt.id === act.id) b.style.borderColor = '#60a5fa';
+        b.textContent = act.label;
+        b.onclick = () => {
+          if (act.id === 'toggle_shorts_loop') {
+            this.overlay.updateSettings({ autoScrollShorts: !settings.autoScrollShorts });
+            this.renderPanel();
+            return;
+          }
+          if (act.id === 'toggle_skip_ads') {
+            this.overlay.updateSettings({ autoSkipAds: !(settings.autoSkipAds !== false) });
+            this.renderPanel();
+            return;
+          }
+          this.togglePanel('quests');
+          this.runStoryChoice(act.id);
+        };
+        siteGrid.appendChild(b);
+      }
+      this.panel.append(siteLbl, siteGrid);
+    }
 
     // Job Application States Row
     const counts = this.pipelineCounts || DEFAULT_PIPELINE_COUNTS;
@@ -1569,8 +1663,10 @@ export class BottomDock {
       for (const item of items) {
         const b = document.createElement('button');
         b.className = 'quest-card-btn';
+        const isActiveLoop = loopSt.running && loopSt.id === item.id;
+        if (isActiveLoop) b.style.borderColor = '#60a5fa';
         const nameSpan = document.createElement('span');
-        nameSpan.textContent = item.label;
+        nameSpan.textContent = isActiveLoop ? `● ${item.label}` : item.label;
         b.appendChild(nameSpan);
         if (isDnd && item.supportsDnd) {
           const badge = document.createElement('span');

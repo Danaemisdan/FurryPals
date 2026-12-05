@@ -1,5 +1,5 @@
 export const DEFAULT_SETTINGS = {
-  settingsVersion: 6,
+  settingsVersion: 7,
   enabled: true,
   dockOpen: true,
   species: 'cat',        // 'cat' | 'dog' | 'shiba' | 'hamster' | 'bunny' | 'capybara' | 'parrot' | 'frog' | 'axolotl' | 'panda'
@@ -13,6 +13,11 @@ export const DEFAULT_SETTINGS = {
   autoDodge: true,
   followAcrossTabs: true,
   soundEnabled: true,
+  autoSkipAds: true,
+  autoScrollShorts: false,
+  autoClearPopups: false,
+  autoProposeMeeting: true,
+  replyTone: 'friendly', // 'friendly' | 'concise' | 'formal'
   dnd: false,
   dndTabIds: []
 };

@@ -1783,6 +1783,15 @@ if (!window.__PAWPLY_INSTANCE__) {
             this.walkTargetX = null;
             animState = 'sit';
           }
+
+          // Always-on Smart Watchers (Auto-Skip YouTube Ads, Auto-Scroll Shorts/Reels, Auto-Clear Popups)
+          if (!this.studioMode && !this.docMode && !this.busyScripted) {
+            this._watcherTimer = (this._watcherTimer ?? 0.9) - dt;
+            if (this._watcherTimer <= 0) {
+              this._watcherTimer = 0.9;
+              this.dock?.agent?.loopController?.tickWatchers?.(this.settings, this.isTabDnd())?.catch?.(() => {});
+            }
+          }
         }
 
         // Strict final safety clamp unless inside Studio or stepping through a portal

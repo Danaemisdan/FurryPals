@@ -6,12 +6,29 @@ import { parseAndBifurcateTask, classifyStep } from './task-parser.js';
 import { planGoalWithSkillsAndAI, executeSkillStep, waitForPageReady, extractCleanSearchQuery } from './agent-skills.js';
 import { triggerHoverOnElement } from './world-model.js';
 import { awardQuestXP, upsertJobRecord } from './story-quest-engine.js';
+import { AgentLoopController } from './loop-engine.js';
+import { findAdSkipTarget, detectBlockingPopup } from './site-knowledge.js';
 
 export class PetAgentRunner {
   constructor(overlay) {
     this.overlay = overlay;
     this.showBoxes = false;
     this.activeDocument = null;
+    this.loopListeners = new Set();
+    this.loopController = new AgentLoopController({
+      overlay,
+      runner: this,
+      onStatusChange: (status) => {
+        for (const fn of this.loopListeners) {
+          try { fn(status); } catch (_) {}
+        }
+      }
+    });
+  }
+
+  onLoopStatusChange(cb) {
+    if (typeof cb === 'function') this.loopListeners.add(cb);
+    return () => this.loopListeners.delete(cb);
   }
 
   setActiveDocument(doc) {
@@ -233,6 +250,62 @@ export class PetAgentRunner {
   async executeStoryAction(actionId, profile) {
     const activeProf = profile || this.activeDocument?.profile || null;
     const isDnd = Boolean(this.overlay.settings?.dnd);
+
+    if (actionId === 'watch_reply_loop' || actionId === 'auto_apply_loop' || actionId === 'youtube_chill_loop') {
+      return this.loopController.startLoop(actionId, activeProf);
+    }
+
+    if (actionId === 'stop_loop') {
+      return this.loopController.stopLoop();
+    }
+
+    if (actionId === 'quests_menu') {
+      this.overlay.dock?.togglePanel?.('quests');
+      return '';
+    }
+
+    if (actionId === 'reply_all_now') {
+      const res = await this.loopController.runSingleReplyPass(activeProf, this.overlay?.settings || {});
+      if (res?.replied) return `+15 XP! Replied to ${res.sender}: "${res.replyText}"`;
+      if (res?.openedUnread) return `Opened unread conversation with ${res.sender} — tap Reply Again or start Watch & Reply Loop!`;
+      return 'No new unread or incoming messages spotted on this page right now.';
+    }
+
+    if (actionId === 'skip_ad_now') {
+      const adHit = findAdSkipTarget(document, this.overlay?.host);
+      if (adHit?.el) {
+        await this.overlay.jumpToElement(adHit.el, { clickOnLand: true, allowScroll: false, bubble: 'skipped ad!' });
+        await awardQuestXP(5, 'actionsCount', 'Skipped video ad');
+        return `+5 XP! Clicked "${adHit.label}".`;
+      }
+      return 'No skippable ad visible right now (Auto-Skip Ads watcher is already active!).';
+    }
+
+    if (actionId === 'clear_popup_now') {
+      const pop = detectBlockingPopup(document, this.overlay?.host);
+      if (!pop) return 'No blocking popups spotted on this screen.';
+      if (pop.kind === 'human_gate') {
+        return 'Verification / 2FA / CAPTCHA modal detected — solve this step manually once.';
+      }
+      if (pop.actionEl) {
+        await this.overlay.jumpToElement(pop.actionEl, { clickOnLand: true, allowScroll: false, bubble: pop.label || 'cleared popup!' });
+        await awardQuestXP(5, 'actionsCount', `Dismissed ${pop.label}`);
+        return `+5 XP! Cleared popup via "${pop.label}".`;
+      }
+      return 'Popup detected, no safe dismiss button found.';
+    }
+
+    if (actionId === 'toggle_skip_ads') {
+      const next = !(this.overlay.settings?.autoSkipAds !== false);
+      this.overlay.updateSettings({ autoSkipAds: next });
+      return `Auto-Skip Ads is now ${next ? 'ON' : 'OFF'}.`;
+    }
+
+    if (actionId === 'toggle_shorts_loop') {
+      const next = !this.overlay.settings?.autoScrollShorts;
+      this.overlay.updateSettings({ autoScrollShorts: next });
+      return `Auto-Scroll Shorts & Reels is now ${next ? 'ON' : 'OFF'}.`;
+    }
 
     if (actionId === 'start_applying') {
       this.getWorld(true);

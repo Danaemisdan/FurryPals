@@ -2,6 +2,7 @@
 // into dynamic 1-click Story Choices with RPG XP, Levels, and Applied Counters.
 
 import { inspectDomCheckpoints } from './dom-checkpoints.js';
+import { classifyWebsiteKnowledge } from './site-knowledge.js';
 
 const LEVEL_TITLES = [
   'Intern Pup',
@@ -132,10 +133,12 @@ export async function awardQuestXP(deltaXp, statKey = 'actionsCount', lastAction
 export function buildStoryScene(world, profile, activeDocument, stats = DEFAULT_QUEST_STATS, opts = {}) {
   const map = world?.intentMap || [];
   const screen = world?.screen || { where: 'this page', siteCategory: 'Web Application', headings: [] };
+  const siteKnow = classifyWebsiteKnowledge(typeof window !== 'undefined' ? window.location.href : '', typeof document !== 'undefined' ? document : null);
   const cp = inspectDomCheckpoints(map, screen);
   const hasResume = Boolean(profile || activeDocument?.profile);
   const lv = getLevelInfo(stats.xp);
   const dnd = Boolean(opts?.dnd);
+  const loopStatus = opts?.loopStatus || null;
   const counts = opts?.pipelineCounts || DEFAULT_PIPELINE_COUNTS;
 
   const stageTitle = (screen.headings?.[0] || screen.where || 'this page').slice(0, 34);
@@ -143,7 +146,16 @@ export function buildStoryScene(world, profile, activeDocument, stats = DEFAULT_
   let stageBadge = dnd ? 'DND QUIET' : 'ROAM';
   let questLine = dnd
     ? `DND active on ${screen.where} — runs in background tabs without stealing focus.`
-    : `${screen.where} — Pick an action or Start Applying!`;
+    : `${screen.where} — Pick an action or open Automations!`;
+
+  if (loopStatus?.running) {
+    stageBadge = 'LOOP ACTIVE';
+    questLine = loopStatus.stateText || `${loopStatus.label} (${loopStatus.count || 0})...`;
+    choices.push({ id: 'stop_loop', label: 'Stop Loop', primary: true, xp: 0 });
+    choices.push({ id: 'quests_menu', label: 'Automations', xp: 0 });
+    choices.push({ id: 'clear_popup_now', label: 'Clear Popup', xp: 5 });
+    return { stageBadge, questLine, choices: choices.slice(0, 4), cp, hasResume, lv, siteKnow };
+  }
 
   // Priority 1: Auth / Login Gates (auto-fills email, handles Chrome Autofill or Google Sign-In)
   if (cp.stage === 'login_form' || cp.stage === 'auth_gate') {
@@ -203,6 +215,20 @@ export function buildStoryScene(world, profile, activeDocument, stats = DEFAULT_
     choices.push({ id: 'start_applying', label: dnd ? 'Apply in BG' : 'Start Applying', primary: hasResume, xp: 25 });
     choices.push({ id: 'check_replies', label: 'Check Replies', xp: 12 });
     choices.push({ id: 'next_job', label: 'Next Job', xp: 10 });
+  } else if (siteKnow.siteId === 'youtube_shorts' || siteKnow.siteId === 'instagram_reels' || siteKnow.siteId === 'tiktok') {
+    stageBadge = 'SHORTS / REELS';
+    questLine = `${siteKnow.label} — Auto-scroll when clip finishes & auto-skip ads!`;
+    choices.push({ id: 'youtube_chill_loop', label: 'Auto-Scroll Loop', primary: true, xp: 10 });
+    choices.push({ id: 'toggle_shorts_loop', label: 'Toggle Shorts', xp: 0 });
+    choices.push({ id: 'clear_popup_now', label: 'Clear Popup', xp: 5 });
+    choices.push({ id: 'media_toggle', label: 'Play / Pause', xp: 5 });
+  } else if (siteKnow.siteId === 'youtube') {
+    stageBadge = 'YOUTUBE';
+    questLine = `On YouTube — Watching for Skip Ad & clearing promo popups automatically!`;
+    choices.push({ id: 'skip_ad_now', label: 'Skip Ad Now', primary: true, xp: 5 });
+    choices.push({ id: 'youtube_chill_loop', label: 'Ad + Scroll Loop', xp: 10 });
+    choices.push({ id: 'clear_popup_now', label: 'Clear Popup', xp: 5 });
+    choices.push({ id: 'media_toggle', label: 'Play / Pause', xp: 5 });
   } else if (
     world?.videos?.length > 0
     && (screen.siteCategory === 'Video / Media Player'
@@ -213,15 +239,15 @@ export function buildStoryScene(world, profile, activeDocument, stats = DEFAULT_
     const v = world.videos[0];
     questLine = `${v.paused ? 'Paused' : 'Playing'}${v.title ? ` "${v.title.slice(0, 26)}"` : ' video'} — Control or Apply!`;
     choices.push({ id: 'media_toggle', label: v.paused ? 'Play Video' : 'Pause Video', primary: true, xp: 8 });
-    choices.push({ id: 'start_applying', label: dnd ? 'Apply in BG' : 'Start Applying', xp: 15 });
-    choices.push({ id: 'check_replies', label: 'Check Replies', xp: 12 });
+    choices.push({ id: 'skip_ad_now', label: 'Skip Ad', xp: 5 });
+    choices.push({ id: 'clear_popup_now', label: 'Clear Popup', xp: 5 });
     choices.push({ id: 'open_tabs_panel', label: 'Tabs', xp: 0 });
-  } else if (screen.siteCategory === 'Messaging / Chat App' || (world?.chatMessages?.length > 0 && screen.siteCategory !== 'Social Feed / Community')) {
-    stageBadge = 'INBOX / CHAT';
-    questLine = `${screen.where} — Scan recruiter replies, summarize chat, or Apply!`;
-    choices.push({ id: 'check_replies', label: 'Scan Replies', primary: true, xp: 12 });
-    choices.push({ id: 'read_screen', label: 'Summarize Chat', xp: 8 });
-    choices.push({ id: 'start_applying', label: dnd ? 'Apply in BG' : 'Start Applying', xp: 15 });
+  } else if (siteKnow.supportsReplies || screen.siteCategory === 'Messaging / Chat App' || (world?.chatMessages?.length > 0 && screen.siteCategory !== 'Social Feed / Community')) {
+    stageBadge = 'INBOX / REPLY';
+    questLine = `${screen.where} — Watch incoming replies & propose meetings in a loop!`;
+    choices.push({ id: 'watch_reply_loop', label: 'Watch & Reply (Loop)', primary: true, xp: 15 });
+    choices.push({ id: 'reply_all_now', label: 'Reply Once', xp: 12 });
+    choices.push({ id: 'check_replies', label: 'Scan Signals', xp: 10 });
     choices.push({ id: 'open_tabs_panel', label: 'Tabs', xp: 0 });
   } else {
     stageBadge = dnd ? 'DND QUIET' : 'READY';
@@ -229,19 +255,24 @@ export function buildStoryScene(world, profile, activeDocument, stats = DEFAULT_
       ? `DND active · ${counts.applying} applying · ${counts.awaiting_reply} waiting reply`
       : (hasResume
         ? `Lv.${lv.level} ${lv.title} · ${counts.awaiting_reply} waiting reply — Ready!`
-        : `On ${screen.where} — Equip CV or Start Applying!`);
-    choices.push({ id: hasResume ? 'start_applying' : 'upload_cv', label: hasResume ? (dnd ? 'Apply in BG' : 'Start Applying') : 'Equip CV', primary: true, xp: 20 });
-    choices.push({ id: 'check_replies', label: 'Check Replies', xp: 12 });
-    choices.push({ id: 'extract_contacts', label: 'Contacts', xp: 8 });
+        : `On ${screen.where} — Equip CV or Launch Automations!`);
+    choices.push({ id: hasResume ? 'auto_apply_loop' : 'upload_cv', label: hasResume ? 'Auto-Apply Loop' : 'Equip CV', primary: true, xp: 20 });
+    choices.push({ id: 'watch_reply_loop', label: 'Reply Loop', xp: 15 });
+    choices.push({ id: 'clear_popup_now', label: 'Clear Popup', xp: 5 });
     choices.push({ id: 'open_tabs_panel', label: 'Tabs', xp: 0 });
   }
 
-  return { stageBadge, questLine, choices: choices.slice(0, 4), cp, hasResume, lv };
+  return { stageBadge, questLine, choices: choices.slice(0, 4), cp, hasResume, lv, siteKnow };
 }
 
 export const AUTOMATIONS_REGISTRY = [
+  // Continuous Autonomous Loops
+  { id: 'watch_reply_loop', category: 'loops', label: 'Watch & Reply DMs (Loop)', supportsDnd: false },
+  { id: 'auto_apply_loop', category: 'loops', label: 'Auto-Apply Jobs (Loop)', supportsDnd: true },
+  { id: 'youtube_chill_loop', category: 'loops', label: 'Ad Skip + Shorts Loop', supportsDnd: false },
+  { id: 'reply_all_now', category: 'loops', label: 'Reply Unread + Ask Meeting', supportsDnd: false },
   // Job Applying & Platform Reply States
-  { id: 'start_applying', category: 'job_applying', label: 'Start Applying (Auto)', supportsDnd: true },
+  { id: 'start_applying', category: 'job_applying', label: 'Start Applying (1-Click)', supportsDnd: true },
   { id: 'next_job', category: 'job_applying', label: 'Next Unapplied Job', supportsDnd: false },
   { id: 'check_replies', category: 'job_applying', label: 'Scan Platform Replies', supportsDnd: true },
   { id: 'mark_waiting', category: 'job_applying', label: 'Mark Waiting Reply', supportsDnd: false },
@@ -255,6 +286,8 @@ export const AUTOMATIONS_REGISTRY = [
   { id: 'smart_login', category: 'account_tabs', label: 'Smart Login / Google', supportsDnd: false },
   { id: 'open_playground', category: 'account_tabs', label: 'Open Job Playground', supportsDnd: false },
   // Screen & Small Automations
+  { id: 'skip_ad_now', category: 'screen_tools', label: 'Skip Video Ad Now', supportsDnd: false },
+  { id: 'clear_popup_now', category: 'screen_tools', label: 'Clear Blocking Popup', supportsDnd: false },
   { id: 'extract_contacts', category: 'screen_tools', label: 'Extract Emails & Links', supportsDnd: false },
   { id: 'read_screen', category: 'screen_tools', label: 'Summarize Page', supportsDnd: false },
   { id: 'media_toggle', category: 'screen_tools', label: 'Play / Pause Media', supportsDnd: false },
@@ -275,9 +308,10 @@ export function getAutomationCatalog() {
   const byCategory = (cat) => AUTOMATIONS_REGISTRY.filter((a) => a.category === cat);
   return {
     sections: [
+      { id: 'loops', title: 'Autonomous Loops (Run Continuously)', items: byCategory('loops') },
       { id: 'job_applying', title: 'Job Pipeline & Replies', items: byCategory('job_applying') },
       { id: 'account_tabs', title: 'Tabs & Auth', items: byCategory('account_tabs') },
-      { id: 'screen_tools', title: 'Screen Automations', items: byCategory('screen_tools') }
+      { id: 'screen_tools', title: 'Screen & Site Smartness', items: byCategory('screen_tools') }
     ],
     jobQuests: byCategory('job_applying'),
     smallAutomations: [...byCategory('account_tabs'), ...byCategory('screen_tools')]
