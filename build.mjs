@@ -138,7 +138,8 @@ const ctx = await esbuild.context({
 const webCtx = await esbuild.context({
   entryPoints: {
     app: 'website/src/main.js',
-    'jobs-app': 'website/src/jobs-main.js'
+    'jobs-app': 'website/src/jobs-main.js',
+    'portal-autofill': 'src/shared/ats-portal-autofill.js'
   },
   outdir: 'website',
   bundle: true,

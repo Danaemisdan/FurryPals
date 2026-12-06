@@ -122042,7 +122042,75 @@ ${xrefOffset}
       isLive: true
     }));
   }
-  async function fetchLiveAtsJobs() {
+  function getConfiguredWorkerUrl() {
+    if (typeof window === "undefined") return "";
+    try {
+      const qp = new URLSearchParams(window.location.search).get("worker");
+      if (qp && /^https?:\/\//i.test(qp)) {
+        localStorage.setItem("pawplyWorkerUrl", qp.replace(/\/+$/, ""));
+      }
+      return String(window.__PAWPLY_WORKER_URL__ || localStorage.getItem("pawplyWorkerUrl") || "").replace(/\/+$/, "");
+    } catch {
+      return "";
+    }
+  }
+  async function fetchWorkerJobs({ query = "", location = "", country = "in", workerUrl = getConfiguredWorkerUrl() } = {}) {
+    if (!workerUrl) return [];
+    const u = new URL(`${workerUrl}/api/jobs`);
+    if (query) u.searchParams.set("q", query);
+    if (location) u.searchParams.set("location", location);
+    if (country) u.searchParams.set("country", country);
+    const data = await fetchJson(u.toString(), 4800);
+    return Array.isArray(data?.jobs) ? data.jobs : [];
+  }
+  async function dispatchResendEmailApply({
+    workerUrl = getConfiguredWorkerUrl(),
+    toEmail,
+    candidateName,
+    candidateEmail,
+    candidatePhone,
+    jobTitle,
+    company,
+    jobId,
+    coverNote,
+    resumePdf
+  } = {}) {
+    if (!workerUrl || !toEmail) {
+      return { ok: false, skipped: true, reason: !workerUrl ? "NO_WORKER_URL" : "NO_RECRUITER_EMAIL" };
+    }
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 9e3) : null;
+    try {
+      const res = await fetch(`${workerUrl}/api/apply-email`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        signal: ctrl?.signal,
+        body: JSON.stringify({
+          toEmail,
+          candidateName,
+          candidateEmail,
+          candidatePhone,
+          jobTitle,
+          company,
+          jobId,
+          coverNote,
+          resumePdf: resumePdf?.base64 || resumePdf?.dataUrl ? {
+            fileName: resumePdf.fileName || "resume.pdf",
+            mimeType: resumePdf.mimeType || "application/pdf",
+            base64: resumePdf.base64 || String(resumePdf.dataUrl).split(",")[1] || ""
+          } : null
+        })
+      });
+      const payload = await res.json().catch(() => ({}));
+      return { ok: Boolean(res.ok && payload?.ok), ...payload };
+    } catch (err) {
+      return { ok: false, error: String(err?.message || err) };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+  async function fetchLiveAtsJobs(options = {}) {
+    const workerUrl = options.workerUrl || getConfiguredWorkerUrl();
     const tasks = [
       ...GREENHOUSE_BOARDS.map(fetchGreenhouseBoard),
       ...LEVER_BOARDS.map(fetchLeverBoard),
@@ -122051,6 +122119,7 @@ ${xrefOffset}
       fetchRemotiveJobs(),
       fetchArbeitnowJobs(),
       fetchJobicyJobs(),
+      ...workerUrl ? [fetchWorkerJobs({ ...options, workerUrl })] : [],
       fetchJson("/data/jobs.json", 1800).then((d) => Array.isArray(d?.jobs) ? d.jobs : [])
     ];
     const settled = await Promise.allSettled(tasks);
@@ -123340,13 +123409,45 @@ ${xrefOffset}
       inspectorBody.appendChild(actions);
       inspectorModal.classList.add("open");
     }
+    const liveHumanBanner = document.getElementById("live-apply-human-banner");
+    const liveHumanMsg = document.getElementById("live-apply-human-msg");
+    const liveHumanDoneBtn = document.getElementById("live-apply-human-done-btn");
+    let pendingHumanResolve = null;
+    function showCuteHumanPause(message) {
+      const cuteText = message || "Ooh, quick human check! Tap this box for me pls \u2665";
+      if (liveHumanMsg) liveHumanMsg.textContent = cuteText;
+      if (liveHumanBanner) liveHumanBanner.style.display = "block";
+      pet.setMood("idle", cuteText);
+      return new Promise((resolve) => {
+        pendingHumanResolve = resolve;
+        if (liveHumanDoneBtn) {
+          liveHumanDoneBtn.onclick = () => {
+            if (liveHumanBanner) liveHumanBanner.style.display = "none";
+            const fn = pendingHumanResolve;
+            pendingHumanResolve = null;
+            if (fn) fn("completed");
+          };
+        }
+      });
+    }
+    function handlePortalBridgeEvent(detail) {
+      if (!detail || detail.type !== "PAWPLY_HUMAN_NEEDED") return;
+      const cuteMsg = detail.message || "Ooh, quick human check! Tap this box for me pls \u2665";
+      if (liveHumanMsg) liveHumanMsg.textContent = cuteMsg;
+      if (liveHumanBanner) liveHumanBanner.style.display = "block";
+      pet.setMood("idle", cuteMsg);
+    }
+    window.addEventListener("pawply:native-portal-event", (e) => handlePortalBridgeEvent(e.detail));
+    window.addEventListener("pawply:portal-event", (e) => handlePortalBridgeEvent(e.detail));
     async function animateLiveFormFill(job, packet, indexNum, totalBatch) {
+      if (liveHumanBanner) liveHumanBanner.style.display = "none";
       document.getElementById("live-apply-step").textContent = `\u{1F43E} Pet Applying ${indexNum} of ${totalBatch}`;
       document.getElementById("live-apply-company").textContent = `${job.company} \xB7 ${job.source}`;
       document.getElementById("live-apply-match").textContent = `${job.match.score}% Match`;
       document.getElementById("live-apply-role").textContent = job.title;
       document.getElementById("live-apply-loc").textContent = job.location;
-      document.getElementById("live-apply-ext-link").href = buildPrefilledApplyUrl(job, profile);
+      const prefilledUrl = buildPrefilledApplyUrl(job, profile);
+      document.getElementById("live-apply-ext-link").href = prefilledUrl;
       const statusEl = document.getElementById("live-apply-status");
       statusEl.style.color = "#2563eb";
       statusEl.textContent = `Inspecting ${job.company} ATS fields...`;
@@ -123380,10 +123481,55 @@ ${xrefOffset}
         item.div.classList.remove("filling");
         item.div.classList.add("filled");
       }
+      const workerUrl = getConfiguredWorkerUrl();
+      if (packet.applyEmail && workerUrl) {
+        statusEl.textContent = `Sending application via apply@furrypals.xyz \u2192 ${packet.applyEmail}...`;
+        const mailRes = await dispatchResendEmailApply({
+          workerUrl,
+          toEmail: packet.applyEmail,
+          candidateName: profile?.name || "Candidate",
+          candidateEmail: profile?.email || "",
+          candidatePhone: profile?.phone || "",
+          jobTitle: job.title,
+          company: job.company,
+          jobId: job.id,
+          coverNote: packet.coverPitch,
+          resumePdf: savedPdf
+        });
+        if (mailRes.ok) {
+          statusEl.style.color = "#059669";
+          statusEl.textContent = `Emailed ${packet.applyEmail} from apply@furrypals.xyz \u2713`;
+          pet.spawnHeart(2);
+          pet.setMood("celebrate", `Sent real mail to ${job.company}! \u2713`);
+          await new Promise((r) => setTimeout(r, 280));
+          return;
+        }
+      }
+      if (window.PawplyNativeBridge?.isNative?.() && prefilledUrl && prefilledUrl !== "#") {
+        statusEl.textContent = `Opening real ${job.company} portal in mobile WebView...`;
+        const nativeRes = await window.PawplyNativeBridge.openPortal({
+          applyUrl: prefilledUrl,
+          profile,
+          prefs,
+          savedPdf,
+          coverPitch: packet.coverPitch
+        });
+        if (nativeRes?.pausedFor) {
+          await showCuteHumanPause(nativeRes.message);
+        }
+        if (nativeRes?.ok) {
+          statusEl.style.color = "#059669";
+          statusEl.textContent = `Filled real ${job.company} WebView form (${nativeRes.filledCount || packet.fieldCount} fields) \u2713`;
+          pet.spawnHeart(2);
+          pet.setMood("celebrate", `WebView filled ${job.company}! \u2713`);
+          await new Promise((r) => setTimeout(r, 240));
+          return;
+        }
+      }
       statusEl.style.color = "#059669";
-      statusEl.textContent = `Submitted #${indexNum} to ${job.company} (${packet.fieldCount} fields) \u2713`;
+      statusEl.textContent = `Prepared #${indexNum} for ${job.company} (${packet.fieldCount} fields) \u2713`;
       pet.spawnHeart(2);
-      pet.setMood("celebrate", `Submitted to ${job.company}! \u2713`);
+      pet.setMood("celebrate", `Prepared packet for ${job.company}! \u2713`);
       await new Promise((r) => setTimeout(r, 280));
     }
     async function runOneByOneAutoApply() {

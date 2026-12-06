@@ -1,0 +1,25 @@
+{
+  "appId": "xyz.furrypals.app",
+  "appName": "FurryPals",
+  "webDir": "../website",
+  "server": {
+    "url": "https://www.furrypals.xyz/jobs",
+    "cleartext": false,
+    "allowNavigation": [
+      "www.furrypals.xyz",
+      "*.furrypals.xyz",
+      "boards.greenhouse.io",
+      "job-boards.greenhouse.io",
+      "jobs.lever.co",
+      "jobs.ashbyhq.com",
+      "jobs.smartrecruiters.com",
+      "*.myworkdayjobs.com"
+    ]
+  },
+  "ios": {
+    "contentInset": "automatic"
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}

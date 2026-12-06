@@ -19,6 +19,8 @@ import {
 } from './mobile-quota.js';
 import {
   fetchLiveAtsJobs,
+  getConfiguredWorkerUrl,
+  dispatchResendEmailApply,
   inspectAndPrepareAtsPayload,
   scoreMobileJobPriority,
   doesJobMatchLocation,
@@ -1144,14 +1146,49 @@ class FloatingScreenPet {
     inspectorModal.classList.add('open');
   }
 
+  const liveHumanBanner = document.getElementById('live-apply-human-banner');
+  const liveHumanMsg = document.getElementById('live-apply-human-msg');
+  const liveHumanDoneBtn = document.getElementById('live-apply-human-done-btn');
+  let pendingHumanResolve = null;
+
+  function showCuteHumanPause(message) {
+    const cuteText = message || 'Ooh, quick human check! Tap this box for me pls ♥';
+    if (liveHumanMsg) liveHumanMsg.textContent = cuteText;
+    if (liveHumanBanner) liveHumanBanner.style.display = 'block';
+    pet.setMood('idle', cuteText);
+    return new Promise((resolve) => {
+      pendingHumanResolve = resolve;
+      if (liveHumanDoneBtn) {
+        liveHumanDoneBtn.onclick = () => {
+          if (liveHumanBanner) liveHumanBanner.style.display = 'none';
+          const fn = pendingHumanResolve;
+          pendingHumanResolve = null;
+          if (fn) fn('completed');
+        };
+      }
+    });
+  }
+
+  function handlePortalBridgeEvent(detail) {
+    if (!detail || detail.type !== 'PAWPLY_HUMAN_NEEDED') return;
+    const cuteMsg = detail.message || 'Ooh, quick human check! Tap this box for me pls ♥';
+    if (liveHumanMsg) liveHumanMsg.textContent = cuteMsg;
+    if (liveHumanBanner) liveHumanBanner.style.display = 'block';
+    pet.setMood('idle', cuteMsg);
+  }
+  window.addEventListener('pawply:native-portal-event', (e) => handlePortalBridgeEvent(e.detail));
+  window.addEventListener('pawply:portal-event', (e) => handlePortalBridgeEvent(e.detail));
+
   // Smooth 60fps Animated Live Company Application Form Sheet while Pet applies 1-by-1!
   async function animateLiveFormFill(job, packet, indexNum, totalBatch) {
+    if (liveHumanBanner) liveHumanBanner.style.display = 'none';
     document.getElementById('live-apply-step').textContent = `🐾 Pet Applying ${indexNum} of ${totalBatch}`;
     document.getElementById('live-apply-company').textContent = `${job.company} · ${job.source}`;
     document.getElementById('live-apply-match').textContent = `${job.match.score}% Match`;
     document.getElementById('live-apply-role').textContent = job.title;
     document.getElementById('live-apply-loc').textContent = job.location;
-    document.getElementById('live-apply-ext-link').href = buildPrefilledApplyUrl(job, profile);
+    const prefilledUrl = buildPrefilledApplyUrl(job, profile);
+    document.getElementById('live-apply-ext-link').href = prefilledUrl;
 
     const statusEl = document.getElementById('live-apply-status');
     statusEl.style.color = '#2563eb';
@@ -1192,10 +1229,57 @@ class FloatingScreenPet {
       item.div.classList.add('filled');
     }
 
+    const workerUrl = getConfiguredWorkerUrl();
+    if (packet.applyEmail && workerUrl) {
+      statusEl.textContent = `Sending application via apply@furrypals.xyz → ${packet.applyEmail}...`;
+      const mailRes = await dispatchResendEmailApply({
+        workerUrl,
+        toEmail: packet.applyEmail,
+        candidateName: profile?.name || 'Candidate',
+        candidateEmail: profile?.email || '',
+        candidatePhone: profile?.phone || '',
+        jobTitle: job.title,
+        company: job.company,
+        jobId: job.id,
+        coverNote: packet.coverPitch,
+        resumePdf: savedPdf
+      });
+      if (mailRes.ok) {
+        statusEl.style.color = '#059669';
+        statusEl.textContent = `Emailed ${packet.applyEmail} from apply@furrypals.xyz ✓`;
+        pet.spawnHeart(2);
+        pet.setMood('celebrate', `Sent real mail to ${job.company}! ✓`);
+        await new Promise((r) => setTimeout(r, 280));
+        return;
+      }
+    }
+
+    if (window.PawplyNativeBridge?.isNative?.() && prefilledUrl && prefilledUrl !== '#') {
+      statusEl.textContent = `Opening real ${job.company} portal in mobile WebView...`;
+      const nativeRes = await window.PawplyNativeBridge.openPortal({
+        applyUrl: prefilledUrl,
+        profile,
+        prefs,
+        savedPdf,
+        coverPitch: packet.coverPitch
+      });
+      if (nativeRes?.pausedFor) {
+        await showCuteHumanPause(nativeRes.message);
+      }
+      if (nativeRes?.ok) {
+        statusEl.style.color = '#059669';
+        statusEl.textContent = `Filled real ${job.company} WebView form (${nativeRes.filledCount || packet.fieldCount} fields) ✓`;
+        pet.spawnHeart(2);
+        pet.setMood('celebrate', `WebView filled ${job.company}! ✓`);
+        await new Promise((r) => setTimeout(r, 240));
+        return;
+      }
+    }
+
     statusEl.style.color = '#059669';
-    statusEl.textContent = `Submitted #${indexNum} to ${job.company} (${packet.fieldCount} fields) ✓`;
+    statusEl.textContent = `Prepared #${indexNum} for ${job.company} (${packet.fieldCount} fields) ✓`;
     pet.spawnHeart(2);
-    pet.setMood('celebrate', `Submitted to ${job.company}! ✓`);
+    pet.setMood('celebrate', `Prepared packet for ${job.company}! ✓`);
     await new Promise((r) => setTimeout(r, 280));
   }
 

@@ -1,0 +1,17 @@
+name = "furrypals-api"
+main = "furrypals-worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+ALLOWED_ORIGIN = "https://www.furrypals.xyz"
+MAIL_FROM = "apply@furrypals.xyz"
+
+# Create D1 DB once: npx wrangler d1 create furrypals-db
+# Run schema:        npx wrangler d1 execute furrypals-db --file=./schema.sql
+# Set secrets:       npx wrangler secret put ADZUNA_APP_ID
+#                    npx wrangler secret put ADZUNA_APP_KEY
+#                    npx wrangler secret put RESEND_API_KEY
+[[d1_databases]]
+binding = "DB"
+database_name = "furrypals-db"
+database_id = "REPLACE_WITH_YOUR_D1_ID"

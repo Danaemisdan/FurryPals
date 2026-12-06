@@ -353,8 +353,83 @@ async function fetchJobicyJobs() {
 
 export { FALLBACK_SNAPSHOT };
 
-export async function fetchLiveAtsJobs() {
-  // Concurrent public API fetch across full Greenhouse + Lever + Ashby + SmartRecruiters + Remotive + Arbeitnow + Jobicy
+/**
+ * Returns the configured Cloudflare Worker base URL (e.g. https://api.furrypals.xyz)
+ * if set via global, query param (?worker=...), or localStorage.
+ */
+export function getConfiguredWorkerUrl() {
+  if (typeof window === 'undefined') return '';
+  try {
+    const qp = new URLSearchParams(window.location.search).get('worker');
+    if (qp && /^https?:\/\//i.test(qp)) {
+      localStorage.setItem('pawplyWorkerUrl', qp.replace(/\/+$/, ''));
+    }
+    return String(window.__PAWPLY_WORKER_URL__ || localStorage.getItem('pawplyWorkerUrl') || '').replace(/\/+$/, '');
+  } catch {
+    return '';
+  }
+}
+
+export async function fetchWorkerJobs({ query = '', location = '', country = 'in', workerUrl = getConfiguredWorkerUrl() } = {}) {
+  if (!workerUrl) return [];
+  const u = new URL(`${workerUrl}/api/jobs`);
+  if (query) u.searchParams.set('q', query);
+  if (location) u.searchParams.set('location', location);
+  if (country) u.searchParams.set('country', country);
+  const data = await fetchJson(u.toString(), 4800);
+  return Array.isArray(data?.jobs) ? data.jobs : [];
+}
+
+export async function dispatchResendEmailApply({
+  workerUrl = getConfiguredWorkerUrl(),
+  toEmail,
+  candidateName,
+  candidateEmail,
+  candidatePhone,
+  jobTitle,
+  company,
+  jobId,
+  coverNote,
+  resumePdf
+} = {}) {
+  if (!workerUrl || !toEmail) {
+    return { ok: false, skipped: true, reason: !workerUrl ? 'NO_WORKER_URL' : 'NO_RECRUITER_EMAIL' };
+  }
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 9000) : null;
+  try {
+    const res = await fetch(`${workerUrl}/api/apply-email`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      signal: ctrl?.signal,
+      body: JSON.stringify({
+        toEmail,
+        candidateName,
+        candidateEmail,
+        candidatePhone,
+        jobTitle,
+        company,
+        jobId,
+        coverNote,
+        resumePdf: (resumePdf?.base64 || resumePdf?.dataUrl) ? {
+          fileName: resumePdf.fileName || 'resume.pdf',
+          mimeType: resumePdf.mimeType || 'application/pdf',
+          base64: resumePdf.base64 || String(resumePdf.dataUrl).split(',')[1] || ''
+        } : null
+      })
+    });
+    const payload = await res.json().catch(() => ({}));
+    return { ok: Boolean(res.ok && payload?.ok), ...payload };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export async function fetchLiveAtsJobs(options = {}) {
+  const workerUrl = options.workerUrl || getConfiguredWorkerUrl();
+  // Concurrent public API fetch across full Greenhouse + Lever + Ashby + SmartRecruiters + Remotive + Arbeitnow + Jobicy (+ Cloudflare Worker Adzuna cache when configured)
   const tasks = [
     ...GREENHOUSE_BOARDS.map(fetchGreenhouseBoard),
     ...LEVER_BOARDS.map(fetchLeverBoard),
@@ -363,6 +438,7 @@ export async function fetchLiveAtsJobs() {
     fetchRemotiveJobs(),
     fetchArbeitnowJobs(),
     fetchJobicyJobs(),
+    ...(workerUrl ? [fetchWorkerJobs({ ...options, workerUrl })] : []),
     fetchJson('/data/jobs.json', 1800).then((d) => (Array.isArray(d?.jobs) ? d.jobs : []))
   ];
 
