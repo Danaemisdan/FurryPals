@@ -1,5 +1,13 @@
 import * as THREE from 'three';
 import { PetRig, configurePetStage } from '../../src/pet-rig.js';
+import {
+  SPECIES_OPTIONS,
+  getCoatsForSpecies,
+  getEyeColorsForSpecies,
+  getHatsForSpecies,
+  sanitizeCustomizationForSpecies,
+  PERSONALITY_LINES
+} from '../../src/config.js';
 import { extractPdfWithPreviews } from '../../src/resume/pdf-parser.js';
 import { parseResumeToProfile } from '../../src/resume/profile-engine.js';
 import {
@@ -19,9 +27,10 @@ import {
 const STORAGE_PROFILE_KEY = 'pawplyMobileProfileV2';
 const STORAGE_PREFS_KEY = 'pawplyMobilePrefsV2';
 const STORAGE_APPLIED_KEY = 'pawplyMobileAppliedV2';
+const STORAGE_PET_KEY = 'pawplyMobilePetCfgV1';
 
 const DEFAULT_PREFS = {
-  location: 'India / Bengaluru',
+  location: 'Hyderabad, India',
   workMode: 'any',
   roleFocus: ['full-stack software engineer'],
   customKeywords: '',
@@ -78,24 +87,37 @@ function suggestFocusFromProfile(profile) {
   return [...new Set(picked)].slice(0, 3);
 }
 
-// 1. Free-Roaming Full-Viewport 3D Screen Pet (Zero Box Frame!)
+// 1. Free-Roaming Full-Viewport 3D Screen Pet w/ Drag, Throw Physics, Wall Bounces & Heart Petting!
 class FloatingScreenPet {
-  constructor() {
+  constructor(initialCfg) {
     this.canvas = document.getElementById('mobile-pet-canvas');
     this.hitbox = document.getElementById('pet-hitbox');
     this.bubble = document.getElementById('pet-bubble');
+    this.fxLayer = document.getElementById('pet-fx-layer');
+
+    this.cfg = sanitizeCustomizationForSpecies(initialCfg || {
+      species: 'cat',
+      coat: 'ginger',
+      hat: 'glasses',
+      eyeColor: 'emerald'
+    });
 
     this.state = 'idle';
     this.anchorEl = null;
     this.anchorRelX = 0.84;
     this.anchorOffsetY = 2;
-    this.pos = { x: window.innerWidth * 0.78, y: 170 };
-    this.target = { x: window.innerWidth * 0.78, y: 170 };
-    this.facingYaw = -0.25;
-    this.stageSize = { w: window.innerWidth || 390, h: window.innerHeight || 844 };
 
-    this.coatMap = { cat: 'ginger', bunny: 'mint', corgi: 'corgi', shiba: 'shiba' };
-    this.hatMap = { cat: 'glasses', bunny: 'leaf', corgi: 'none', shiba: 'none' };
+    this.pos = { x: Math.round((window.innerWidth || 390) * 0.8), y: 184 };
+    this.vel = { x: 0, y: 0 };
+    this.target = { x: this.pos.x, y: this.pos.y };
+    this.dragging = false;
+    this.dragMoved = false;
+    this.freePhysics = false; // active when dragged/thrown/petted until re-anchored
+    this.grounded = true;
+    this.fallStartY = this.pos.y;
+    this.didBigFallQuip = false;
+    this.facingYaw = -0.22;
+    this.stageSize = { w: window.innerWidth || 390, h: window.innerHeight || 844 };
 
     try {
       this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, alpha: true, antialias: true });
@@ -105,21 +127,156 @@ class FloatingScreenPet {
       configurePetStage(this.renderer, this.scene);
 
       this.rig = new PetRig();
-      this.rig.setAppearance('cat', 'ginger', 'glasses', { eyeColor: 'emerald' });
+      this.rig.setAppearance(this.cfg.species, this.cfg.coat, this.cfg.hat, { eyeColor: this.cfg.eyeColor });
       this.scene.add(this.rig.root);
 
       this.updateViewport();
-      window.addEventListener('resize', () => this.updateViewport(), { passive: true });
-
-      this.hitbox.addEventListener('click', () => {
-        this.rig?.triggerSquash?.(0.8, 1.24, 0.8);
-        this.rig?.triggerBark?.(0.5);
-      });
-
+      this._bindInteractions();
       this._animate();
     } catch (_) {
       this.rig = null;
     }
+  }
+
+  _randomLine(kind) {
+    const bank = PERSONALITY_LINES[this.cfg.species] || PERSONALITY_LINES.cat;
+    const pool = bank?.[kind] || bank?.pat || ['purrrr ♥'];
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  spawnHeart(count = 2) {
+    if (!this.fxLayer) return;
+    for (let i = 0; i < count; i++) {
+      const el = document.createElement('div');
+      el.className = 'pet-heart';
+      el.textContent = '♥';
+      el.style.color = i % 2 === 0 ? '#ff6b93' : '#f472b6';
+      el.style.left = `${Math.round(this.pos.x + (Math.random() - 0.5) * 34)}px`;
+      el.style.top = `${Math.round(this.pos.y - 42 - Math.random() * 18)}px`;
+      this.fxLayer.appendChild(el);
+      setTimeout(() => el.remove(), 920);
+    }
+  }
+
+  petMe() {
+    this.freePhysics = true;
+    this.grounded = false;
+    this.vel.y = -270;
+    this.vel.x = (Math.random() - 0.5) * 40;
+    this.fallStartY = this.pos.y;
+    this.rig?.triggerSquash?.(0.8, 1.26, 0.8);
+    this.rig?.triggerBark?.(0.45);
+    this.rig?.triggerSpin?.(0.55);
+    this.spawnHeart(3);
+    this.setBubble(this._randomLine('pat'));
+  }
+
+  flipTrick() {
+    this.freePhysics = true;
+    this.grounded = false;
+    this.vel.y = -340;
+    this.vel.x = (Math.random() - 0.5) * 120;
+    this.rig?.triggerSpin?.(0.65);
+    this.rig?.triggerSquash?.(0.78, 1.28, 0.78);
+    this.setBubble(this._randomLine('toss'));
+  }
+
+  _bindInteractions() {
+    window.addEventListener('resize', () => this.updateViewport(), { passive: true });
+    if (!this.hitbox) return;
+
+    let dragStart = { x: 0, y: 0 };
+    let dragLast = { x: 0, y: 0, t: 0 };
+
+    this.hitbox.addEventListener('pointerdown', (e) => {
+      if (e.button && e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      try { this.hitbox.setPointerCapture(e.pointerId); } catch (_) {}
+
+      this.dragging = true;
+      this.dragMoved = false;
+      this.freePhysics = true;
+      this.grounded = false;
+      this.didBigFallQuip = false;
+      this.hitbox.classList.add('grabbing');
+
+      dragStart = { x: e.clientX, y: e.clientY };
+      dragLast = { x: e.clientX, y: e.clientY, t: performance.now() };
+      this.vel = { x: 0, y: 0 };
+      this.rig?.triggerSquash?.(0.88, 1.15, 0.88);
+    });
+
+    const onMove = (e) => {
+      if (!this.dragging) return;
+      e.preventDefault();
+      if (Math.hypot(e.clientX - dragStart.x, e.clientY - dragStart.y) > 6) {
+        this.dragMoved = true;
+      }
+      const now = performance.now();
+      const dt = Math.max(8, now - dragLast.t) / 1000;
+      this.vel.x = (e.clientX - dragLast.x) / dt;
+      this.vel.y = (e.clientY - dragLast.y) / dt;
+      this.pos.x = Math.max(30, Math.min(this.stageSize.w - 30, e.clientX));
+      this.pos.y = Math.max(86, Math.min(this.stageSize.h - 40, e.clientY + 26));
+      this.fallStartY = this.pos.y;
+      dragLast = { x: e.clientX, y: e.clientY, t: now };
+    };
+
+    const onUp = (e) => {
+      if (!this.dragging) return;
+      e.preventDefault();
+      this.dragging = false;
+      this.hitbox.classList.remove('grabbing');
+      try { this.hitbox.releasePointerCapture(e.pointerId); } catch (_) {}
+
+      if (!this.dragMoved) {
+        this.petMe();
+      } else {
+        this.vel.x = Math.max(-880, Math.min(880, this.vel.x * 0.58));
+        this.vel.y = Math.max(-760, Math.min(450, this.vel.y * 0.58));
+        this.fallStartY = this.pos.y;
+        this.grounded = false;
+        if (Math.hypot(this.vel.x, this.vel.y) > 150) {
+          this.rig?.triggerBark?.(0.35);
+          this.setBubble(this._randomLine('toss'));
+        }
+      }
+    };
+
+    this.hitbox.addEventListener('pointermove', onMove);
+    this.hitbox.addEventListener('pointerup', onUp);
+    this.hitbox.addEventListener('pointercancel', onUp);
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onUp, { passive: false });
+  }
+
+  _findFloorBelow(x, prevY, nextY) {
+    const { h } = this.stageSize;
+    const dockBar = document.querySelector('.ext-dock-bar');
+    const dockFloor = dockBar ? Math.max(140, dockBar.getBoundingClientRect().top + 2) : (h - 74);
+
+    // Check visible surface ledges the pet can stand on after being thrown!
+    const candidates = [
+      document.getElementById('ext-customize-drawer'),
+      document.getElementById('summary-strip'),
+      ...document.querySelectorAll('.wizard-card, #job-list .job-card')
+    ].filter((el) => el && el.isConnected && getComputedStyle(el).display !== 'none');
+
+    let bestY = null;
+    for (const el of candidates) {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      if (x >= r.left + 14 && x <= r.right - 14) {
+        const ledgeY = r.top + 2;
+        if (ledgeY >= 92 && ledgeY <= dockFloor && prevY <= ledgeY + 14 && nextY >= ledgeY) {
+          if (bestY === null || ledgeY < bestY) bestY = ledgeY;
+        }
+      }
+    }
+    if (bestY !== null) return bestY;
+    if (nextY >= dockFloor) return dockFloor;
+    return null;
   }
 
   updateViewport() {
@@ -134,25 +291,30 @@ class FloatingScreenPet {
     this.renderer.setSize(w, h, false);
 
     if (this.rig) {
-      const s = w < 640 ? 1.42 : 1.72;
+      const s = w < 640 ? 1.44 : 1.72;
       this.rig.root.scale.set(s, s, s);
     }
   }
 
   screenToWorld(sx, sy) {
     const { w, h } = this.stageSize;
-    const halfH = h / 2;
-    const halfW = w / 2;
     return {
-      x: ((sx / w) * 2 - 1) * halfW,
-      y: (1 - (sy / h) * 2) * halfH
+      x: ((sx / w) * 2 - 1) * (w / 2),
+      y: (1 - (sy / h) * 2) * (h / 2)
     };
   }
 
-  setSpecies(sp) {
-    if (!this.rig) return;
-    this.rig.setAppearance(sp, this.coatMap[sp] || 'ginger', this.hatMap[sp] || 'none', { eyeColor: 'emerald' });
-    this.rig.triggerSquash?.(0.84, 1.2, 0.84);
+  applyCustomization(nextCfg) {
+    this.cfg = sanitizeCustomizationForSpecies(nextCfg);
+    if (this.rig) {
+      this.rig.setAppearance(this.cfg.species, this.cfg.coat, this.cfg.hat, { eyeColor: this.cfg.eyeColor });
+      this.rig.triggerSquash?.(0.84, 1.22, 0.84);
+    }
+    return this.cfg;
+  }
+
+  setBubble(msg) {
+    if (this.bubble && msg) this.bubble.textContent = msg;
   }
 
   setMood(nextState, msg) {
@@ -163,12 +325,13 @@ class FloatingScreenPet {
     } else if (nextState === 'walk') {
       this.rig?.triggerSquash?.(0.92, 1.1, 0.92);
     }
-    if (this.bubble && msg) {
-      this.bubble.textContent = msg;
-    }
+    if (msg) this.setBubble(msg);
   }
 
   anchorToElement(el, relX = 0.84, offsetY = 2) {
+    this.freePhysics = false;
+    this.grounded = true;
+    this.vel = { x: 0, y: 0 };
     this.anchorEl = el || null;
     this.anchorRelX = relX;
     this.anchorOffsetY = offsetY;
@@ -178,12 +341,13 @@ class FloatingScreenPet {
 
   _computeTargetPoint() {
     const { w, h } = this.stageSize;
-    if (this.anchorEl && this.anchorEl.isConnected) {
+    if (this.anchorEl && this.anchorEl.isConnected && getComputedStyle(this.anchorEl).display !== 'none') {
       const r = this.anchorEl.getBoundingClientRect();
       if (r.width > 0 && r.height > 0) {
-        const px = Math.max(44, Math.min(w - 44, r.left + r.width * this.anchorRelX));
-        const py = Math.max(106, Math.min(h - 108, r.top + this.anchorOffsetY));
-        return { x: px, y: py };
+        return {
+          x: Math.max(44, Math.min(w - 44, r.left + r.width * this.anchorRelX)),
+          y: Math.max(106, Math.min(h - 92, r.top + this.anchorOffsetY))
+        };
       }
     }
     return { x: w * 0.82, y: 176 };
@@ -202,37 +366,84 @@ class FloatingScreenPet {
         this.updateViewport();
       }
 
-      const goal = this._computeTargetPoint();
-      this.target.x = goal.x;
-      this.target.y = goal.y;
-
-      const dx = this.target.x - this.pos.x;
-      const dy = this.target.y - this.pos.y;
-      const dist = Math.hypot(dx, dy);
-
-      const followRate = Math.min(1, dt * 8.5);
-      this.pos.x += dx * followRate;
-      this.pos.y += dy * followRate;
-
       let animState = this.state;
       let speedNorm = 0;
-      if (dist > 6) {
-        animState = 'walk';
-        speedNorm = Math.min(1, dist / 60);
-        if (Math.abs(dx) > 2) {
-          this.facingYaw = dx > 0 ? 0.55 : -0.55;
+
+      if (this.dragging) {
+        animState = 'fall';
+        this.facingYaw = Math.max(-0.7, Math.min(0.7, (this.vel.x || 0) * 0.001));
+      } else if (this.freePhysics) {
+        if (!this.grounded) {
+          this.vel.y += 1200 * dt;
+          const prevY = this.pos.y;
+          this.pos.x += this.vel.x * dt;
+          this.pos.y += this.vel.y * dt;
+          this.vel.x *= Math.pow(0.9, dt * 10);
+
+          if (this.pos.x < 34) {
+            this.pos.x = 34;
+            this.vel.x = Math.abs(this.vel.x) * 0.65;
+          } else if (this.pos.x > curW - 34) {
+            this.pos.x = curW - 34;
+            this.vel.x = -Math.abs(this.vel.x) * 0.65;
+          }
+          if (this.pos.y < 86) {
+            this.pos.y = 86;
+            this.vel.y = Math.abs(this.vel.y) * 0.4;
+            this.rig?.triggerBonk?.(0.75);
+          }
+
+          if (this.vel.y > 260 && (this.pos.y - this.fallStartY) > 150 && !this.didBigFallQuip) {
+            this.didBigFallQuip = true;
+            this.setBubble('whoaa!!');
+          }
+
+          if (this.vel.y >= 0) {
+            const landY = this._findFloorBelow(this.pos.x, prevY - 4, this.pos.y);
+            if (landY !== null) {
+              const hardDrop = (this.pos.y - this.fallStartY) > 130;
+              this.pos.y = landY;
+              this.vel = { x: 0, y: 0 };
+              this.grounded = true;
+              this.didBigFallQuip = false;
+              this.rig?.triggerSquash?.(hardDrop ? 1.32 : 1.18, hardDrop ? 0.68 : 0.8, hardDrop ? 1.28 : 1.16);
+            }
+          }
+          animState = this.vel.y > 110 ? 'fall' : 'jump';
+          if (Math.abs(this.vel.x) > 12) this.facingYaw = this.vel.x > 0 ? 0.55 : -0.55;
+        } else {
+          animState = this.state === 'celebrate' ? 'idle' : this.state;
         }
       } else {
-        this.facingYaw += (0 - this.facingYaw) * Math.min(1, dt * 6);
+        const goal = this._computeTargetPoint();
+        this.target.x = goal.x;
+        this.target.y = goal.y;
+
+        const dx = this.target.x - this.pos.x;
+        const dy = this.target.y - this.pos.y;
+        const dist = Math.hypot(dx, dy);
+
+        const followRate = Math.min(1, dt * 8.5);
+        this.pos.x += dx * followRate;
+        this.pos.y += dy * followRate;
+
+        if (dist > 6) {
+          animState = 'walk';
+          speedNorm = Math.min(1, dist / 60);
+          if (Math.abs(dx) > 2) this.facingYaw = dx > 0 ? 0.55 : -0.55;
+        } else {
+          this.facingYaw += (0 - this.facingYaw) * Math.min(1, dt * 6);
+        }
       }
 
-      const worldPos = this.screenToWorld(this.pos.x, this.pos.y);
-      this.rig.root.position.set(worldPos.x, worldPos.y, 0);
-      const idleLook = Math.sin(now * 0.0015) * 0.14;
-      this.rig.root.rotation.y = dist > 6 ? this.facingYaw : idleLook;
-      this.rig.update(dt, animState, speedNorm, idleLook * 0.5, 0);
+      if (this.rig) {
+        const worldPos = this.screenToWorld(this.pos.x, this.pos.y);
+        this.rig.root.position.set(worldPos.x, worldPos.y, 0);
+        const idleLook = Math.sin(now * 0.0015) * 0.14;
+        this.rig.root.rotation.y = (this.dragging || !this.grounded || speedNorm > 0) ? this.facingYaw : idleLook;
+        this.rig.update(dt, animState, speedNorm, idleLook * 0.5, 0);
+      }
 
-      // Keep clickable hitbox & bubble anchored directly above the pet's head
       if (this.hitbox) {
         this.hitbox.style.left = `${Math.round(this.pos.x)}px`;
         this.hitbox.style.top = `${Math.round(this.pos.y)}px`;
@@ -241,30 +452,37 @@ class FloatingScreenPet {
         const bw = this.bubble.offsetWidth || 168;
         const bh = this.bubble.offsetHeight || 34;
         const bx = Math.max(10, Math.min(curW - bw - 10, this.pos.x - bw / 2));
-        const by = Math.max(46, this.pos.y - 62 - bh);
+        const by = Math.max(46, this.pos.y - 64 - bh);
         this.bubble.style.left = `${Math.round(bx)}px`;
         this.bubble.style.top = `${Math.round(by)}px`;
       }
 
-      this.renderer.render(this.scene, this.camera);
+      this.renderer?.render?.(this.scene, this.camera);
     };
     requestAnimationFrame(tick);
   }
 }
 
-// 2. App State & Guided 4-Step Flow
+// 2. App State, Bottom Extension Dock & Guided 4-Step Flow
 (async function bootGuidedMobileApp() {
-  const pet = new FloatingScreenPet();
+  let petCfg = sanitizeCustomizationForSpecies(safeGetJson(STORAGE_PET_KEY, {
+    species: 'cat',
+    coat: 'ginger',
+    hat: 'glasses',
+    eyeColor: 'emerald'
+  }));
+  const pet = new FloatingScreenPet(petCfg);
 
   let profile = safeGetJson(STORAGE_PROFILE_KEY, null);
   let prefs = { ...DEFAULT_PREFS, ...safeGetJson(STORAGE_PREFS_KEY, {}) };
   let appliedMap = safeGetJson(STORAGE_APPLIED_KEY, {});
   let jobs = FALLBACK_SNAPSHOT.slice();
   let currentStep = (profile && prefs.onboardingDone) ? 4 : 1;
-  let feedView = 'priority'; // 'priority' | 'applied'
+  let feedView = 'priority'; // 'priority' | 'city' | 'applied'
   let runningApply = false;
   let stopRequested = false;
   let activeRunningJobId = null;
+  let drawerOpen = false;
 
   const quotaBadge = document.getElementById('quota-badge');
   const resetFlowBtn = document.getElementById('reset-flow-btn');
@@ -274,13 +492,91 @@ class FloatingScreenPet {
     3: document.getElementById('step-3'),
     4: document.getElementById('step-4')
   };
-  const bottomDock = document.getElementById('bottom-apply-dock');
+  const customizeDrawer = document.getElementById('ext-customize-drawer');
+  const dockCustomizeBtn = document.getElementById('dock-customize-btn');
+  const dockStatusPill = document.getElementById('dock-status-pill');
+  const dockStatusText = document.getElementById('dock-status-text');
   const mainApplyBtn = document.getElementById('main-apply-btn');
-  const dockCaption = document.getElementById('dock-caption');
+  const dockQuotaBtn = document.getElementById('dock-quota-btn');
   const paywallModal = document.getElementById('paywall-modal');
   const inspectorModal = document.getElementById('inspector-modal');
   const inspectorTitle = document.getElementById('inspector-title');
   const inspectorBody = document.getElementById('inspector-body');
+
+  // Bottom Extension Customization UI Builder
+  function renderCustomizationDrawer() {
+    petCfg = sanitizeCustomizationForSpecies(petCfg);
+    safeSetJson(STORAGE_PET_KEY, petCfg);
+
+    const spWrap = document.getElementById('custom-species-list');
+    spWrap.textContent = '';
+    for (const sp of SPECIES_OPTIONS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `mini-chip${petCfg.species === sp.id ? ' active' : ''}`;
+      btn.dataset.species = sp.id;
+      btn.textContent = sp.label;
+      btn.onclick = () => {
+        petCfg = pet.applyCustomization({ ...petCfg, species: sp.id });
+        renderCustomizationDrawer();
+        pet.setBubble(`Switched to ${sp.label}!`);
+      };
+      spWrap.appendChild(btn);
+    }
+
+    const coatWrap = document.getElementById('custom-coats-list');
+    coatWrap.textContent = '';
+    for (const [id, pal] of getCoatsForSpecies(petCfg.species)) {
+      const sw = document.createElement('button');
+      sw.type = 'button';
+      sw.className = `swatch-btn${petCfg.coat === id ? ' active' : ''}`;
+      sw.title = pal.label;
+      sw.style.background = pal.swatch;
+      sw.onclick = () => {
+        petCfg = pet.applyCustomization({ ...petCfg, coat: id });
+        renderCustomizationDrawer();
+      };
+      coatWrap.appendChild(sw);
+    }
+
+    const hatWrap = document.getElementById('custom-hats-list');
+    hatWrap.textContent = '';
+    for (const h of getHatsForSpecies(petCfg.species)) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `mini-chip${petCfg.hat === h.id ? ' active' : ''}`;
+      btn.dataset.hat = h.id;
+      btn.textContent = h.label;
+      btn.onclick = () => {
+        petCfg = pet.applyCustomization({ ...petCfg, hat: h.id });
+        renderCustomizationDrawer();
+      };
+      hatWrap.appendChild(btn);
+    }
+
+    const eyeWrap = document.getElementById('custom-eyes-list');
+    eyeWrap.textContent = '';
+    for (const e of getEyeColorsForSpecies(petCfg.species)) {
+      const sw = document.createElement('button');
+      sw.type = 'button';
+      sw.className = `swatch-btn${petCfg.eyeColor === e.id ? ' active' : ''}`;
+      sw.title = e.label;
+      sw.style.background = e.swatch;
+      sw.onclick = () => {
+        petCfg = pet.applyCustomization({ ...petCfg, eyeColor: e.id });
+        renderCustomizationDrawer();
+      };
+      eyeWrap.appendChild(sw);
+    }
+  }
+
+  function setDrawerOpen(next) {
+    drawerOpen = Boolean(next);
+    customizeDrawer.classList.toggle('open', drawerOpen);
+    dockCustomizeBtn.classList.toggle('active', drawerOpen);
+    anchorPetForCurrentStep();
+    if (drawerOpen) pet.setBubble('Looking good! Drag or pet me too ♥');
+  }
 
   function getPriorityJobs() {
     return jobs
@@ -293,23 +589,31 @@ class FloatingScreenPet {
     quotaBadge.textContent = q.paidCredits > 0 ? `${q.remaining} Left` : `${q.freeRemaining}/5 Free`;
     quotaBadge.classList.toggle('low', q.remaining <= 1);
 
+    if (currentStep < 4) {
+      dockStatusPill.style.display = 'flex';
+      mainApplyBtn.style.display = 'none';
+      const stepHint = currentStep === 1
+        ? (profile ? 'Resume ready · Tap Next' : 'Upload resume PDF')
+        : (currentStep === 2 ? `Location: ${prefs.location.split(',')[0]}` : 'Pick work mode & focus');
+      dockStatusText.textContent = `${stepHint} · ${q.freeRemaining}/5 free`;
+      return;
+    }
+
+    dockStatusPill.style.display = 'none';
+    mainApplyBtn.style.display = 'flex';
+
     if (runningApply) {
       const doneInTrial = Math.min(5, q.freeUsed || 0);
-      mainApplyBtn.className = 'apply-now-hero-btn running';
-      mainApplyBtn.textContent = `Applying (${doneInTrial}/5)... Tap to Pause`;
-      dockCaption.textContent = 'Watch your pet apply 1-by-1 · Stops cleanly after 5 free';
+      mainApplyBtn.className = 'dock-apply-btn running';
+      mainApplyBtn.textContent = `Applying (${doneInTrial}/5)... Tap to Stop`;
     } else if (!q.canApply) {
-      mainApplyBtn.className = 'apply-now-hero-btn paywall';
-      mainApplyBtn.textContent = 'Unlock 100 Applications — ₹25';
-      dockCaption.textContent = '5/5 free trial applications used · Starter Pack unlocks 100 more';
+      mainApplyBtn.className = 'dock-apply-btn paywall';
+      mainApplyBtn.textContent = 'Unlock 100 Apps — ₹25';
     } else {
-      mainApplyBtn.className = 'apply-now-hero-btn';
+      mainApplyBtn.className = 'dock-apply-btn';
       mainApplyBtn.textContent = q.paidCredits > 0
         ? `Apply Now (${q.remaining} Credits Left)`
         : `Apply Now (${q.freeRemaining} Free Left)`;
-      dockCaption.textContent = q.paidCredits > 0
-        ? `Starter Pack active · ${q.totalApplied} total applied`
-        : 'Your pet will apply 1-by-1 for 5 jobs free, then pause for ₹25 upgrade';
     }
   }
 
@@ -325,6 +629,10 @@ class FloatingScreenPet {
 
   function anchorPetForCurrentStep() {
     requestAnimationFrame(() => {
+      if (drawerOpen) {
+        pet.anchorToElement(customizeDrawer, 0.84, 2);
+        return;
+      }
       if (currentStep === 1) {
         pet.anchorToElement(stepEls[1], 0.84, 2);
       } else if (currentStep === 2) {
@@ -347,19 +655,19 @@ class FloatingScreenPet {
 
   function goToStep(stepNum, bubbleMsg) {
     if (stepNum > 1 && !profile) {
-      pet.setMood('idle', 'Upload or try demo resume first!');
+      pet.setMood('idle', 'Upload or try sample resume first!');
       return;
     }
     currentStep = stepNum;
     Object.entries(stepEls).forEach(([k, el]) => {
       el.style.display = Number(k) === currentStep ? 'block' : 'none';
     });
-    bottomDock.classList.toggle('visible', currentStep === 4);
     renderStepper();
+    syncQuotaUi();
 
     if (currentStep === 1) {
       renderProfileStep();
-      pet.setMood('idle', bubbleMsg || (profile ? `Parsed ${profile.name}! Ready for Step 2.` : 'Drop your resume PDF here!'));
+      pet.setMood('idle', bubbleMsg || (profile ? `Parsed ${profile.name}! Tap Next.` : 'Drag, throw, or pet me! Drop resume.'));
     } else if (currentStep === 2) {
       renderLocationStep();
       pet.setMood('walk', bubbleMsg || 'Where should I look for jobs?');
@@ -376,7 +684,6 @@ class FloatingScreenPet {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  // Step 1: Resume UI
   function renderProfileStep() {
     const sum = document.getElementById('parsed-summary');
     const nextWrap = document.getElementById('step-1-next-wrap');
@@ -406,10 +713,10 @@ class FloatingScreenPet {
     safeSetJson(STORAGE_PROFILE_KEY, profile);
     safeSetJson(STORAGE_PREFS_KEY, prefs);
     renderProfileStep();
+    syncQuotaUi();
     pet.setMood('celebrate', `Parsed ${profile.skills.length} skills from ${label}!`);
   }
 
-  // Step 2: Location UI
   function updateLocationPreview() {
     const locVal = document.getElementById('location-input').value.trim() || prefs.location;
     prefs.location = locVal;
@@ -428,15 +735,14 @@ class FloatingScreenPet {
     document.querySelectorAll('#location-presets .choice-chip').forEach((b) => {
       b.classList.toggle('selected', b.dataset.loc.toLowerCase() === locVal.toLowerCase());
     });
+    syncQuotaUi();
   }
 
   function renderLocationStep() {
-    const inp = document.getElementById('location-input');
-    inp.value = prefs.location || DEFAULT_PREFS.location;
+    document.getElementById('location-input').value = prefs.location || DEFAULT_PREFS.location;
     updateLocationPreview();
   }
 
-  // Step 3: Preferences UI
   function renderPrefsStep() {
     document.querySelectorAll('#workmode-chips .choice-chip').forEach((b) => {
       b.classList.toggle('selected', b.dataset.mode === (prefs.workMode || 'any'));
@@ -448,7 +754,6 @@ class FloatingScreenPet {
     document.getElementById('custom-keywords-input').value = prefs.customKeywords || '';
   }
 
-  // Step 4: Priority Jobs Showcase
   function renderPriorityJobs() {
     document.getElementById('summary-title').textContent = `${profile?.name || 'Your'} Priority Matches`;
     const modeLabel = { any: 'Any Setup', remote: 'Remote Only', hybrid: 'Hybrid', onsite: 'On-site' }[prefs.workMode || 'any'];
@@ -582,8 +887,8 @@ class FloatingScreenPet {
     inspectorModal.classList.add('open');
   }
 
-  // Pet 1-by-1 Auto-Apply Engine (5 Free -> Pay ₹25 for 100)
   async function runOneByOneAutoApply() {
+    setDrawerOpen(false);
     const initialQuota = summarizeMobileQuota(loadMobileQuota());
     if (!initialQuota.canApply) {
       pet.setMood('idle', '5/5 Free used! Unlock 100 apps for ₹25.');
@@ -647,15 +952,15 @@ class FloatingScreenPet {
       batchApplied++;
 
       const afterSummary = credit.summary;
+      pet.spawnHeart(2);
       pet.setMood('celebrate', afterSummary.freeRemaining === 0 && afterSummary.paidCredits === 0
-        ? `Done 5/5 free! Want 100 more?`
+        ? 'Done 5/5 free! Want 100 more?'
         : `Applied to ${job.company}! (${afterSummary.remaining} left)`);
 
       activeRunningJobId = null;
       renderPriorityJobs();
       syncQuotaUi();
 
-      // If free trial just finished its 5th application, stop right here and open paywall!
       if (!afterSummary.canApply) {
         await new Promise((r) => setTimeout(r, 650));
         paywallModal.classList.add('open');
@@ -673,16 +978,13 @@ class FloatingScreenPet {
     anchorPetForCurrentStep();
   }
 
-  // Wire Stepper Tabs & Reset
+  // Event Wiring: Stepper + Dock Customizer
   document.getElementById('stepper').onclick = (e) => {
     const tab = e.target.closest('.step-tab');
     if (!tab) return;
     const targetStep = Number(tab.dataset.step);
-    if (targetStep <= currentStep || (profile && targetStep <= 4)) {
-      goToStep(targetStep);
-    } else {
-      pet.setMood('idle', 'Finish Step 1 (Resume) first!');
-    }
+    if (targetStep <= currentStep || (profile && targetStep <= 4)) goToStep(targetStep);
+    else pet.setMood('idle', 'Finish Step 1 (Resume) first!');
   };
 
   resetFlowBtn.onclick = () => {
@@ -690,19 +992,17 @@ class FloatingScreenPet {
     stopRequested = true;
     prefs.onboardingDone = false;
     safeSetJson(STORAGE_PREFS_KEY, prefs);
+    setDrawerOpen(false);
     goToStep(1, 'Fresh start! Upload your resume PDF.');
   };
 
-  // Wire Pet Switcher
-  document.getElementById('species-strip').onclick = (e) => {
-    const btn = e.target.closest('[data-species]');
-    if (!btn) return;
-    document.querySelectorAll('#species-strip [data-species]').forEach((b) => b.classList.remove('active'));
-    btn.classList.add('active');
-    pet.setSpecies(btn.dataset.species);
-  };
+  dockCustomizeBtn.onclick = () => setDrawerOpen(!drawerOpen);
+  dockStatusPill.onclick = () => setDrawerOpen(!drawerOpen);
+  document.getElementById('close-drawer-btn').onclick = () => setDrawerOpen(false);
+  document.getElementById('drawer-pet-action').onclick = () => pet.petMe();
+  document.getElementById('drawer-flip-action').onclick = () => pet.flipTrick();
 
-  // Wire Step 1 (Upload PDF / Demo / Paste)
+  // Step 1
   const pdfInput = document.getElementById('pdf-upload');
   const uploadZone = document.getElementById('upload-zone');
   uploadZone.onclick = () => pdfInput.click();
@@ -723,25 +1023,19 @@ class FloatingScreenPet {
   document.getElementById('demo-cv-btn').onclick = async () => {
     await applyParsedProfile(createDemoResumeText(), 'Sample Resume');
   };
-
   document.getElementById('toggle-paste-btn').onclick = () => {
     const box = document.getElementById('paste-box');
     box.style.display = box.style.display === 'none' ? 'block' : 'none';
   };
-
   document.getElementById('parse-text-btn').onclick = async () => {
     const txt = document.getElementById('paste-textarea').value.trim();
-    if (txt.length < 20) {
-      pet.setMood('idle', 'Paste a bit more resume text first!');
-      return;
-    }
+    if (txt.length < 20) { pet.setMood('idle', 'Paste a bit more resume text first!'); return; }
     await applyParsedProfile(txt, 'Pasted Resume');
     document.getElementById('paste-box').style.display = 'none';
   };
-
   document.getElementById('to-step-2-btn').onclick = () => goToStep(2);
 
-  // Wire Step 2 (Location)
+  // Step 2
   document.getElementById('location-input').oninput = () => updateLocationPreview();
   document.getElementById('location-presets').onclick = (e) => {
     const chip = e.target.closest('[data-loc]');
@@ -753,7 +1047,7 @@ class FloatingScreenPet {
   document.getElementById('back-to-1-btn').onclick = () => goToStep(1);
   document.getElementById('to-step-3-btn').onclick = () => goToStep(3);
 
-  // Wire Step 3 (Preferences)
+  // Step 3
   document.getElementById('workmode-chips').onclick = (e) => {
     const chip = e.target.closest('[data-mode]');
     if (!chip) return;
@@ -782,7 +1076,7 @@ class FloatingScreenPet {
     goToStep(4);
   };
 
-  // Wire Step 4 (Priority Feed & Main Apply Now)
+  // Step 4
   document.getElementById('edit-setup-btn').onclick = () => goToStep(2);
   document.getElementById('feed-view-tabs').onclick = (e) => {
     const tab = e.target.closest('[data-view]');
@@ -796,18 +1090,21 @@ class FloatingScreenPet {
 
   mainApplyBtn.onclick = () => runOneByOneAutoApply();
 
-  // Wire Modals
+  // Modals
   quotaBadge.onclick = () => paywallModal.classList.add('open');
+  dockQuotaBtn.onclick = () => paywallModal.classList.add('open');
   document.getElementById('close-paywall-btn').onclick = () => paywallModal.classList.remove('open');
   document.getElementById('close-inspector-btn').onclick = () => inspectorModal.classList.remove('open');
   document.getElementById('unlock-25-btn').onclick = () => {
     const res = activateMobilePack25();
     paywallModal.classList.remove('open');
     syncQuotaUi();
+    pet.spawnHeart(3);
     pet.setMood('celebrate', `+100 apps unlocked (${res.summary.remaining} ready)!`);
   };
 
-  // Boot & Fetch Live ATS Jobs in Background
+  // Boot
+  renderCustomizationDrawer();
   syncQuotaUi();
   goToStep(currentStep);
 

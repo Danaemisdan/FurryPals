@@ -26185,6 +26185,32 @@ void main() {
     { id: "ruby", label: "Chestnut", left: "#6e3226", right: "#6e3226", swatch: "#6e3226" },
     { id: "hetero", label: "Odd-Eye", left: "#34638f", right: "#9a6418", swatch: "linear-gradient(135deg, #34638f 50%, #9a6418 50%)" }
   ];
+  var SPECIES_OPTIONS = [
+    { id: "cat", label: "Cat" },
+    { id: "parrot", label: "Parrot" },
+    { id: "dog", label: "Puppy" },
+    { id: "shiba", label: "Shiba" },
+    { id: "bunny", label: "Bunny" },
+    { id: "frog", label: "Frog" },
+    { id: "axolotl", label: "Axolotl" },
+    { id: "panda", label: "Panda" },
+    { id: "hamster", label: "Hamster" },
+    { id: "capybara", label: "Capybara" }
+  ];
+  var HAT_OPTIONS = [
+    { id: "none", label: "None" },
+    { id: "glasses", label: "Glasses" },
+    { id: "shades", label: "Shades" },
+    { id: "headphones", label: "Headset" },
+    { id: "crown", label: "Crown" },
+    { id: "wizard", label: "Wizard Hat" },
+    { id: "halo", label: "Halo" },
+    { id: "sprout", label: "Sprout" },
+    { id: "bandana", label: "Bandana" },
+    { id: "beanie", label: "Beanie" },
+    { id: "yuzu", label: "Orange" },
+    { id: "tie", label: "Corp Tie" }
+  ];
   var SPECIES_EXCLUSIVE_RULES = {
     cat: {
       coats: ["ginger", "void", "cobalt", "lavender", "cream"],
@@ -26237,6 +26263,18 @@ void main() {
       hats: ["none", "yuzu", "shades", "sprout", "halo", "tie", "crown"]
     }
   };
+  function getCoatsForSpecies(species) {
+    const rule = SPECIES_EXCLUSIVE_RULES[species] || SPECIES_EXCLUSIVE_RULES.cat;
+    return rule.coats.filter((id) => COAT_PALETTES[id]).map((id) => [id, COAT_PALETTES[id]]);
+  }
+  function getEyeColorsForSpecies(species) {
+    const rule = SPECIES_EXCLUSIVE_RULES[species] || SPECIES_EXCLUSIVE_RULES.cat;
+    return EYE_COLOR_OPTIONS.filter((e) => rule.eyes.includes(e.id));
+  }
+  function getHatsForSpecies(species) {
+    const rule = SPECIES_EXCLUSIVE_RULES[species] || SPECIES_EXCLUSIVE_RULES.cat;
+    return HAT_OPTIONS.filter((h) => rule.hats.includes(h.id));
+  }
   function sanitizeCustomizationForSpecies(cfg = {}) {
     const validSpecies = SPECIES_EXCLUSIVE_RULES[cfg.species] ? cfg.species : "cat";
     const rule = SPECIES_EXCLUSIVE_RULES[validSpecies];
@@ -26252,6 +26290,88 @@ void main() {
       customSecondary: ""
     };
   }
+  var PERSONALITY_LINES = {
+    cat: {
+      roam: ["meow~", "is this paid?", "unemployed era", "pspsps", "10x cat dev", "i own this tab"],
+      button: ["boop!", "should i click?", "paw slap!", "easy apply?!"],
+      input: ["let me cook", "writing lies...", "10 yrs exp btw", "hire me pls"],
+      pat: ["purrrr \u2665", "acceptable pat", "locked in now", "more treats"],
+      toss: ["WHEEEE!", "bro??", "gravity!!", "parkour!"],
+      typing: ["ooh typing!", "good word!", "send it!!", "cooking..."]
+    },
+    dog: {
+      roam: ["woof!", "henlo!!", "job walkies?", "good boy hrs", "found a button!"],
+      button: ["BOOP!", "fetch this!!", "big stomp!", "click click!"],
+      input: ["typing w paws", "hire good boy!", "woof woof cv", "v qualified"],
+      pat: ["tail goes brrr", "BEST DAY \u2665", "arf arf!", "luv u"],
+      toss: ["FLYING DOGGO", "WHEEE!!", "airborne!!", "catch me!"],
+      typing: ["whatcha writin", "genius!!", "arf!!", "looks good!"]
+    },
+    shiba: {
+      roam: ["bork.", "much job", "very apply", "such career", "hmm..."],
+      button: ["stomp.", "boop button", "pls respond", "apply?"],
+      input: ["very skill", "much synergy", "10x shibe", "bork bork"],
+      pat: ["*happy ear wiggle*", "hmpf \u2665", "good human", "respect"],
+      toss: ["NOOO\u2013", "WHEEE!", "shibe flip!", "dramatic!"],
+      typing: ["such essay", "very hire", "keep going", "wow"]
+    },
+    hamster: {
+      roam: ["squeak!", "cheeks full", "tiny hustle", "wheel time!", "smol ceo"],
+      button: ["tiny stomp!", "boop!", "heavy click!", "i press"],
+      input: ["nibbling keys", "smol resume", "hire smol bean", "squeak!!"],
+      pat: ["*happy squeak*", "cheek squish \u2665", "so cozy", "tiny love"],
+      toss: ["SQUEEE!!", "hamster ball!", "nyoom!", "tiny flight!"],
+      typing: ["fast fingers!", "nibbling...", "ooooh!", "send pls"]
+    },
+    bunny: {
+      roam: ["boing!", "hop hop~", "carrot budget?", "ears up!", "soft hustle"],
+      button: ["thump!", "bunny stomp!", "boing boing", "clicky!"],
+      input: ["typing fast!", "hop into role", "pls hire bun", "100 wpm"],
+      pat: ["nose twitch \u2665", "ear flop!", "softest!", "yay~"],
+      toss: ["BOINGGG!", "super jump!", "flying bun!", "whee~"],
+      typing: ["hop along!", "nice cover!", "send it!", "yay!"]
+    },
+    capybara: {
+      roam: ["chill vibes", "ok i pull up", "zero stress", "no thoughts", "unbothered"],
+      button: ["gentle boop", "calm apply", "ok i click", "vibe check"],
+      input: ["chill cover", "deeply calm", "hire for vibes", "zen dev"],
+      pat: ["zen achieved \u2665", "vibing...", "maximum chill", "mmmm"],
+      toss: ["ok i fly up", "unbothered.", "chill flip", "zen landing"],
+      typing: ["take ur time", "solid.", "chill typing", "nice."]
+    },
+    parrot: {
+      roam: ["squawk~!", "inbox zero soon", "flapping over tabs", "birb brain active"],
+      button: ["beak tap!", "squawk click!", "send reply!", "flap & strike"],
+      input: ["chirping reply...", "smart birb pitch", "polite squawk!", "typing w beak"],
+      pat: ["happy feathers \u2665", "chirp chirp!", "wing wiggle~", "cracker pls"],
+      toss: ["I CAN FLY!!", "birb airlines!", "swoop~", "wing flex!"],
+      typing: ["chirping along!", "fast words!", "squawk!!", "nice reply!"]
+    },
+    frog: {
+      roam: ["ribbit~", "head empty", "hopping jobs", "moisturized & applying"],
+      button: ["ribbit stomp!", "froggy boop!", "leap click!", "croak!"],
+      input: ["sticky tongue type", "ribbbit cv", "pond-grade dev", "croak..."],
+      pat: ["*happy croak* \u2665", "squishy frog", "pond king", "ribbit!"],
+      toss: ["LEAP!!", "frog flight!", "boing ribbit!", "sploosh!"],
+      typing: ["croak croak", "good pitch!", "ribbit~", "send it"]
+    },
+    axolotl: {
+      roam: ["blub blub~", "smile unlocked", "aquatic grind", "vibing in html"],
+      button: ["gill wiggle!", "blub click!", "boop!", "water tap"],
+      input: ["tiny gill type", "blub apply", "hire water bean", "blub~"],
+      pat: ["*gill flutter* \u2665", "precious blub", "sooo soft", "yay!"],
+      toss: ["SWIMMING IN AIR", "blub flight!", "splash~", "wee!"],
+      typing: ["blub blub!", "cute words!", "yay~", "send pls"]
+    },
+    panda: {
+      roam: ["bamboo break?", "cozy grind", "rolling into DMs", "soft ceo vibes"],
+      button: ["panda boop!", "chubby stomp!", "apply tap!", "bonk!"],
+      input: ["writing calm cv", "hire cozy bear", "snacks & code", "typing~"],
+      pat: ["happy roll \u2665", "bamboo hug!", "so fluffy", "yay"],
+      toss: ["PANDA ROLL!!", "bouncy flip!", "wheee!", "soft land"],
+      typing: ["cozy typing~", "solid!", "bamboo power", "nice!"]
+    }
+  };
 
   // src/pet-rig.js
   function createToonGradientMap() {
@@ -121480,8 +121600,9 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
   var STORAGE_PROFILE_KEY = "pawplyMobileProfileV2";
   var STORAGE_PREFS_KEY = "pawplyMobilePrefsV2";
   var STORAGE_APPLIED_KEY = "pawplyMobileAppliedV2";
+  var STORAGE_PET_KEY = "pawplyMobilePetCfgV1";
   var DEFAULT_PREFS = {
-    location: "India / Bengaluru",
+    location: "Hyderabad, India",
     workMode: "any",
     roleFocus: ["full-stack software engineer"],
     customKeywords: "",
@@ -121535,20 +121656,32 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     return [...new Set(picked)].slice(0, 3);
   }
   var FloatingScreenPet = class {
-    constructor() {
+    constructor(initialCfg) {
       this.canvas = document.getElementById("mobile-pet-canvas");
       this.hitbox = document.getElementById("pet-hitbox");
       this.bubble = document.getElementById("pet-bubble");
+      this.fxLayer = document.getElementById("pet-fx-layer");
+      this.cfg = sanitizeCustomizationForSpecies(initialCfg || {
+        species: "cat",
+        coat: "ginger",
+        hat: "glasses",
+        eyeColor: "emerald"
+      });
       this.state = "idle";
       this.anchorEl = null;
       this.anchorRelX = 0.84;
       this.anchorOffsetY = 2;
-      this.pos = { x: window.innerWidth * 0.78, y: 170 };
-      this.target = { x: window.innerWidth * 0.78, y: 170 };
-      this.facingYaw = -0.25;
+      this.pos = { x: Math.round((window.innerWidth || 390) * 0.8), y: 184 };
+      this.vel = { x: 0, y: 0 };
+      this.target = { x: this.pos.x, y: this.pos.y };
+      this.dragging = false;
+      this.dragMoved = false;
+      this.freePhysics = false;
+      this.grounded = true;
+      this.fallStartY = this.pos.y;
+      this.didBigFallQuip = false;
+      this.facingYaw = -0.22;
       this.stageSize = { w: window.innerWidth || 390, h: window.innerHeight || 844 };
-      this.coatMap = { cat: "ginger", bunny: "mint", corgi: "corgi", shiba: "shiba" };
-      this.hatMap = { cat: "glasses", bunny: "leaf", corgi: "none", shiba: "none" };
       try {
         this.renderer = new WebGLRenderer({ canvas: this.canvas, alpha: true, antialias: true });
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -121556,18 +121689,144 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
         this.camera = new PerspectiveCamera(34, 0.5, 1, 3e3);
         configurePetStage(this.renderer, this.scene);
         this.rig = new PetRig();
-        this.rig.setAppearance("cat", "ginger", "glasses", { eyeColor: "emerald" });
+        this.rig.setAppearance(this.cfg.species, this.cfg.coat, this.cfg.hat, { eyeColor: this.cfg.eyeColor });
         this.scene.add(this.rig.root);
         this.updateViewport();
-        window.addEventListener("resize", () => this.updateViewport(), { passive: true });
-        this.hitbox.addEventListener("click", () => {
-          this.rig?.triggerSquash?.(0.8, 1.24, 0.8);
-          this.rig?.triggerBark?.(0.5);
-        });
+        this._bindInteractions();
         this._animate();
       } catch (_) {
         this.rig = null;
       }
+    }
+    _randomLine(kind) {
+      const bank = PERSONALITY_LINES[this.cfg.species] || PERSONALITY_LINES.cat;
+      const pool = bank?.[kind] || bank?.pat || ["purrrr \u2665"];
+      return pool[Math.floor(Math.random() * pool.length)];
+    }
+    spawnHeart(count = 2) {
+      if (!this.fxLayer) return;
+      for (let i = 0; i < count; i++) {
+        const el = document.createElement("div");
+        el.className = "pet-heart";
+        el.textContent = "\u2665";
+        el.style.color = i % 2 === 0 ? "#ff6b93" : "#f472b6";
+        el.style.left = `${Math.round(this.pos.x + (Math.random() - 0.5) * 34)}px`;
+        el.style.top = `${Math.round(this.pos.y - 42 - Math.random() * 18)}px`;
+        this.fxLayer.appendChild(el);
+        setTimeout(() => el.remove(), 920);
+      }
+    }
+    petMe() {
+      this.freePhysics = true;
+      this.grounded = false;
+      this.vel.y = -270;
+      this.vel.x = (Math.random() - 0.5) * 40;
+      this.fallStartY = this.pos.y;
+      this.rig?.triggerSquash?.(0.8, 1.26, 0.8);
+      this.rig?.triggerBark?.(0.45);
+      this.rig?.triggerSpin?.(0.55);
+      this.spawnHeart(3);
+      this.setBubble(this._randomLine("pat"));
+    }
+    flipTrick() {
+      this.freePhysics = true;
+      this.grounded = false;
+      this.vel.y = -340;
+      this.vel.x = (Math.random() - 0.5) * 120;
+      this.rig?.triggerSpin?.(0.65);
+      this.rig?.triggerSquash?.(0.78, 1.28, 0.78);
+      this.setBubble(this._randomLine("toss"));
+    }
+    _bindInteractions() {
+      window.addEventListener("resize", () => this.updateViewport(), { passive: true });
+      if (!this.hitbox) return;
+      let dragStart = { x: 0, y: 0 };
+      let dragLast = { x: 0, y: 0, t: 0 };
+      this.hitbox.addEventListener("pointerdown", (e) => {
+        if (e.button && e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        try {
+          this.hitbox.setPointerCapture(e.pointerId);
+        } catch (_) {
+        }
+        this.dragging = true;
+        this.dragMoved = false;
+        this.freePhysics = true;
+        this.grounded = false;
+        this.didBigFallQuip = false;
+        this.hitbox.classList.add("grabbing");
+        dragStart = { x: e.clientX, y: e.clientY };
+        dragLast = { x: e.clientX, y: e.clientY, t: performance.now() };
+        this.vel = { x: 0, y: 0 };
+        this.rig?.triggerSquash?.(0.88, 1.15, 0.88);
+      });
+      const onMove = (e) => {
+        if (!this.dragging) return;
+        e.preventDefault();
+        if (Math.hypot(e.clientX - dragStart.x, e.clientY - dragStart.y) > 6) {
+          this.dragMoved = true;
+        }
+        const now = performance.now();
+        const dt = Math.max(8, now - dragLast.t) / 1e3;
+        this.vel.x = (e.clientX - dragLast.x) / dt;
+        this.vel.y = (e.clientY - dragLast.y) / dt;
+        this.pos.x = Math.max(30, Math.min(this.stageSize.w - 30, e.clientX));
+        this.pos.y = Math.max(86, Math.min(this.stageSize.h - 40, e.clientY + 26));
+        this.fallStartY = this.pos.y;
+        dragLast = { x: e.clientX, y: e.clientY, t: now };
+      };
+      const onUp = (e) => {
+        if (!this.dragging) return;
+        e.preventDefault();
+        this.dragging = false;
+        this.hitbox.classList.remove("grabbing");
+        try {
+          this.hitbox.releasePointerCapture(e.pointerId);
+        } catch (_) {
+        }
+        if (!this.dragMoved) {
+          this.petMe();
+        } else {
+          this.vel.x = Math.max(-880, Math.min(880, this.vel.x * 0.58));
+          this.vel.y = Math.max(-760, Math.min(450, this.vel.y * 0.58));
+          this.fallStartY = this.pos.y;
+          this.grounded = false;
+          if (Math.hypot(this.vel.x, this.vel.y) > 150) {
+            this.rig?.triggerBark?.(0.35);
+            this.setBubble(this._randomLine("toss"));
+          }
+        }
+      };
+      this.hitbox.addEventListener("pointermove", onMove);
+      this.hitbox.addEventListener("pointerup", onUp);
+      this.hitbox.addEventListener("pointercancel", onUp);
+      window.addEventListener("pointermove", onMove, { passive: false });
+      window.addEventListener("pointerup", onUp, { passive: false });
+    }
+    _findFloorBelow(x, prevY, nextY) {
+      const { h } = this.stageSize;
+      const dockBar = document.querySelector(".ext-dock-bar");
+      const dockFloor = dockBar ? Math.max(140, dockBar.getBoundingClientRect().top + 2) : h - 74;
+      const candidates = [
+        document.getElementById("ext-customize-drawer"),
+        document.getElementById("summary-strip"),
+        ...document.querySelectorAll(".wizard-card, #job-list .job-card")
+      ].filter((el) => el && el.isConnected && getComputedStyle(el).display !== "none");
+      let bestY = null;
+      for (const el of candidates) {
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) continue;
+        if (x >= r.left + 14 && x <= r.right - 14) {
+          const ledgeY = r.top + 2;
+          if (ledgeY >= 92 && ledgeY <= dockFloor && prevY <= ledgeY + 14 && nextY >= ledgeY) {
+            if (bestY === null || ledgeY < bestY) bestY = ledgeY;
+          }
+        }
+      }
+      if (bestY !== null) return bestY;
+      if (nextY >= dockFloor) return dockFloor;
+      return null;
     }
     updateViewport() {
       const w = Math.max(320, Math.round(window.innerWidth || 390));
@@ -121580,23 +121839,27 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h, false);
       if (this.rig) {
-        const s = w < 640 ? 1.42 : 1.72;
+        const s = w < 640 ? 1.44 : 1.72;
         this.rig.root.scale.set(s, s, s);
       }
     }
     screenToWorld(sx, sy) {
       const { w, h } = this.stageSize;
-      const halfH = h / 2;
-      const halfW = w / 2;
       return {
-        x: (sx / w * 2 - 1) * halfW,
-        y: (1 - sy / h * 2) * halfH
+        x: (sx / w * 2 - 1) * (w / 2),
+        y: (1 - sy / h * 2) * (h / 2)
       };
     }
-    setSpecies(sp) {
-      if (!this.rig) return;
-      this.rig.setAppearance(sp, this.coatMap[sp] || "ginger", this.hatMap[sp] || "none", { eyeColor: "emerald" });
-      this.rig.triggerSquash?.(0.84, 1.2, 0.84);
+    applyCustomization(nextCfg) {
+      this.cfg = sanitizeCustomizationForSpecies(nextCfg);
+      if (this.rig) {
+        this.rig.setAppearance(this.cfg.species, this.cfg.coat, this.cfg.hat, { eyeColor: this.cfg.eyeColor });
+        this.rig.triggerSquash?.(0.84, 1.22, 0.84);
+      }
+      return this.cfg;
+    }
+    setBubble(msg) {
+      if (this.bubble && msg) this.bubble.textContent = msg;
     }
     setMood(nextState, msg) {
       this.state = nextState || "idle";
@@ -121606,11 +121869,12 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
       } else if (nextState === "walk") {
         this.rig?.triggerSquash?.(0.92, 1.1, 0.92);
       }
-      if (this.bubble && msg) {
-        this.bubble.textContent = msg;
-      }
+      if (msg) this.setBubble(msg);
     }
     anchorToElement(el, relX = 0.84, offsetY = 2) {
+      this.freePhysics = false;
+      this.grounded = true;
+      this.vel = { x: 0, y: 0 };
       this.anchorEl = el || null;
       this.anchorRelX = relX;
       this.anchorOffsetY = offsetY;
@@ -121619,12 +121883,13 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     }
     _computeTargetPoint() {
       const { w, h } = this.stageSize;
-      if (this.anchorEl && this.anchorEl.isConnected) {
+      if (this.anchorEl && this.anchorEl.isConnected && getComputedStyle(this.anchorEl).display !== "none") {
         const r = this.anchorEl.getBoundingClientRect();
         if (r.width > 0 && r.height > 0) {
-          const px2 = Math.max(44, Math.min(w - 44, r.left + r.width * this.anchorRelX));
-          const py2 = Math.max(106, Math.min(h - 108, r.top + this.anchorOffsetY));
-          return { x: px2, y: py2 };
+          return {
+            x: Math.max(44, Math.min(w - 44, r.left + r.width * this.anchorRelX)),
+            y: Math.max(106, Math.min(h - 92, r.top + this.anchorOffsetY))
+          };
         }
       }
       return { x: w * 0.82, y: 176 };
@@ -121640,31 +121905,75 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
         if (curW !== this.stageSize.w || curH !== this.stageSize.h) {
           this.updateViewport();
         }
-        const goal = this._computeTargetPoint();
-        this.target.x = goal.x;
-        this.target.y = goal.y;
-        const dx = this.target.x - this.pos.x;
-        const dy = this.target.y - this.pos.y;
-        const dist = Math.hypot(dx, dy);
-        const followRate = Math.min(1, dt * 8.5);
-        this.pos.x += dx * followRate;
-        this.pos.y += dy * followRate;
         let animState = this.state;
         let speedNorm = 0;
-        if (dist > 6) {
-          animState = "walk";
-          speedNorm = Math.min(1, dist / 60);
-          if (Math.abs(dx) > 2) {
-            this.facingYaw = dx > 0 ? 0.55 : -0.55;
+        if (this.dragging) {
+          animState = "fall";
+          this.facingYaw = Math.max(-0.7, Math.min(0.7, (this.vel.x || 0) * 1e-3));
+        } else if (this.freePhysics) {
+          if (!this.grounded) {
+            this.vel.y += 1200 * dt;
+            const prevY = this.pos.y;
+            this.pos.x += this.vel.x * dt;
+            this.pos.y += this.vel.y * dt;
+            this.vel.x *= Math.pow(0.9, dt * 10);
+            if (this.pos.x < 34) {
+              this.pos.x = 34;
+              this.vel.x = Math.abs(this.vel.x) * 0.65;
+            } else if (this.pos.x > curW - 34) {
+              this.pos.x = curW - 34;
+              this.vel.x = -Math.abs(this.vel.x) * 0.65;
+            }
+            if (this.pos.y < 86) {
+              this.pos.y = 86;
+              this.vel.y = Math.abs(this.vel.y) * 0.4;
+              this.rig?.triggerBonk?.(0.75);
+            }
+            if (this.vel.y > 260 && this.pos.y - this.fallStartY > 150 && !this.didBigFallQuip) {
+              this.didBigFallQuip = true;
+              this.setBubble("whoaa!!");
+            }
+            if (this.vel.y >= 0) {
+              const landY = this._findFloorBelow(this.pos.x, prevY - 4, this.pos.y);
+              if (landY !== null) {
+                const hardDrop = this.pos.y - this.fallStartY > 130;
+                this.pos.y = landY;
+                this.vel = { x: 0, y: 0 };
+                this.grounded = true;
+                this.didBigFallQuip = false;
+                this.rig?.triggerSquash?.(hardDrop ? 1.32 : 1.18, hardDrop ? 0.68 : 0.8, hardDrop ? 1.28 : 1.16);
+              }
+            }
+            animState = this.vel.y > 110 ? "fall" : "jump";
+            if (Math.abs(this.vel.x) > 12) this.facingYaw = this.vel.x > 0 ? 0.55 : -0.55;
+          } else {
+            animState = this.state === "celebrate" ? "idle" : this.state;
           }
         } else {
-          this.facingYaw += (0 - this.facingYaw) * Math.min(1, dt * 6);
+          const goal = this._computeTargetPoint();
+          this.target.x = goal.x;
+          this.target.y = goal.y;
+          const dx = this.target.x - this.pos.x;
+          const dy = this.target.y - this.pos.y;
+          const dist = Math.hypot(dx, dy);
+          const followRate = Math.min(1, dt * 8.5);
+          this.pos.x += dx * followRate;
+          this.pos.y += dy * followRate;
+          if (dist > 6) {
+            animState = "walk";
+            speedNorm = Math.min(1, dist / 60);
+            if (Math.abs(dx) > 2) this.facingYaw = dx > 0 ? 0.55 : -0.55;
+          } else {
+            this.facingYaw += (0 - this.facingYaw) * Math.min(1, dt * 6);
+          }
         }
-        const worldPos = this.screenToWorld(this.pos.x, this.pos.y);
-        this.rig.root.position.set(worldPos.x, worldPos.y, 0);
-        const idleLook = Math.sin(now * 15e-4) * 0.14;
-        this.rig.root.rotation.y = dist > 6 ? this.facingYaw : idleLook;
-        this.rig.update(dt, animState, speedNorm, idleLook * 0.5, 0);
+        if (this.rig) {
+          const worldPos = this.screenToWorld(this.pos.x, this.pos.y);
+          this.rig.root.position.set(worldPos.x, worldPos.y, 0);
+          const idleLook = Math.sin(now * 15e-4) * 0.14;
+          this.rig.root.rotation.y = this.dragging || !this.grounded || speedNorm > 0 ? this.facingYaw : idleLook;
+          this.rig.update(dt, animState, speedNorm, idleLook * 0.5, 0);
+        }
         if (this.hitbox) {
           this.hitbox.style.left = `${Math.round(this.pos.x)}px`;
           this.hitbox.style.top = `${Math.round(this.pos.y)}px`;
@@ -121673,17 +121982,23 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
           const bw = this.bubble.offsetWidth || 168;
           const bh = this.bubble.offsetHeight || 34;
           const bx = Math.max(10, Math.min(curW - bw - 10, this.pos.x - bw / 2));
-          const by = Math.max(46, this.pos.y - 62 - bh);
+          const by = Math.max(46, this.pos.y - 64 - bh);
           this.bubble.style.left = `${Math.round(bx)}px`;
           this.bubble.style.top = `${Math.round(by)}px`;
         }
-        this.renderer.render(this.scene, this.camera);
+        this.renderer?.render?.(this.scene, this.camera);
       };
       requestAnimationFrame(tick);
     }
   };
   (async function bootGuidedMobileApp() {
-    const pet = new FloatingScreenPet();
+    let petCfg = sanitizeCustomizationForSpecies(safeGetJson(STORAGE_PET_KEY, {
+      species: "cat",
+      coat: "ginger",
+      hat: "glasses",
+      eyeColor: "emerald"
+    }));
+    const pet = new FloatingScreenPet(petCfg);
     let profile = safeGetJson(STORAGE_PROFILE_KEY, null);
     let prefs = { ...DEFAULT_PREFS, ...safeGetJson(STORAGE_PREFS_KEY, {}) };
     let appliedMap = safeGetJson(STORAGE_APPLIED_KEY, {});
@@ -121693,6 +122008,7 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     let runningApply = false;
     let stopRequested = false;
     let activeRunningJobId = null;
+    let drawerOpen = false;
     const quotaBadge = document.getElementById("quota-badge");
     const resetFlowBtn = document.getElementById("reset-flow-btn");
     const stepEls = {
@@ -121701,13 +122017,84 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
       3: document.getElementById("step-3"),
       4: document.getElementById("step-4")
     };
-    const bottomDock = document.getElementById("bottom-apply-dock");
+    const customizeDrawer = document.getElementById("ext-customize-drawer");
+    const dockCustomizeBtn = document.getElementById("dock-customize-btn");
+    const dockStatusPill = document.getElementById("dock-status-pill");
+    const dockStatusText = document.getElementById("dock-status-text");
     const mainApplyBtn = document.getElementById("main-apply-btn");
-    const dockCaption = document.getElementById("dock-caption");
+    const dockQuotaBtn = document.getElementById("dock-quota-btn");
     const paywallModal = document.getElementById("paywall-modal");
     const inspectorModal = document.getElementById("inspector-modal");
     const inspectorTitle = document.getElementById("inspector-title");
     const inspectorBody = document.getElementById("inspector-body");
+    function renderCustomizationDrawer() {
+      petCfg = sanitizeCustomizationForSpecies(petCfg);
+      safeSetJson(STORAGE_PET_KEY, petCfg);
+      const spWrap = document.getElementById("custom-species-list");
+      spWrap.textContent = "";
+      for (const sp of SPECIES_OPTIONS) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `mini-chip${petCfg.species === sp.id ? " active" : ""}`;
+        btn.dataset.species = sp.id;
+        btn.textContent = sp.label;
+        btn.onclick = () => {
+          petCfg = pet.applyCustomization({ ...petCfg, species: sp.id });
+          renderCustomizationDrawer();
+          pet.setBubble(`Switched to ${sp.label}!`);
+        };
+        spWrap.appendChild(btn);
+      }
+      const coatWrap = document.getElementById("custom-coats-list");
+      coatWrap.textContent = "";
+      for (const [id, pal] of getCoatsForSpecies(petCfg.species)) {
+        const sw = document.createElement("button");
+        sw.type = "button";
+        sw.className = `swatch-btn${petCfg.coat === id ? " active" : ""}`;
+        sw.title = pal.label;
+        sw.style.background = pal.swatch;
+        sw.onclick = () => {
+          petCfg = pet.applyCustomization({ ...petCfg, coat: id });
+          renderCustomizationDrawer();
+        };
+        coatWrap.appendChild(sw);
+      }
+      const hatWrap = document.getElementById("custom-hats-list");
+      hatWrap.textContent = "";
+      for (const h of getHatsForSpecies(petCfg.species)) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `mini-chip${petCfg.hat === h.id ? " active" : ""}`;
+        btn.dataset.hat = h.id;
+        btn.textContent = h.label;
+        btn.onclick = () => {
+          petCfg = pet.applyCustomization({ ...petCfg, hat: h.id });
+          renderCustomizationDrawer();
+        };
+        hatWrap.appendChild(btn);
+      }
+      const eyeWrap = document.getElementById("custom-eyes-list");
+      eyeWrap.textContent = "";
+      for (const e of getEyeColorsForSpecies(petCfg.species)) {
+        const sw = document.createElement("button");
+        sw.type = "button";
+        sw.className = `swatch-btn${petCfg.eyeColor === e.id ? " active" : ""}`;
+        sw.title = e.label;
+        sw.style.background = e.swatch;
+        sw.onclick = () => {
+          petCfg = pet.applyCustomization({ ...petCfg, eyeColor: e.id });
+          renderCustomizationDrawer();
+        };
+        eyeWrap.appendChild(sw);
+      }
+    }
+    function setDrawerOpen(next) {
+      drawerOpen = Boolean(next);
+      customizeDrawer.classList.toggle("open", drawerOpen);
+      dockCustomizeBtn.classList.toggle("active", drawerOpen);
+      anchorPetForCurrentStep();
+      if (drawerOpen) pet.setBubble("Looking good! Drag or pet me too \u2665");
+    }
     function getPriorityJobs() {
       return jobs.map((j) => ({ ...j, match: scoreMobileJobPriority(j, profile, prefs) })).sort((a, b) => b.match.score - a.match.score);
     }
@@ -121715,19 +122102,25 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
       const q = summarizeMobileQuota(loadMobileQuota());
       quotaBadge.textContent = q.paidCredits > 0 ? `${q.remaining} Left` : `${q.freeRemaining}/5 Free`;
       quotaBadge.classList.toggle("low", q.remaining <= 1);
+      if (currentStep < 4) {
+        dockStatusPill.style.display = "flex";
+        mainApplyBtn.style.display = "none";
+        const stepHint = currentStep === 1 ? profile ? "Resume ready \xB7 Tap Next" : "Upload resume PDF" : currentStep === 2 ? `Location: ${prefs.location.split(",")[0]}` : "Pick work mode & focus";
+        dockStatusText.textContent = `${stepHint} \xB7 ${q.freeRemaining}/5 free`;
+        return;
+      }
+      dockStatusPill.style.display = "none";
+      mainApplyBtn.style.display = "flex";
       if (runningApply) {
         const doneInTrial = Math.min(5, q.freeUsed || 0);
-        mainApplyBtn.className = "apply-now-hero-btn running";
-        mainApplyBtn.textContent = `Applying (${doneInTrial}/5)... Tap to Pause`;
-        dockCaption.textContent = "Watch your pet apply 1-by-1 \xB7 Stops cleanly after 5 free";
+        mainApplyBtn.className = "dock-apply-btn running";
+        mainApplyBtn.textContent = `Applying (${doneInTrial}/5)... Tap to Stop`;
       } else if (!q.canApply) {
-        mainApplyBtn.className = "apply-now-hero-btn paywall";
-        mainApplyBtn.textContent = "Unlock 100 Applications \u2014 \u20B925";
-        dockCaption.textContent = "5/5 free trial applications used \xB7 Starter Pack unlocks 100 more";
+        mainApplyBtn.className = "dock-apply-btn paywall";
+        mainApplyBtn.textContent = "Unlock 100 Apps \u2014 \u20B925";
       } else {
-        mainApplyBtn.className = "apply-now-hero-btn";
+        mainApplyBtn.className = "dock-apply-btn";
         mainApplyBtn.textContent = q.paidCredits > 0 ? `Apply Now (${q.remaining} Credits Left)` : `Apply Now (${q.freeRemaining} Free Left)`;
-        dockCaption.textContent = q.paidCredits > 0 ? `Starter Pack active \xB7 ${q.totalApplied} total applied` : "Your pet will apply 1-by-1 for 5 jobs free, then pause for \u20B925 upgrade";
       }
     }
     function renderStepper() {
@@ -121741,6 +122134,10 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     }
     function anchorPetForCurrentStep() {
       requestAnimationFrame(() => {
+        if (drawerOpen) {
+          pet.anchorToElement(customizeDrawer, 0.84, 2);
+          return;
+        }
         if (currentStep === 1) {
           pet.anchorToElement(stepEls[1], 0.84, 2);
         } else if (currentStep === 2) {
@@ -121762,18 +122159,18 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     }
     function goToStep(stepNum, bubbleMsg) {
       if (stepNum > 1 && !profile) {
-        pet.setMood("idle", "Upload or try demo resume first!");
+        pet.setMood("idle", "Upload or try sample resume first!");
         return;
       }
       currentStep = stepNum;
       Object.entries(stepEls).forEach(([k, el]) => {
         el.style.display = Number(k) === currentStep ? "block" : "none";
       });
-      bottomDock.classList.toggle("visible", currentStep === 4);
       renderStepper();
+      syncQuotaUi();
       if (currentStep === 1) {
         renderProfileStep();
-        pet.setMood("idle", bubbleMsg || (profile ? `Parsed ${profile.name}! Ready for Step 2.` : "Drop your resume PDF here!"));
+        pet.setMood("idle", bubbleMsg || (profile ? `Parsed ${profile.name}! Tap Next.` : "Drag, throw, or pet me! Drop resume."));
       } else if (currentStep === 2) {
         renderLocationStep();
         pet.setMood("walk", bubbleMsg || "Where should I look for jobs?");
@@ -121817,6 +122214,7 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
       safeSetJson(STORAGE_PROFILE_KEY, profile);
       safeSetJson(STORAGE_PREFS_KEY, prefs);
       renderProfileStep();
+      syncQuotaUi();
       pet.setMood("celebrate", `Parsed ${profile.skills.length} skills from ${label}!`);
     }
     function updateLocationPreview() {
@@ -121835,10 +122233,10 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
       document.querySelectorAll("#location-presets .choice-chip").forEach((b) => {
         b.classList.toggle("selected", b.dataset.loc.toLowerCase() === locVal.toLowerCase());
       });
+      syncQuotaUi();
     }
     function renderLocationStep() {
-      const inp = document.getElementById("location-input");
-      inp.value = prefs.location || DEFAULT_PREFS.location;
+      document.getElementById("location-input").value = prefs.location || DEFAULT_PREFS.location;
       updateLocationPreview();
     }
     function renderPrefsStep() {
@@ -121964,6 +122362,7 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
       inspectorModal.classList.add("open");
     }
     async function runOneByOneAutoApply() {
+      setDrawerOpen(false);
       const initialQuota = summarizeMobileQuota(loadMobileQuota());
       if (!initialQuota.canApply) {
         pet.setMood("idle", "5/5 Free used! Unlock 100 apps for \u20B925.");
@@ -122015,7 +122414,8 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
         safeSetJson(STORAGE_APPLIED_KEY, appliedMap);
         batchApplied++;
         const afterSummary = credit.summary;
-        pet.setMood("celebrate", afterSummary.freeRemaining === 0 && afterSummary.paidCredits === 0 ? `Done 5/5 free! Want 100 more?` : `Applied to ${job.company}! (${afterSummary.remaining} left)`);
+        pet.spawnHeart(2);
+        pet.setMood("celebrate", afterSummary.freeRemaining === 0 && afterSummary.paidCredits === 0 ? "Done 5/5 free! Want 100 more?" : `Applied to ${job.company}! (${afterSummary.remaining} left)`);
         activeRunningJobId = null;
         renderPriorityJobs();
         syncQuotaUi();
@@ -122037,26 +122437,22 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
       const tab = e.target.closest(".step-tab");
       if (!tab) return;
       const targetStep = Number(tab.dataset.step);
-      if (targetStep <= currentStep || profile && targetStep <= 4) {
-        goToStep(targetStep);
-      } else {
-        pet.setMood("idle", "Finish Step 1 (Resume) first!");
-      }
+      if (targetStep <= currentStep || profile && targetStep <= 4) goToStep(targetStep);
+      else pet.setMood("idle", "Finish Step 1 (Resume) first!");
     };
     resetFlowBtn.onclick = () => {
       runningApply = false;
       stopRequested = true;
       prefs.onboardingDone = false;
       safeSetJson(STORAGE_PREFS_KEY, prefs);
+      setDrawerOpen(false);
       goToStep(1, "Fresh start! Upload your resume PDF.");
     };
-    document.getElementById("species-strip").onclick = (e) => {
-      const btn = e.target.closest("[data-species]");
-      if (!btn) return;
-      document.querySelectorAll("#species-strip [data-species]").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      pet.setSpecies(btn.dataset.species);
-    };
+    dockCustomizeBtn.onclick = () => setDrawerOpen(!drawerOpen);
+    dockStatusPill.onclick = () => setDrawerOpen(!drawerOpen);
+    document.getElementById("close-drawer-btn").onclick = () => setDrawerOpen(false);
+    document.getElementById("drawer-pet-action").onclick = () => pet.petMe();
+    document.getElementById("drawer-flip-action").onclick = () => pet.flipTrick();
     const pdfInput = document.getElementById("pdf-upload");
     const uploadZone = document.getElementById("upload-zone");
     uploadZone.onclick = () => pdfInput.click();
@@ -122141,14 +122537,17 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     };
     mainApplyBtn.onclick = () => runOneByOneAutoApply();
     quotaBadge.onclick = () => paywallModal.classList.add("open");
+    dockQuotaBtn.onclick = () => paywallModal.classList.add("open");
     document.getElementById("close-paywall-btn").onclick = () => paywallModal.classList.remove("open");
     document.getElementById("close-inspector-btn").onclick = () => inspectorModal.classList.remove("open");
     document.getElementById("unlock-25-btn").onclick = () => {
       const res = activateMobilePack25();
       paywallModal.classList.remove("open");
       syncQuotaUi();
+      pet.spawnHeart(3);
       pet.setMood("celebrate", `+100 apps unlocked (${res.summary.remaining} ready)!`);
     };
+    renderCustomizationDrawer();
     syncQuotaUi();
     goToStep(currentStep);
     const feed = await fetchLiveAtsJobs();
