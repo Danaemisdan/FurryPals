@@ -69,14 +69,12 @@ export const SITE_CATEGORIES = {
       '[class*="skip-ad" i] button',
       'button[class*="skip" i]'
     ],
-    defaultLoops: ['youtube_chill_loop'],
+    defaultLoops: [],
     suggestedActions: [
-      { id: 'skip_ad_now', label: 'Skip Ad Now' },
-      { id: 'media_toggle', label: 'Play / Pause' },
-      { id: 'media_mute', label: 'Mute / Unmute' },
-      { id: 'media_forward', label: 'Forward +10s' },
-      { id: 'like_target', label: 'Like Video' },
-      { id: 'clear_popup_now', label: 'Clear Nag Popup' }
+      { id: 'like_target', label: 'Like Video', desc: 'Give this video a thumbs up' },
+      { id: 'engage_cta', label: 'Subscribe to Channel', desc: 'Follow the open creator or pick one' },
+      { id: 'save_image', label: 'Download Thumbnail', desc: 'Save video thumbnail in full res' },
+      { id: 'read_screen', label: 'Summarize Page', desc: 'Read key details & comments' }
     ]
   },
   short_form_feed: {
@@ -93,14 +91,12 @@ export const SITE_CATEGORIES = {
       '[data-e2e="arrow-right"]',
       '[class*="down" i] button[aria-label*="next" i]'
     ],
-    defaultLoops: ['youtube_chill_loop'],
+    defaultLoops: [],
     suggestedActions: [
-      { id: 'youtube_chill_loop', label: 'Auto-Scroll Shorts (Loop)', primary: true },
-      { id: 'next_short_now', label: 'Next Short Now' },
-      { id: 'like_target', label: 'Like Short' },
-      { id: 'media_toggle', label: 'Play / Pause' },
-      { id: 'save_image', label: 'Save Frame / Pic' },
-      { id: 'clear_popup_now', label: 'Clear Popups' }
+      { id: 'next_short_now', label: 'Skip to Next', desc: 'Jump to the next clip manually' },
+      { id: 'like_target', label: 'Like Clip', desc: 'Heart or thumbs up this clip' },
+      { id: 'save_image', label: 'Download Frame / Cover', desc: 'Save image from current view' },
+      { id: 'read_screen', label: 'Summarize Caption', desc: 'Read description & comments' }
     ]
   },
   messaging_inbox: {
@@ -134,82 +130,70 @@ export const SITE_CATEGORIES = {
       '.c-message_kit__blocks',
       '.a3s.aiL'
     ],
-    defaultLoops: ['watch_reply_loop'],
+    defaultLoops: ['watch_notify_loop'],
     suggestedActions: [
-      { id: 'watch_reply_loop', label: 'Watch & Reply (Loop)', primary: true },
-      { id: 'reply_all_now', label: 'Reply Unread + Ask Meeting' },
-      { id: 'read_screen', label: 'Summarize Unread Chat' },
-      { id: 'quick_reply', label: 'Quick Type "Hey"' },
-      { id: 'extract_contacts', label: 'Extract Links / Emails' },
-      { id: 'clear_popup_now', label: 'Clear Popups' }
+      { id: 'watch_notify_loop', label: 'Watch & Notify New Messages', desc: 'Alert you right away when new replies land', primary: true },
+      { id: 'view_unread', label: 'View Unread Summary', desc: 'List unread senders and snippets' },
+      { id: 'reply_all_now', label: 'Draft Smart Reply', desc: 'Reply to the active thread & suggest a time' },
+      { id: 'watch_reply_loop', label: 'Auto-Reply Loop', desc: 'Watch inbox & respond automatically' }
     ]
   },
   social_community: {
     categoryId: 'social_community',
-    label: 'Community & Social Feeds',
+    label: 'Community & Social',
     capabilities: { ads: false, media: true, popups: true, shorts: false, replies: true, jobs: false },
     defaultLoops: [],
     suggestedActions: [
-      { id: 'upvote_target', label: 'Upvote / Like Post' },
-      { id: 'open_comments', label: 'Open Discussion' },
-      { id: 'engage_cta', label: 'Follow / Join' },
-      { id: 'save_image', label: 'Save Post Pic' },
-      { id: 'read_screen', label: 'Summarize Thread' },
-      { id: 'clear_popup_now', label: 'Clear Login / Cookie Modal' }
+      { id: 'upvote_target', label: 'Upvote / Like', desc: 'React to the visible post' },
+      { id: 'open_comments', label: 'Open Comments', desc: 'Jump into the thread discussion' },
+      { id: 'read_screen', label: 'Summarize Thread', desc: 'Digest top takeaways' },
+      { id: 'save_image', label: 'Download Media', desc: 'Pick & save a post image' }
     ]
   },
   design_workspace: {
     categoryId: 'design_workspace',
-    label: 'Design & Docs Studio',
+    label: 'Design Studio',
     capabilities: { ads: false, media: false, popups: true, shorts: false, replies: false, jobs: false },
     defaultLoops: [],
     suggestedActions: [
-      { id: 'canva_present', label: 'Present / Preview' },
-      { id: 'canva_share', label: 'Open Share / Export' },
-      { id: 'canva_zoom_fit', label: 'Fit / Zoom Canvas' },
-      { id: 'canva_undo', label: 'Undo Last Edit' },
-      { id: 'save_image', label: 'Save Preview Pic' },
-      { id: 'clear_popup_now', label: 'Clear Promo / Popups' }
+      { id: 'canva_present', label: 'Present', desc: 'Open presentation or preview mode' },
+      { id: 'canva_share', label: 'Share / Export', desc: 'Open export & sharing dialog' },
+      { id: 'canva_zoom_fit', label: 'Fit Canvas', desc: 'Zoom design to fit screen' },
+      { id: 'canva_undo', label: 'Undo', desc: 'Revert last canvas change' }
     ]
   },
   dev_workspace: {
     categoryId: 'dev_workspace',
-    label: 'Developer & Code Workspace',
+    label: 'Code Workspace',
     capabilities: { ads: false, media: false, popups: true, shorts: false, replies: false, jobs: false, code: true },
     defaultLoops: [],
     suggestedActions: [
-      { id: 'star_follow_repo', label: 'Star / Follow Repo', primary: true },
-      { id: 'open_issues_prs', label: 'Open Issues / PRs' },
-      { id: 'copy_code_block', label: 'Copy Code Snippet' },
-      { id: 'read_screen', label: 'Summarize Repo / PR' },
-      { id: 'extract_contacts', label: 'Extract Links & Emails' },
-      { id: 'clear_popup_now', label: 'Clear Popups' }
+      { id: 'read_screen', label: 'Summarize Repo / PR', desc: 'Overview of README, code & status', primary: true },
+      { id: 'star_follow_repo', label: 'Star / Follow', desc: 'Star repo or follow maintainer' },
+      { id: 'open_issues_prs', label: 'Issues / Pull Requests', desc: 'Open active issues & PRs' },
+      { id: 'copy_code_block', label: 'Copy Code Snippet', desc: 'Copy visible code block' }
     ]
   },
   jobs_ats: {
     categoryId: 'jobs_ats',
-    label: 'Job Boards & ATS (Use Job Mode)',
+    label: 'Job Portal',
     capabilities: { ads: false, media: false, popups: true, shorts: false, replies: false, jobs: true },
     defaultLoops: ['auto_apply_loop'],
     suggestedActions: [
-      { id: 'toggle_career_mode', label: 'Open Focused Job Mode', primary: true },
-      { id: 'check_replies', label: 'Scan Job Replies' },
-      { id: 'clear_popup_now', label: 'Climb Popups' },
-      { id: 'extract_contacts', label: 'Extract Recruiter Contacts' }
+      { id: 'toggle_career_mode', label: 'Enter Job Focus', desc: 'Open dedicated auto-apply mode', primary: true },
+      { id: 'score_match', label: 'Score Job Match', desc: 'Compare listing against your CV' },
+      { id: 'check_replies', label: 'Scan Recruiter Replies', desc: 'Check inbox for interview invites' }
     ]
   },
   general_web: {
     categoryId: 'general_web',
-    label: 'General Web Page',
+    label: 'Web Page',
     capabilities: { ads: false, media: false, popups: true, shorts: false, replies: false, jobs: false },
     defaultLoops: [],
     suggestedActions: [
-      { id: 'read_screen', label: 'Summarize Page' },
-      { id: 'save_image', label: 'Save This Pic' },
-      { id: 'scroll_up', label: 'Scroll Up' },
-      { id: 'scroll_down', label: 'Scroll Down' },
-      { id: 'clear_popup_now', label: 'Clear Popups' },
-      { id: 'extract_contacts', label: 'Extract Contacts' }
+      { id: 'read_screen', label: 'Summarize Page', desc: 'Concise digest of what is on screen', primary: true },
+      { id: 'save_image', label: 'Download Image', desc: 'Save image or pick from gallery' },
+      { id: 'extract_contacts', label: 'Extract Links & Emails', desc: 'Copy emails & profiles on page' }
     ]
   }
 };
@@ -222,14 +206,12 @@ export const SITE_PLAYBOOKS = [
     domainId: 'github',
     hosts: ['github.com', 'gitlab.com', 'bitbucket.org', 'stackoverflow.com', 'codepen.io', 'replit.com'],
     category: 'dev_workspace',
-    label: 'GitHub & Code',
+    label: 'GitHub',
     suggestedActions: [
-      { id: 'star_follow_repo', label: 'Star / Follow Repo', primary: true },
-      { id: 'open_issues_prs', label: 'Issues / Pull Requests' },
-      { id: 'copy_code_block', label: 'Copy Code Snippet' },
-      { id: 'read_screen', label: 'Summarize Repo / PR' },
-      { id: 'extract_contacts', label: 'Extract Maintainers / Links' },
-      { id: 'clear_popup_now', label: 'Clear Popups' }
+      { id: 'read_screen', label: 'Summarize Repo / PR', desc: 'Digest README, files & status', primary: true },
+      { id: 'star_follow_repo', label: 'Star / Follow Repo', desc: 'Star repository or follow creator' },
+      { id: 'open_issues_prs', label: 'Issues / Pull Requests', desc: 'Open active issues or PR tabs' },
+      { id: 'copy_code_block', label: 'Copy Code Snippet', desc: 'Copy visible code block' }
     ]
   },
   {
@@ -250,32 +232,24 @@ export const SITE_PLAYBOOKS = [
         category: 'video_media',
         pathMatch: (p) => p.startsWith('/watch'),
         suggestedActions: [
-          { id: 'skip_ad_now', label: 'Skip Ad Now', primary: true },
-          { id: 'youtube_chill_loop', label: 'Ad Skip Loop' },
-          { id: 'search_prompt', label: 'Search Video' },
-          { id: 'media_toggle', label: 'Play / Pause' },
-          { id: 'media_mute', label: 'Mute / Unmute' },
-          { id: 'like_target', label: 'Like Video' },
-          { id: 'engage_cta', label: 'Subscribe Channel' },
-          { id: 'save_image', label: 'Download Thumbnail' },
-          { id: 'clear_popup_now', label: 'Clear Promo Popup' }
+          { id: 'save_image', label: 'Download Thumbnail', desc: 'Save full-res thumbnail for this video', primary: true },
+          { id: 'engage_cta', label: 'Subscribe to Channel', desc: 'Subscribe to the open video creator' },
+          { id: 'like_target', label: 'Like Video', desc: 'Thumbs up on the active player' },
+          { id: 'read_screen', label: 'Summarize Video', desc: 'Key points from title & comments' }
         ]
       },
       {
         siteId: 'youtube_home',
-        label: 'YouTube Home',
+        label: 'YouTube',
         category: 'video_media',
         pathMatch: () => true,
         detectDynamicCapabilities: (doc) => ({
           ads: Boolean(doc?.querySelector?.('.html5-video-player video'))
         }),
         suggestedActions: [
-          { id: 'search_prompt', label: 'Search Video', primary: true },
-          { id: 'save_image', label: 'Download Thumbnail' },
-          { id: 'engage_cta', label: 'Subscribe to Channel...' },
-          { id: 'clear_popup_now', label: 'Clear Promo Popup' },
-          { id: 'read_screen', label: 'Summarize Feed' },
-          { id: 'scroll_down', label: 'Scroll Down' }
+          { id: 'save_image', label: 'Download Thumbnail', desc: 'Choose which visible thumbnail to save', primary: true },
+          { id: 'engage_cta', label: 'Subscribe to Channel', desc: 'Pick a creator or answer by voice' },
+          { id: 'read_screen', label: 'Summarize Feed', desc: 'Digest videos currently visible' }
         ]
       }
     ]
@@ -286,12 +260,10 @@ export const SITE_PLAYBOOKS = [
     category: 'social_community',
     label: 'Reddit',
     suggestedActions: [
-      { id: 'upvote_target', label: 'Upvote Post', primary: true },
-      { id: 'open_comments', label: 'Open Comments' },
-      { id: 'engage_cta', label: 'Join Subreddit' },
-      { id: 'read_screen', label: 'Summarize Discussion' },
-      { id: 'save_image', label: 'Save Meme / Pic' },
-      { id: 'clear_popup_now', label: 'Dismiss App / Login Modal' }
+      { id: 'upvote_target', label: 'Upvote Post', desc: 'Upvote the visible Reddit post', primary: true },
+      { id: 'open_comments', label: 'Open Comments', desc: 'Expand post discussion' },
+      { id: 'read_screen', label: 'Summarize Thread', desc: 'Key points from discussion' },
+      { id: 'save_image', label: 'Download Media', desc: 'Save post meme or image' }
     ]
   },
   {
@@ -300,12 +272,10 @@ export const SITE_PLAYBOOKS = [
     category: 'messaging_inbox',
     label: 'Discord',
     suggestedActions: [
-      { id: 'watch_reply_loop', label: 'Watch & Reply DMs (Loop)', primary: true },
-      { id: 'read_screen', label: 'Summarize Channel' },
-      { id: 'quick_reply', label: 'Quick Type "Hey"' },
-      { id: 'scroll_down', label: 'Jump Latest Messages' },
-      { id: 'save_image', label: 'Save Shared Pic' },
-      { id: 'clear_popup_now', label: 'Clear Nitro / Overlay' }
+      { id: 'watch_notify_loop', label: 'Watch & Notify DMs', desc: 'Alert you when new messages arrive', primary: true },
+      { id: 'view_unread', label: 'View Unread Channels', desc: 'Summarize unread activity' },
+      { id: 'reply_all_now', label: 'Draft Reply', desc: 'Respond cleanly in active channel' },
+      { id: 'save_image', label: 'Download Shared Image', desc: 'Save media from chat' }
     ]
   },
   {
@@ -314,11 +284,10 @@ export const SITE_PLAYBOOKS = [
     category: 'messaging_inbox',
     label: 'Slack',
     suggestedActions: [
-      { id: 'watch_reply_loop', label: 'Watch & Reply Threads (Loop)', primary: true },
-      { id: 'reply_all_now', label: 'Reply Once + Ask Meeting' },
-      { id: 'read_screen', label: 'Summarize Channel' },
-      { id: 'extract_contacts', label: 'Extract Links / Emails' },
-      { id: 'clear_popup_now', label: 'Clear Slack Popup' }
+      { id: 'watch_notify_loop', label: 'Watch & Notify Slack', desc: 'Notify you on incoming mentions/DMs', primary: true },
+      { id: 'view_unread', label: 'View Unread Threads', desc: 'Digest unread channels' },
+      { id: 'reply_all_now', label: 'Reply + Propose Call', desc: 'Respond to open Slack thread' },
+      { id: 'watch_reply_loop', label: 'Auto-Reply Loop', desc: 'Monitor & reply continuously' }
     ]
   },
   {
@@ -327,12 +296,10 @@ export const SITE_PLAYBOOKS = [
     category: 'design_workspace',
     label: 'Canva',
     suggestedActions: [
-      { id: 'canva_share', label: 'Share / Download', primary: true },
-      { id: 'canva_present', label: 'Present Mode' },
-      { id: 'canva_undo', label: 'Undo Edit' },
-      { id: 'canva_zoom_fit', label: 'Zoom / Fit' },
-      { id: 'clear_popup_now', label: 'Dismiss Pro / Cookie Modal' },
-      { id: 'save_image', label: 'Save Asset Pic' }
+      { id: 'canva_share', label: 'Share / Export', desc: 'Open export & download options', primary: true },
+      { id: 'canva_present', label: 'Present Mode', desc: 'Preview design full screen' },
+      { id: 'canva_undo', label: 'Undo Edit', desc: 'Step back one canvas action' },
+      { id: 'canva_zoom_fit', label: 'Fit to Screen', desc: 'Center and fit canvas zoom' }
     ]
   },
   {
@@ -341,10 +308,9 @@ export const SITE_PLAYBOOKS = [
     category: 'design_workspace',
     label: 'Workspace Studio',
     suggestedActions: [
-      { id: 'canva_present', label: 'Present / Preview', primary: true },
-      { id: 'canva_share', label: 'Share / Copy Link' },
-      { id: 'read_screen', label: 'Summarize Page' },
-      { id: 'clear_popup_now', label: 'Clear Overlay' }
+      { id: 'canva_present', label: 'Present / Preview', desc: 'Launch preview mode', primary: true },
+      { id: 'canva_share', label: 'Share / Copy Link', desc: 'Open sharing controls' },
+      { id: 'read_screen', label: 'Summarize Page', desc: 'Digest visible page text' }
     ]
   },
   {
@@ -359,10 +325,9 @@ export const SITE_PLAYBOOKS = [
         category: 'short_form_feed',
         pathMatch: (p) => p.includes('/reel'),
         suggestedActions: [
-          { id: 'youtube_chill_loop', label: 'Auto-Scroll Reels (Loop)', primary: true },
-          { id: 'like_target', label: 'Like Reel' },
-          { id: 'media_toggle', label: 'Play / Pause' },
-          { id: 'clear_popup_now', label: 'Clear Login Nag' }
+          { id: 'next_short_now', label: 'Next Reel', desc: 'Advance to next reel' },
+          { id: 'like_target', label: 'Like Reel', desc: 'Heart current reel' },
+          { id: 'save_image', label: 'Save Cover', desc: 'Save visible cover/media' }
         ]
       }
     ]
@@ -379,10 +344,10 @@ export const SITE_PLAYBOOKS = [
     category: 'social_community',
     label: 'X / Twitter',
     suggestedActions: [
-      { id: 'like_target', label: 'Like Post', primary: true },
-      { id: 'engage_cta', label: 'Follow Profile' },
-      { id: 'save_image', label: 'Save Post Image' },
-      { id: 'read_screen', label: 'Summarize Feed' }
+      { id: 'like_target', label: 'Like Post', desc: 'Like the active post', primary: true },
+      { id: 'engage_cta', label: 'Follow Creator', desc: 'Follow visible profile or choose one' },
+      { id: 'save_image', label: 'Download Post Image', desc: 'Save photo from feed' },
+      { id: 'read_screen', label: 'Summarize Thread', desc: 'Read key points on screen' }
     ]
   },
   {
@@ -397,10 +362,10 @@ export const SITE_PLAYBOOKS = [
         category: 'messaging_inbox',
         pathMatch: (p) => p.includes('/messaging'),
         suggestedActions: [
-          { id: 'watch_reply_loop', label: 'Watch & Reply DMs (Loop)', primary: true },
-          { id: 'reply_all_now', label: 'Reply Unread + Ask Meeting' },
-          { id: 'check_replies', label: 'Scan Recruiter Signals' },
-          { id: 'toggle_career_mode', label: 'Switch to Job Mode' }
+          { id: 'watch_notify_loop', label: 'Watch & Notify Replies', desc: 'Alert immediately on new messages', primary: true },
+          { id: 'view_unread', label: 'View Unread Inbox', desc: 'Scan unread recruiter threads' },
+          { id: 'reply_all_now', label: 'Reply + Ask Meeting', desc: 'Respond smartly on open thread' },
+          { id: 'watch_reply_loop', label: 'Auto-Reply Loop', desc: 'Reply continuously to incoming DMs' }
         ]
       },
       {
@@ -412,10 +377,9 @@ export const SITE_PLAYBOOKS = [
           replies: Boolean(doc?.querySelector?.('.msg-overlay-list-bubble, .msg-form__contenteditable'))
         }),
         suggestedActions: [
-          { id: 'toggle_career_mode', label: 'Enter Full Job Mode', primary: true },
-          { id: 'watch_reply_loop', label: 'Watch & Reply DMs (Loop)' },
-          { id: 'check_replies', label: 'Scan Replies' },
-          { id: 'clear_popup_now', label: 'Climb Popups' }
+          { id: 'toggle_career_mode', label: 'Open Job Focus', desc: 'Switch to dedicated Auto-Apply mode', primary: true },
+          { id: 'watch_notify_loop', label: 'Watch & Notify DMs', desc: 'Watch bottom chat bubbles for replies' },
+          { id: 'score_match', label: 'Score Job Match', desc: 'Compare this role with your CV' }
         ]
       }
     ]
@@ -426,11 +390,10 @@ export const SITE_PLAYBOOKS = [
     category: 'messaging_inbox',
     label: 'Gmail',
     suggestedActions: [
-      { id: 'watch_reply_loop', label: 'Watch & Reply Threads (Loop)', primary: true },
-      { id: 'reply_all_now', label: 'Reply Unread + Ask Meeting' },
-      { id: 'read_screen', label: 'Summarize Thread' },
-      { id: 'extract_contacts', label: 'Extract Sender Emails' },
-      { id: 'clear_popup_now', label: 'Clear Promo Popup' }
+      { id: 'watch_notify_loop', label: 'Watch Inbox & Notify', desc: 'Desktop alert whenever new mail arrives', primary: true },
+      { id: 'view_unread', label: 'View Unread Emails', desc: 'Summarize unread senders & subjects' },
+      { id: 'reply_all_now', label: 'Reply + Propose Time', desc: 'Draft smart reply on open email' },
+      { id: 'watch_reply_loop', label: 'Auto-Reply Loop', desc: 'Continuously monitor & reply to inbox' }
     ]
   },
   {
@@ -439,11 +402,10 @@ export const SITE_PLAYBOOKS = [
     category: 'messaging_inbox',
     label: 'WhatsApp Web',
     suggestedActions: [
-      { id: 'watch_reply_loop', label: 'Watch & Reply Chats (Loop)', primary: true },
-      { id: 'reply_all_now', label: 'Reply Unread + Ask Meeting' },
-      { id: 'quick_reply', label: 'Quick Type "Hey"' },
-      { id: 'read_screen', label: 'Summarize Chat' },
-      { id: 'save_image', label: 'Save Shared Pic' }
+      { id: 'watch_notify_loop', label: 'Watch & Notify Chats', desc: 'Alert whenever a new chat lands', primary: true },
+      { id: 'view_unread', label: 'View Unread Chats', desc: 'List active unread chats' },
+      { id: 'reply_all_now', label: 'Reply Unread', desc: 'Draft reply to active chat' },
+      { id: 'save_image', label: 'Download Media', desc: 'Save shared picture' }
     ]
   },
   {
@@ -532,6 +494,31 @@ export function classifyWebsiteKnowledge(urlStr = '', doc = null) {
   if (!domain && doc?.querySelector?.('[id*="msg-input"], [contenteditable="true"], textarea')) {
     capabilities.replies = true;
   }
+  if (!domain && doc?.querySelector?.('video')) {
+    capabilities.media = true;
+    capabilities.ads = true;
+  }
+
+  let suggestedActions = sub?.suggestedActions || domain?.suggestedActions || catBase.suggestedActions || [];
+  if (!domain && doc?.querySelectorAll) {
+    // Dynamically synthesize high-value automations on ANY unmapped site from live DOM signals!
+    const dynamicList = [];
+    if (capabilities.replies) {
+      dynamicList.push(
+        { id: 'watch_notify_loop', label: 'Watch & Notify Replies', desc: 'Alert you when new replies arrive here', primary: true },
+        { id: 'reply_all_now', label: 'Draft Smart Reply', desc: 'Reply to open conversation' }
+      );
+    }
+    if (findCareerEntryLink(doc, null)) {
+      dynamicList.push({ id: 'find_careers_here', label: 'Open Careers / Jobs', desc: 'Navigate to this site\'s job openings' });
+    }
+    dynamicList.push(
+      { id: 'read_screen', label: 'Summarize Page', desc: 'Read key info on this page', primary: dynamicList.length === 0 },
+      { id: 'save_image', label: 'Download Image', desc: 'Save prominent pic or choose from page' },
+      { id: 'extract_contacts', label: 'Extract Links & Emails', desc: 'Grab contact links & emails' }
+    );
+    suggestedActions = dynamicList;
+  }
 
   return {
     siteId: sub?.siteId || domain?.domainId || 'generic',
@@ -551,7 +538,7 @@ export function classifyWebsiteKnowledge(urlStr = '', doc = null) {
     composerSelectors: catBase.composerSelectors || SITE_CATEGORIES.messaging_inbox.composerSelectors,
     incomingBubbleSelectors: catBase.incomingBubbleSelectors || SITE_CATEGORIES.messaging_inbox.incomingBubbleSelectors,
     recommendedLoops: sub?.defaultLoops || domain?.defaultLoops || catBase.defaultLoops || [],
-    suggestedActions: sub?.suggestedActions || domain?.suggestedActions || catBase.suggestedActions || []
+    suggestedActions
   };
 }
 
@@ -625,6 +612,7 @@ export function findAdSkipTarget(doc = document, ignoreHost = null) {
 export function detectShortVideoEnded(doc = document, urlStr = '', trackerMap = new WeakMap(), ignoreHost = null) {
   if (!doc?.querySelectorAll) return null;
   const play = classifyWebsiteKnowledge(urlStr, doc);
+  if (!play.supportsShorts) return null;
   const nextSelectors = play.nextShortSelectors?.length
     ? play.nextShortSelectors
     : SITE_CATEGORIES.short_form_feed.nextShortSelectors;

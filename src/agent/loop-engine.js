@@ -41,7 +41,7 @@ export const WATCHER_HANDLERS = [
     id: 'short_scroller',
     category: 'media',
     settingKey: 'autoScrollShorts',
-    defaultEnabled: false,
+    defaultEnabled: true,
     async run(ctx) {
       const shortHit = detectShortVideoEnded(document, window.location.href, ctx.shortTracker, ctx.host);
       if (!shortHit) return null;
@@ -58,7 +58,7 @@ export const WATCHER_HANDLERS = [
     id: 'popup_guard',
     category: 'career',
     settingKey: 'autoClearPopups',
-    defaultEnabled: false,
+    defaultEnabled: true,
     async run(ctx) {
       const pop = detectBlockingPopup(document, ctx.host);
       if (!pop || pop.kind !== 'dismissible_popup' || !pop.actionEl || ctx.handledPopups.has(pop.actionEl)) return null;
@@ -71,6 +71,49 @@ export const WATCHER_HANDLERS = [
 ];
 
 export const LOOP_STRATEGIES = {
+  watch_notify_loop: {
+    id: 'watch_notify_loop',
+    category: 'communication',
+    label: 'Watching & Notifying',
+    phases: ['scan_inbox', 'notify_new', 'wait_for_new'],
+    async runCycle(ctx) {
+      ctx.setPhase('scan_inbox', `Watching ${ctx.site.label} for new messages...`);
+      const snap = scanIncomingMessages(document, ctx.host);
+      const notifySet = ctx.controller.notifiedFingerprints;
+      const items = [];
+      if (snap.activeIncoming?.text) {
+        items.push({
+          key: snap.activeIncoming.fingerprint,
+          title: `New message from ${snap.activeIncoming.sender}`,
+          body: snap.activeIncoming.text.slice(0, 120)
+        });
+      }
+      for (const t of (snap.unreadThreads || [])) {
+        const key = `unread::${t.sender}::${(t.preview || '').slice(0, 48)}`.toLowerCase();
+        items.push({
+          key,
+          title: `Unread from ${t.sender}`,
+          body: (t.preview || 'Waiting in inbox').slice(0, 120)
+        });
+      }
+
+      const fresh = items.find((i) => i.key && !notifySet.has(i.key));
+      if (fresh) {
+        notifySet.add(fresh.key);
+        ctx.incrementCount();
+        ctx.setPhase('notify_new', `${fresh.title} (${ctx.loop.count} alerts)`);
+        ctx.overlay?.spawnBubble?.(`${fresh.title}: "${fresh.body.slice(0, 56)}"`, { speak: true, duration: 3600 });
+        try {
+          chrome.runtime?.sendMessage?.({ type: 'PAWPLY_NOTIFY', payload: { title: fresh.title, message: fresh.body } }).catch?.(() => {});
+        } catch (_) {}
+        return { sleepMs: 2400 };
+      }
+
+      ctx.setPhase('wait_for_new', `Watching ${ctx.site.label} (${ctx.loop.count} notified)...`);
+      return { sleepMs: 2600 };
+    }
+  },
+
   watch_reply_loop: {
     id: 'watch_reply_loop',
     category: 'communication',
@@ -197,6 +240,7 @@ export class AgentLoopController {
 
     this.activeLoop = null;
     this.repliedFingerprints = new Set();
+    this.notifiedFingerprints = new Set();
     this._shortTracker = new WeakMap();
     this._handledPopups = new WeakSet();
     this._watcherBusy = false;

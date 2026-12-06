@@ -388,4 +388,23 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     })().catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
     return true;
   }
+
+  if (msg?.type === 'PAWPLY_NOTIFY') {
+    (async () => {
+      const { title = 'Pawply', message = 'New update spotted.' } = msg.payload || {};
+      if (!chrome.notifications?.create) {
+        sendResponse({ ok: false, error: 'notifications_unavailable' });
+        return;
+      }
+      await chrome.notifications.create({
+        type: 'basic',
+        iconUrl: 'icons/icon128.png',
+        title: String(title).slice(0, 80),
+        message: String(message).slice(0, 220),
+        priority: 1
+      });
+      sendResponse({ ok: true });
+    })().catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
+    return true;
+  }
 });

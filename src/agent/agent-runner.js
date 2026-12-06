@@ -7,7 +7,7 @@ import { planGoalWithSkillsAndAI, executeSkillStep, waitForPageReady, extractCle
 import { triggerHoverOnElement } from './world-model.js';
 import { awardQuestXP, upsertJobRecord } from './story-quest-engine.js';
 import { AgentLoopController } from './loop-engine.js';
-import { findAdSkipTarget, detectBlockingPopup, findProminentImageTarget, findCareerEntryLink, advanceShortVideo, dispatchRealClick, getContextualImageOptions, getContextualSubscribeOptions } from './site-knowledge.js';
+import { findAdSkipTarget, detectBlockingPopup, findProminentImageTarget, findCareerEntryLink, advanceShortVideo, dispatchRealClick, getContextualImageOptions, getContextualSubscribeOptions, scanIncomingMessages } from './site-knowledge.js';
 import { loadQuota, summarizeQuota, consumeApplicationCredit } from './quota-engine.js';
 
 export class PetAgentRunner {
@@ -265,8 +265,22 @@ export class PetAgentRunner {
     const activeProf = profile || this.activeDocument?.profile || null;
     const isDnd = Boolean(this.overlay.settings?.dnd);
 
-    if (actionId === 'watch_reply_loop' || actionId === 'auto_apply_loop' || actionId === 'youtube_chill_loop') {
+    if (actionId === 'watch_notify_loop' || actionId === 'watch_reply_loop' || actionId === 'auto_apply_loop' || actionId === 'youtube_chill_loop') {
       return this.loopController.startLoop(actionId, activeProf);
+    }
+
+    if (actionId === 'view_unread') {
+      const snap = scanIncomingMessages(document, this.overlay?.host);
+      const unread = snap.unreadThreads || [];
+      if (unread.length > 0) {
+        const lines = unread.slice(0, 6).map((u, idx) => `${idx + 1}. ${u.sender}: ${u.preview || '(no preview)'}`);
+        await awardQuestXP(8, 'actionsCount', 'Viewed unread messages');
+        return `Unread (${unread.length}):\n${lines.join('\n')}`;
+      }
+      if (snap.activeIncoming?.text) {
+        return `Latest from ${snap.activeIncoming.sender}:\n"${snap.activeIncoming.text}"`;
+      }
+      return 'No unread emails or messages spotted on this view.';
     }
 
     if (actionId === 'stop_loop') {

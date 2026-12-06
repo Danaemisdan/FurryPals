@@ -354,53 +354,28 @@ export function registerAutomation(entry) {
 }
 
 export function getAutomationCatalog(siteKnow = null) {
-  const byCategory = (cat) => AUTOMATIONS_REGISTRY.filter((a) => a.category === cat);
-
-  // Strictly show ONLY watchers & automations for THIS platform (or useful general ones on unmapped pages)
   const caps = siteKnow?.capabilities || {};
   const isRecognizedPlatform = Boolean(siteKnow?.domainId && siteKnow.domainId !== 'generic' && siteKnow.categoryId !== 'general_web');
 
+  // Auto-skip ads, Shorts auto-scroll & safe popup cleanup run seamlessly without UI toggle clutter.
+  // Only expose reply-relevant preferences when inside a messaging/career surface.
   const relevantWatchers = [];
-  if (caps.ads) relevantWatchers.push({ key: 'autoSkipAds', label: 'Skip Video Ads', def: true });
-  if (caps.shorts) relevantWatchers.push({ key: 'autoScrollShorts', label: 'Auto-Scroll Shorts/Reels', def: false });
-  relevantWatchers.push({ key: 'autoClearPopups', label: 'Auto-Clear Popups', def: false });
-  if (caps.replies || caps.jobs) relevantWatchers.push({ key: 'autoProposeMeeting', label: 'Ask Meeting in Replies', def: true });
+  if (caps.replies || caps.jobs) {
+    relevantWatchers.push({ key: 'autoProposeMeeting', label: 'Ask for Meeting in Replies', def: true });
+  }
 
   const suggested = Array.isArray(siteKnow?.suggestedActions) ? siteKnow.suggestedActions : [];
-  const seenIds = new Set(suggested.map((a) => a.id));
-  const usefulGeneralPool = [
-    { id: 'clear_popup_now', label: 'Clear Blocking Popup', supportsDnd: false },
-    { id: 'save_image', label: 'Save This Pic', supportsDnd: false },
-    { id: 'read_screen', label: 'Summarize Page', supportsDnd: false },
-    { id: 'scroll_up', label: 'Scroll Up', supportsDnd: false },
-    { id: 'scroll_down', label: 'Scroll Down', supportsDnd: false },
-    { id: 'open_tabs_panel', label: 'Switch Open Tab', supportsDnd: false }
-  ];
+  const items = suggested.map((a) => ({
+    ...a,
+    desc: a.desc || '',
+    supportsDnd: Boolean(a.supportsDnd)
+  }));
 
-  const sections = [];
-  if (isRecognizedPlatform && suggested.length) {
-    sections.push({
-      id: 'active_platform',
-      title: `${siteKnow.label} · Platform Automations`,
-      items: suggested.map((a) => ({ ...a, supportsDnd: Boolean(a.supportsDnd) }))
-    });
-    const extraGeneral = usefulGeneralPool.filter((u) => !seenIds.has(u.id)).slice(0, 4);
-    if (extraGeneral.length) {
-      sections.push({
-        id: 'general_utils',
-        title: 'Useful General Automations',
-        items: extraGeneral
-      });
-    }
-  } else {
-    sections.push({
-      id: 'general_utils',
-      title: 'General Browser Automations',
-      items: suggested.length
-        ? suggested.map((a) => ({ ...a, supportsDnd: Boolean(a.supportsDnd) }))
-        : usefulGeneralPool
-    });
-  }
+  const sections = [{
+    id: isRecognizedPlatform ? 'active_platform' : 'general_utils',
+    title: isRecognizedPlatform ? `${siteKnow.label}` : 'Page Automations',
+    items
+  }];
 
   return {
     sections,

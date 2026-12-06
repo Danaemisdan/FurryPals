@@ -122,30 +122,30 @@ export const DOCK_CSS = `
     pointer-events: none;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
 
-    --glass-bg: linear-gradient(145deg, rgba(22, 24, 34, 0.72) 0%, rgba(22, 24, 34, 0.54) 100%);
-    --glass-panel-bg: linear-gradient(160deg, rgba(22, 24, 34, 0.82) 0%, rgba(22, 24, 34, 0.68) 100%);
-    --glass-border: rgba(255, 255, 255, 0.26);
-    --glass-highlight: rgba(255, 255, 255, 0.36);
-    --glass-text: #ffffff;
-    --glass-muted: rgba(255, 255, 255, 0.74);
-    --glass-btn: rgba(255, 255, 255, 0.13);
-    --glass-btn-hover: rgba(255, 255, 255, 0.24);
-    --glass-active-bg: rgba(255, 255, 255, 0.94);
-    --glass-active-text: #151720;
-    --glass-shadow: 0 18px 46px rgba(0, 0, 0, 0.3);
+    --glass-bg: rgba(24, 24, 27, 0.84);
+    --glass-panel-bg: rgba(20, 20, 23, 0.92);
+    --glass-border: rgba(255, 255, 255, 0.11);
+    --glass-highlight: rgba(255, 255, 255, 0.08);
+    --glass-text: #f4f4f5;
+    --glass-muted: rgba(244, 244, 245, 0.56);
+    --glass-btn: rgba(255, 255, 255, 0.06);
+    --glass-btn-hover: rgba(255, 255, 255, 0.11);
+    --glass-active-bg: #f4f4f5;
+    --glass-active-text: #111114;
+    --glass-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
   }
   .pawply-hover-zone.light-theme {
-    --glass-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.84) 0%, rgba(238, 242, 251, 0.72) 100%);
-    --glass-panel-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.9) 0%, rgba(240, 244, 252, 0.82) 100%);
-    --glass-border: rgba(15, 23, 42, 0.12);
-    --glass-highlight: rgba(255, 255, 255, 0.96);
-    --glass-text: #11131c;
-    --glass-muted: rgba(17, 19, 28, 0.64);
-    --glass-btn: rgba(17, 19, 28, 0.07);
-    --glass-btn-hover: rgba(17, 19, 28, 0.14);
-    --glass-active-bg: #151720;
+    --glass-bg: rgba(255, 255, 255, 0.88);
+    --glass-panel-bg: rgba(255, 255, 255, 0.94);
+    --glass-border: rgba(0, 0, 0, 0.09);
+    --glass-highlight: rgba(255, 255, 255, 0.95);
+    --glass-text: #18181b;
+    --glass-muted: rgba(24, 24, 27, 0.55);
+    --glass-btn: rgba(0, 0, 0, 0.045);
+    --glass-btn-hover: rgba(0, 0, 0, 0.085);
+    --glass-active-bg: #18181b;
     --glass-active-text: #ffffff;
-    --glass-shadow: 0 14px 36px rgba(15, 23, 42, 0.16);
+    --glass-shadow: 0 12px 30px rgba(0, 0, 0, 0.11);
   }
   .pawply-hover-zone.open {
     pointer-events: auto;
@@ -201,19 +201,19 @@ export const DOCK_CSS = `
     pointer-events: none;
   }
   .pawply-glass-panel {
-    width: min(500px, 94vw);
-    max-height: 290px;
+    width: min(372px, 92vw);
+    max-height: 330px;
     overflow-y: auto;
     background: var(--glass-panel-bg);
-    backdrop-filter: blur(32px) saturate(190%);
-    -webkit-backdrop-filter: blur(32px) saturate(190%);
+    backdrop-filter: blur(28px) saturate(160%);
+    -webkit-backdrop-filter: blur(28px) saturate(160%);
     border: 1px solid var(--glass-border);
-    box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
-    border-radius: 20px;
-    padding: 13px 15px;
+    box-shadow: var(--glass-shadow);
+    border-radius: 14px;
+    padding: 10px 12px;
     color: var(--glass-text);
     display: none;
-    font-size: 12px;
+    font-size: 12.5px;
   }
   .pawply-glass-panel.open {
     display: block;
@@ -223,14 +223,14 @@ export const DOCK_CSS = `
     max-width: 96vw;
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 5px 8px;
+    gap: 5px;
+    padding: 5px 7px;
     border-radius: 999px;
     background: var(--glass-bg);
-    backdrop-filter: blur(32px) saturate(190%);
-    -webkit-backdrop-filter: blur(32px) saturate(190%);
+    backdrop-filter: blur(26px) saturate(160%);
+    -webkit-backdrop-filter: blur(26px) saturate(160%);
     border: 1px solid var(--glass-border);
-    box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
+    box-shadow: var(--glass-shadow);
     transition: border-color 150ms ease, transform 150ms ease;
   }
   .pawply-chat-bar.dragover {
@@ -452,6 +452,93 @@ export const DOCK_CSS = `
   .story-choice-btn:disabled {
     opacity: 0.55;
     cursor: wait;
+  }
+  .menu-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .menu-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    border: none;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--glass-text);
+    text-align: left;
+    cursor: pointer;
+    transition: background 110ms ease;
+  }
+  .menu-row:hover {
+    background: var(--glass-btn-hover);
+  }
+  .menu-row-main {
+    min-width: 0;
+    flex: 1;
+  }
+  .menu-row-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.25;
+    color: var(--glass-text);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .menu-row-desc {
+    font-size: 11px;
+    line-height: 1.3;
+    color: var(--glass-muted);
+    margin-top: 1px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .menu-row-end {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--glass-muted);
+    flex-shrink: 0;
+  }
+  .live-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #10b981;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+  .nav-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: var(--glass-btn);
+    color: var(--glass-text);
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 110ms ease, color 110ms ease;
+  }
+  .nav-pill:hover {
+    background: var(--glass-btn-hover);
+  }
+  .nav-pill.active {
+    background: var(--glass-active-bg);
+    color: var(--glass-active-text);
+  }
+  .nav-pill.career-on {
+    background: #10b981;
+    color: #ffffff;
   }
   .quest-grid {
     display: grid;
@@ -809,86 +896,44 @@ export class BottomDock {
       this.fileInput.value = '';
     };
 
-    this.attachBtn = document.createElement('button');
-    this.attachBtn.className = 'icon-btn';
-    this.attachBtn.title = 'Drop or attach PDF, image, or document';
-    this.attachBtn.innerHTML = SVG_CLIP;
-    this.attachBtn.onclick = () => this.fileInput.click();
+    // Minimal Pill Bar Navigation: Automations Menu & Separate Job Focus
+    this.questsBtn = document.createElement('button');
+    this.questsBtn.className = 'nav-pill';
+    this.questsBtn.title = 'Available Automations';
+    this.questsBtn.innerHTML = `${SVG_BOLT}<span>Actions</span>`;
+    this.questsBtn.onclick = () => this.togglePanel('quests');
 
-    // Top Story Quest Narrator Strip (RPG Lv + XP + live dynamic quest status)
-    this.storyBanner = document.createElement('div');
-    this.storyBanner.className = 'story-banner';
-    this.storyLevelEl = document.createElement('span');
-    this.storyLevelEl.className = 'story-level-pill';
-    this.storyXpTrackEl = document.createElement('div');
-    this.storyXpTrackEl.className = 'story-xp-track';
-    this.storyXpFillEl = document.createElement('div');
-    this.storyXpFillEl.className = 'story-xp-fill';
-    this.storyXpTrackEl.appendChild(this.storyXpFillEl);
-    this.storyStageEl = document.createElement('span');
-    this.storyStageEl.className = 'story-stage-tag';
-    this.storyLineEl = document.createElement('span');
-    this.storyLineEl.className = 'story-line';
-    this.storyLineEl.style.cursor = 'pointer';
-    this.storyLineEl.title = 'Click to view command log & replies';
-    this.storyLineEl.onclick = () => this.togglePanel('chat');
-    this.storyStopBtn = document.createElement('button');
-    this.storyStopBtn.className = 'story-stop-pill';
-    this.storyStopBtn.textContent = 'Stop';
-    this.storyStopBtn.onclick = () => this.runStoryChoice('stop_loop');
-    this.storyBanner.append(this.storyLevelEl, this.storyXpTrackEl, this.storyStageEl, this.storyLineEl, this.storyStopBtn);
-
-    // Dedicated Job Mode toggle button (separated cleanly from general automations)
     this.jobBtn = document.createElement('button');
-    this.jobBtn.className = 'job-mode-btn';
-    this.jobBtn.title = 'Job Mode (10 Free Apps, Resume Match, Find Careers, Auto-Apply)';
-    this.jobBtn.innerHTML = `${SVG_BRIEFCASE}<span>Job</span>`;
+    this.jobBtn.className = 'nav-pill';
+    this.jobBtn.title = 'Job Mode';
+    this.jobBtn.innerHTML = `${SVG_BRIEFCASE}<span>Jobs</span>`;
     this.jobBtn.onclick = () => this.togglePanel('job');
 
-    // Voice Command Toggle (Mic)
     this.micBtn = document.createElement('button');
     this.micBtn.className = 'icon-btn';
-    this.micBtn.title = 'Toggle Voice Commands ("scroll up", "save this pic", "open youtube")';
+    this.micBtn.title = 'Voice Instruction';
     this.micBtn.innerHTML = SVG_MIC;
     this.micBtn.onclick = () => this.toggleVoiceCommands();
 
-    // Automations Menu toggle
-    this.questsBtn = document.createElement('button');
-    this.questsBtn.className = 'icon-btn';
-    this.questsBtn.title = 'Platform Automations Menu & Watchers';
-    this.questsBtn.innerHTML = SVG_BOLT;
-    this.questsBtn.onclick = () => this.togglePanel('quests');
-
-    // Do Not Disturb Tab Selector (select exact tabs where Pawply stays completely inactive)
     this.dndBtn = document.createElement('button');
     this.dndBtn.className = 'icon-btn';
     this.dndBtn.innerHTML = SVG_MOON;
     this.dndBtn.onclick = () => this.togglePanel('tabs');
 
-    // Live animated pet avatar button -> enters full-screen blurred Studio Mode
     this.petBtn = document.createElement('button');
     this.petBtn.className = 'pet-avatar-btn';
-    this.petBtn.title = 'Customize pet';
+    this.petBtn.title = 'Pet Studio';
     this.petBtn.innerHTML = buildPetAvatarSvg(this.overlay.settings.species, this.overlay.settings.coat);
     this.petBtn.onclick = () => this.openStudio();
-
-    // Minimal Diamond Stats & Plans button
-    this.planBtn = document.createElement('button');
-    this.planBtn.className = 'icon-btn';
-    this.planBtn.title = 'Quest Stats & Plans';
-    this.planBtn.innerHTML = SVG_PLAN;
-    this.planBtn.onclick = () => this.togglePanel('plan');
 
     this.bar.append(
       this.portalBtn,
       this.fileInput,
-      this.attachBtn,
-      this.jobBtn,
-      this.questsBtn,
       this.micBtn,
+      this.questsBtn,
+      this.jobBtn,
       this.dndBtn,
-      this.petBtn,
-      this.planBtn
+      this.petBtn
     );
 
     this.studioShell = document.createElement('div');
@@ -900,7 +945,7 @@ export class BottomDock {
     this._buildStudioDock();
     this.studioShell.append(this.studioTray, this.studioDock);
 
-    this.shell.append(this.panel, this.storyBanner, this.bar, this.studioShell);
+    this.shell.append(this.panel, this.bar, this.studioShell);
     this.zone.append(this.shell);
     this.renderStoryHud();
 
@@ -1004,7 +1049,6 @@ export class BottomDock {
     this.studioOpen = true;
     this.activePanel = null;
     this.panel.classList.remove('open');
-    this.storyBanner.style.display = 'none';
     this.bar.style.display = 'none';
     this.studioShell.classList.add('open');
     this.openDock();
@@ -1016,7 +1060,6 @@ export class BottomDock {
     if (!this.studioOpen) return;
     this.studioOpen = false;
     this.studioShell.classList.remove('open');
-    this.storyBanner.style.display = 'flex';
     this.bar.style.display = 'flex';
     this.overlay.exitStudioMode();
     this.scheduleHide();
@@ -1134,8 +1177,7 @@ export class BottomDock {
     this.jobBtn?.classList.toggle('career-on', Boolean(this.overlay.settings?.careerMode));
     this.questsBtn?.classList.toggle('active', this.activePanel === 'quests');
     this.dndBtn?.classList.toggle('active', this.activePanel === 'tabs' || Boolean(this.overlay.settings?.dnd) || (this.overlay.settings?.dndTabIds?.length > 0));
-    this.petBtn.classList.toggle('active', this.activePanel === 'pet');
-    this.planBtn.classList.toggle('active', this.activePanel === 'plan');
+    this.petBtn?.classList.toggle('active', this.activePanel === 'pet');
     if (!this.activePanel) this.scheduleHide();
   }
 
@@ -1265,23 +1307,12 @@ export class BottomDock {
   }
 
   renderStoryHud() {
-    if (!this.storyLevelEl) return;
-    const world = this.agent.getWorld(false);
-    const scene = buildStoryScene(world, this.profile, this.agent.activeDocument, this.questStats, {
-      dnd: Boolean(this.overlay.settings?.dnd),
-      careerMode: Boolean(this.overlay.settings?.careerMode),
-      quotaSummary: this.quotaSummary,
-      pipelineCounts: this.pipelineCounts,
-      loopStatus: this.loopStatus
-    });
-
     this.jobBtn?.classList.toggle('career-on', Boolean(this.overlay.settings?.careerMode));
-    this.storyLevelEl.textContent = `Lv.${scene.lv.level} · ${this.questStats.appliedCount || 0} Applied`;
-    this.storyXpFillEl.style.width = `${Math.max(6, scene.lv.progressPct)}%`;
-    this.storyStageEl.textContent = scene.stageBadge;
-    this.storyLineEl.textContent = scene.questLine;
-    if (this.storyStopBtn) {
-      this.storyStopBtn.style.display = this.loopStatus?.running ? 'inline-flex' : 'none';
+    if (this.questsBtn) {
+      const running = Boolean(this.loopStatus?.running);
+      this.questsBtn.innerHTML = running
+        ? `<span class="live-dot"></span><span>${(this.loopStatus.count || 0)} Running</span>`
+        : `${SVG_BOLT}<span>Actions</span>`;
     }
   }
 
@@ -1507,13 +1538,22 @@ export class BottomDock {
     this.panel.appendChild(promptEl);
 
     if (Array.isArray(q.options) && q.options.length) {
-      const grid = document.createElement('div');
-      grid.className = 'quest-grid';
+      const list = document.createElement('div');
+      list.className = 'menu-list';
       q.options.forEach((opt, idx) => {
-        const b = document.createElement('button');
-        b.className = 'quest-card-btn';
-        b.textContent = `${idx + 1}. ${opt.label}`;
-        b.onclick = async () => {
+        const row = document.createElement('button');
+        row.className = 'menu-row';
+        const main = document.createElement('div');
+        main.className = 'menu-row-main';
+        const rt = document.createElement('div');
+        rt.className = 'menu-row-title';
+        rt.textContent = `${idx + 1}. ${opt.label}`;
+        main.appendChild(rt);
+        const end = document.createElement('span');
+        end.className = 'menu-row-end';
+        end.textContent = 'Select ›';
+        row.append(main, end);
+        row.onclick = async () => {
           this.activePanel = null;
           this.panel.classList.remove('open');
           this.pendingClarificationUi = null;
@@ -1521,9 +1561,9 @@ export class BottomDock {
           if (reply) this.overlay?.spawnBubble?.(reply.slice(0, 140), { speak: true, duration: 3200 });
           this.renderStoryHud();
         };
-        grid.appendChild(b);
+        list.appendChild(row);
       });
-      this.panel.appendChild(grid);
+      this.panel.appendChild(list);
     }
 
     // Small contextual answer box (appears ONLY when Pawply asks "To whom?" or "What to search?")
@@ -1847,112 +1887,101 @@ export class BottomDock {
 
     const header = document.createElement('div');
     header.className = 'panel-top';
-    const title = document.createElement('span');
-    title.textContent = `${siteKnow.label} · Automations`;
+    header.style.paddingBottom = '8px';
+    header.style.borderBottom = '1px solid var(--glass-border)';
+    const titleWrap = document.createElement('div');
+    const title = document.createElement('div');
+    title.style.cssText = 'font-weight:700;font-size:13px;';
+    title.textContent = siteKnow.label || 'Automations';
+    const subTitle = document.createElement('div');
+    subTitle.style.cssText = 'font-size:10.5px;color:var(--glass-muted);font-weight:500;margin-top:1px;';
+    const totalCount = catalog.sections.reduce((acc, s) => acc + (s.items?.length || 0), 0);
+    subTitle.textContent = `${siteKnow.categoryLabel} · ${totalCount} available`;
+    titleWrap.append(title, subTitle);
 
     const actions = document.createElement('div');
     actions.style.display = 'flex';
     actions.style.gap = '6px';
-    const dndTabsBtn = document.createElement('button');
-    dndTabsBtn.className = 'dnd-toggle-pill';
-    const dndCount = Array.isArray(settings.dndTabIds) ? settings.dndTabIds.length : 0;
-    if (dndCount > 0 || isDnd) dndTabsBtn.classList.add('active');
-    dndTabsBtn.textContent = dndCount > 0 ? `DND Tabs (${dndCount})` : 'DND Tabs';
-    dndTabsBtn.onclick = () => this.togglePanel('tabs');
-
-    const jobJumpBtn = document.createElement('button');
-    jobJumpBtn.className = 'panel-link';
-    jobJumpBtn.textContent = '💼 Job Mode →';
-    jobJumpBtn.onclick = () => this.togglePanel('job');
-    actions.append(dndTabsBtn, jobJumpBtn);
-    header.append(title, actions);
+    const closeBtn = document.createElement('button');
+    closeBtn.className = 'panel-link';
+    closeBtn.textContent = 'Close';
+    closeBtn.onclick = () => this.togglePanel('quests');
+    actions.appendChild(closeBtn);
+    header.append(titleWrap, actions);
     this.panel.appendChild(header);
 
-    // Active Continuous Loop Banner + Stop Button
     if (loopSt.running) {
       const bar = document.createElement('div');
-      bar.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:10px;background:rgba(37,99,235,0.22);border:1px solid rgba(96,165,250,0.45);margin-bottom:8px;';
+      bar.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:9px;background:rgba(16,185,129,0.14);border:1px solid rgba(16,185,129,0.3);margin-bottom:6px;';
       const info = document.createElement('span');
       info.style.cssText = 'font-size:11px;font-weight:600;color:var(--glass-text);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
-      info.textContent = `● ${loopSt.stateText || `${loopSt.label} (${loopSt.count})`}`;
+      info.textContent = loopSt.stateText || `${loopSt.label} (${loopSt.count})`;
       const stopBtn = document.createElement('button');
       stopBtn.className = 'dnd-toggle-pill active';
-      stopBtn.textContent = 'Stop Loop';
+      stopBtn.textContent = 'Stop';
       stopBtn.onclick = () => this.runStoryChoice('stop_loop');
       bar.append(info, stopBtn);
       this.panel.appendChild(bar);
     }
 
-    // Platform-Relevant Watchers & Voice ONLY (no YouTube/Shorts toggles on GitHub/Canva/etc.)
-    const watchLbl = document.createElement('div');
-    watchLbl.className = 'sec-label';
-    watchLbl.textContent = `${siteKnow.categoryLabel} · Watchers & Voice`;
-    const watchRow = document.createElement('div');
-    watchRow.className = 'opt-row';
-
-    const voicePill = document.createElement('button');
-    voicePill.className = `opt-btn${this.voice.enabled ? ' active' : ''}`;
-    voicePill.textContent = this.voice.enabled ? '🎤 Voice ON' : '🎤 Voice OFF';
-    voicePill.onclick = () => {
-      this.toggleVoiceCommands();
-      this.renderPanel();
-    };
-    watchRow.appendChild(voicePill);
-
-    for (const w of catalog.relevantWatchers) {
-      const enabled = w.def ? settings[w.key] !== false : Boolean(settings[w.key]);
-      const pill = document.createElement('button');
-      pill.className = `opt-btn${enabled ? ' active' : ''}`;
-      pill.textContent = `${enabled ? '✓ ' : ''}${w.label}`;
-      pill.onclick = () => {
-        this.overlay.updateSettings({ [w.key]: !enabled });
-        this.renderPanel();
-      };
-      watchRow.appendChild(pill);
-    }
-    this.panel.append(watchLbl, watchRow);
-
-    const addSection = (secTitle, items) => {
-      const lbl = document.createElement('div');
-      lbl.className = 'sec-label';
-      lbl.textContent = secTitle;
-      const grid = document.createElement('div');
-      grid.className = 'quest-grid';
-      for (const item of items) {
-        const b = document.createElement('button');
-        b.className = 'quest-card-btn';
+    const list = document.createElement('div');
+    list.className = 'menu-list';
+    for (const section of catalog.sections) {
+      for (const item of section.items) {
+        const row = document.createElement('button');
+        row.className = 'menu-row';
         const isActiveLoop = loopSt.running && loopSt.id === item.id;
-        if (isActiveLoop) b.style.borderColor = '#60a5fa';
-        const nameSpan = document.createElement('span');
-        nameSpan.textContent = isActiveLoop ? `● ${item.label}` : item.label;
-        b.appendChild(nameSpan);
-        if (isDnd && item.supportsDnd) {
-          const badge = document.createElement('span');
-          badge.className = 'dnd-tag';
-          badge.textContent = 'BG';
-          b.appendChild(badge);
+
+        const main = document.createElement('div');
+        main.className = 'menu-row-main';
+        const rowTitle = document.createElement('div');
+        rowTitle.className = 'menu-row-title';
+        if (isActiveLoop) {
+          const dot = document.createElement('span');
+          dot.className = 'live-dot';
+          rowTitle.appendChild(dot);
         }
-        b.onclick = () => {
-          if (item.id === 'toggle_shorts_loop') {
-            this.overlay.updateSettings({ autoScrollShorts: !settings.autoScrollShorts });
-            this.renderPanel();
-            return;
-          }
-          if (item.id === 'toggle_skip_ads') {
-            this.overlay.updateSettings({ autoSkipAds: !(settings.autoSkipAds !== false) });
-            this.renderPanel();
-            return;
-          }
+        const labelSpan = document.createElement('span');
+        labelSpan.textContent = item.label;
+        rowTitle.appendChild(labelSpan);
+        main.appendChild(rowTitle);
+
+        if (item.desc) {
+          const rowDesc = document.createElement('div');
+          rowDesc.className = 'menu-row-desc';
+          rowDesc.textContent = item.desc;
+          main.appendChild(rowDesc);
+        }
+
+        const end = document.createElement('span');
+        end.className = 'menu-row-end';
+        end.textContent = isActiveLoop ? 'Running' : (isDnd && item.supportsDnd ? 'BG ›' : '›');
+
+        row.append(main, end);
+        row.onclick = () => {
           this.togglePanel('quests');
           this.runStoryChoice(item.id);
         };
-        grid.appendChild(b);
+        list.appendChild(row);
       }
-      this.panel.append(lbl, grid);
-    };
+    }
+    this.panel.appendChild(list);
 
-    for (const section of catalog.sections) {
-      addSection(section.title, section.items);
+    if (catalog.relevantWatchers.length > 0) {
+      const foot = document.createElement('div');
+      foot.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:8px;margin-top:6px;border-top:1px solid var(--glass-border);';
+      for (const w of catalog.relevantWatchers) {
+        const enabled = w.def ? settings[w.key] !== false : Boolean(settings[w.key]);
+        const pill = document.createElement('button');
+        pill.className = `opt-btn${enabled ? ' active' : ''}`;
+        pill.textContent = `${enabled ? '✓ ' : ''}${w.label}`;
+        pill.onclick = () => {
+          this.overlay.updateSettings({ [w.key]: !enabled });
+          this.renderPanel();
+        };
+        foot.appendChild(pill);
+      }
+      this.panel.appendChild(foot);
     }
   }
 
@@ -1965,65 +1994,54 @@ export class BottomDock {
 
     const header = document.createElement('div');
     header.className = 'panel-top';
-    const title = document.createElement('span');
-    title.textContent = '💼 Job Mode · Career Focus';
+    header.style.paddingBottom = '8px';
+    header.style.borderBottom = '1px solid var(--glass-border)';
+    const titleWrap = document.createElement('div');
+    const title = document.createElement('div');
+    title.style.cssText = 'font-weight:700;font-size:13px;';
+    title.textContent = 'Job Mode';
+    const subTitle = document.createElement('div');
+    subTitle.style.cssText = 'font-size:10.5px;color:var(--glass-muted);margin-top:1px;';
+    subTitle.textContent = this.profile
+      ? `Resume: ${this.profile.name} (${(this.profile.skills || []).slice(0, 3).join(', ')})`
+      : 'No resume attached yet';
+    titleWrap.append(title, subTitle);
 
     const actions = document.createElement('div');
     actions.style.display = 'flex';
     actions.style.gap = '6px';
-
     const cvBtn = document.createElement('button');
     cvBtn.className = 'panel-link';
-    cvBtn.textContent = this.profile ? `CV: ${this.profile.name.split(' ')[0]}` : 'Equip CV';
+    cvBtn.textContent = this.profile ? 'Replace CV' : 'Add CV';
     cvBtn.onclick = () => this.fileInput.click();
-
     const focusBtn = document.createElement('button');
     focusBtn.className = `dnd-toggle-pill${settings.careerMode ? ' active' : ''}`;
-    focusBtn.textContent = settings.careerMode ? '● Focus ON' : 'Start Focus';
+    focusBtn.textContent = settings.careerMode ? 'Focus ON' : 'Start Focus';
     focusBtn.onclick = () => {
       this.togglePanel('job');
       this.runStoryChoice('toggle_career_mode');
     };
     actions.append(cvBtn, focusBtn);
-    header.append(title, actions);
+    header.append(titleWrap, actions);
     this.panel.appendChild(header);
-
-    // Quota & Credit Banner (10 Free Apps -> ₹20 / 100 Apps)
-    const quotaBox = document.createElement('div');
-    quotaBox.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:10px;background:rgba(16,185,129,0.14);border:1px solid rgba(16,185,129,0.35);margin-bottom:8px;';
-    const qText = document.createElement('div');
-    qText.style.cssText = 'font-size:11px;line-height:1.35;color:var(--glass-text);min-width:0;';
-    qText.innerHTML = `<strong>${q.tierLabel}</strong> · Applied: ${q.totalApplied || 0}${this.profile ? ` · CV Ready (${(this.profile.skills || []).slice(0, 3).join(', ')})` : ' · Equip Resume PDF for higher match rate'}`;
-    const qBtn = document.createElement('button');
-    qBtn.className = 'dnd-toggle-pill active';
-    qBtn.textContent = q.canApply ? '+100 Apps (₹20)' : 'Unlock 100 (₹20)';
-    qBtn.onclick = async () => {
-      const res = await activateCareerPack20();
-      this.quotaSummary = res.summary;
-      this.renderStoryHud();
-      this.renderPanel();
-      this.overlay?.spawnBubble?.(`Unlocked +100 job credits! (${res.summary.remaining} left)`, { duration: 2800 });
-    };
-    quotaBox.append(qText, qBtn);
-    this.panel.appendChild(quotaBox);
 
     if (loopSt.running) {
       const bar = document.createElement('div');
-      bar.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:10px;background:rgba(37,99,235,0.22);border:1px solid rgba(96,165,250,0.45);margin-bottom:8px;';
+      bar.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:9px;background:rgba(16,185,129,0.14);border:1px solid rgba(16,185,129,0.3);margin-bottom:6px;';
       const info = document.createElement('span');
       info.style.cssText = 'font-size:11px;font-weight:600;color:var(--glass-text);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
-      info.textContent = `● ${loopSt.stateText || `${loopSt.label} (${loopSt.count})`}`;
+      info.textContent = loopSt.stateText || `${loopSt.label} (${loopSt.count})`;
       const stopBtn = document.createElement('button');
       stopBtn.className = 'dnd-toggle-pill active';
-      stopBtn.textContent = 'Stop Loop';
+      stopBtn.textContent = 'Stop';
       stopBtn.onclick = () => this.runStoryChoice('stop_loop');
       bar.append(info, stopBtn);
       this.panel.appendChild(bar);
     }
 
-    // Pipeline counts (4 stages)
     const pipeRow = document.createElement('div');
     pipeRow.className = 'pipeline-row';
+    pipeRow.style.margin = '6px 0';
     for (const [key, label] of Object.entries(PIPELINE_STAGES)) {
       const pill = document.createElement('div');
       pill.className = 'pipeline-pill';
@@ -2032,33 +2050,53 @@ export class BottomDock {
     }
     this.panel.appendChild(pipeRow);
 
-    // Job Mode Focused Action Grid
-    const jLbl = document.createElement('div');
-    jLbl.className = 'sec-label';
-    jLbl.textContent = 'Focused Job Workflows';
-    const grid = document.createElement('div');
-    grid.className = 'quest-grid';
-    for (const item of JOB_MODE_ACTIONS) {
-      const b = document.createElement('button');
-      b.className = 'quest-card-btn';
+    const list = document.createElement('div');
+    list.className = 'menu-list';
+    for (const item of JOB_MODE_ACTIONS.slice(0, 7)) {
+      const row = document.createElement('button');
+      row.className = 'menu-row';
       const isActiveLoop = loopSt.running && loopSt.id === item.id;
-      if (isActiveLoop) b.style.borderColor = '#10b981';
-      const nameSpan = document.createElement('span');
-      nameSpan.textContent = isActiveLoop ? `● ${item.label}` : item.label;
-      b.appendChild(nameSpan);
-      if (isDnd && item.supportsDnd) {
-        const badge = document.createElement('span');
-        badge.className = 'dnd-tag';
-        badge.textContent = 'BG';
-        b.appendChild(badge);
+      const main = document.createElement('div');
+      main.className = 'menu-row-main';
+      const rt = document.createElement('div');
+      rt.className = 'menu-row-title';
+      if (isActiveLoop) {
+        const dot = document.createElement('span');
+        dot.className = 'live-dot';
+        rt.appendChild(dot);
       }
-      b.onclick = () => {
+      const sp = document.createElement('span');
+      sp.textContent = item.label;
+      rt.appendChild(sp);
+      main.appendChild(rt);
+      const end = document.createElement('span');
+      end.className = 'menu-row-end';
+      end.textContent = isActiveLoop ? 'Running' : (isDnd && item.supportsDnd ? 'BG ›' : '›');
+      row.append(main, end);
+      row.onclick = () => {
         this.togglePanel('job');
         this.runStoryChoice(item.id);
       };
-      grid.appendChild(b);
+      list.appendChild(row);
     }
-    this.panel.append(jLbl, grid);
+    this.panel.appendChild(list);
+
+    const foot = document.createElement('div');
+    foot.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:8px;margin-top:6px;border-top:1px solid var(--glass-border);font-size:11px;color:var(--glass-muted);';
+    const qInfo = document.createElement('span');
+    qInfo.textContent = `${q.tierLabel} · ${q.remaining} left`;
+    const qBtn = document.createElement('button');
+    qBtn.className = 'panel-link';
+    qBtn.textContent = q.canApply ? '+100 Apps (₹20)' : 'Unlock 100 (₹20)';
+    qBtn.onclick = async () => {
+      const res = await activateCareerPack20();
+      this.quotaSummary = res.summary;
+      this.renderStoryHud();
+      this.renderPanel();
+      this.overlay?.spawnBubble?.(`Unlocked +100 apps (${res.summary.remaining} left)`, { duration: 2600 });
+    };
+    foot.append(qInfo, qBtn);
+    this.panel.appendChild(foot);
   }
 
   _renderPlanPanel() {
