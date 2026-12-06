@@ -121688,15 +121688,22 @@ ${expText}`.match(roleRe) || [];
       return [];
     }
   }
+  function hasWordPhrase(haystack = "", phrase = "") {
+    const clean = normalizeGeoStr(phrase);
+    if (!clean || clean.length < 3) return false;
+    const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, "i").test(haystack);
+  }
   function detectCountryGroup(locStr = "") {
     const s = normalizeGeoStr(locStr);
-    if (/\b(india|hyderabad|bengaluru|bangalore|mumbai|pune|chennai|noida|gurgaon|gurugram|delhi|kolkata|ahmedabad|tamil nadu|karnataka|telangana|maharashtra)\b/i.test(s)) return "in";
-    if (/\b(us|usa|u\.s\.|united states|san francisco|new york|nyc|seattle|austin|boston|chicago|los angeles|denver|atlanta|miami|california|texas)\b/i.test(s) || /us-remote|remote in us|us only/i.test(s)) return "us";
-    if (/\b(uk|united kingdom|london|manchester|edinburgh|dublin|ireland|germany|berlin|munich|france|paris|amsterdam|netherlands|spain|poland|emea|europe)\b/i.test(s)) return "eu";
-    if (/\b(canada|toronto|vancouver|montreal|ontario)\b/i.test(s)) return "ca";
-    if (/\b(singapore|japan|tokyo|australia|sydney|melbourne|apac)\b/i.test(s)) return "apac";
+    if (/\b(india|hyderabad|bengaluru|bangalore|mumbai|pune|chennai|kolkata|calcutta|noida|gurgaon|gurugram|delhi|ahmedabad|tamil nadu|west bengal|karnataka|telangana|maharashtra)\b/i.test(s)) return "in";
+    if (/\b(us|usa|u\.s\.|united states|san francisco|new york|nyc|seattle|austin|boston|chicago|los angeles|denver|atlanta|miami|california|texas|north carolina|south carolina|washington|d\.c\.|pennsylvania|colorado|virginia|georgia|florida|massachusetts|illinois|oregon|arizona|ohio|michigan|tennessee|utah|minnesota|maryland|connecticut|west coast|east coast|midwest|us-remote)\b/i.test(s) || /remote\s*[-\u2013(,]\s*us\b|remote in us|us only/i.test(s)) return "us";
+    if (/\b(uk|united kingdom|london|manchester|edinburgh|dublin|ireland|germany|berlin|munich|france|paris|amsterdam|netherlands|spain|madrid|barcelona|poland|warsaw|sweden|stockholm|norway|denmark|finland|switzerland|zurich|austria|belgium|portugal|italy|serbia|belgrade|czech|romania|emea|europe)\b/i.test(s)) return "eu";
+    if (/\b(canada|toronto|vancouver|montreal|ontario|ottawa|calgary)\b/i.test(s)) return "ca";
+    if (/\b(singapore|japan|tokyo|australia|sydney|melbourne|brisbane|korea|seoul|apac)\b/i.test(s)) return "apac";
     return "global";
   }
+  var PURE_GLOBAL_REMOTE_RE = /^(remote|fully\s*remote|100%\s*remote|work\s*from\s*anywhere|anywhere|worldwide|global)$/i;
   function doesJobMatchLocation(job, locationOrGeo = "") {
     const geo = locationOrGeo && typeof locationOrGeo === "object" ? locationOrGeo : { label: String(locationOrGeo || ""), stateCities: [] };
     const pref = normalizeGeoStr(geo.label || "");
@@ -121704,28 +121711,39 @@ ${expText}`.match(roleRe) || [];
       return { exact: true, country: true, globalRemote: true, foreignLocked: false };
     }
     const jobLoc = normalizeGeoStr(job.location || "");
-    const tokens = pref.split(/[\s,/|-]+/).map((t) => t.trim()).filter((t) => t.length >= 2 && !["any", "anywhere", "region", "remote", "india", "usa", "uk"].includes(t));
-    const expandedTokens = [...tokens];
-    if (geo.city) expandedTokens.push(normalizeGeoStr(geo.city));
-    if (expandedTokens.includes("bengaluru")) expandedTokens.push("bangalore");
-    if (expandedTokens.includes("bangalore")) expandedTokens.push("bengaluru");
-    if (expandedTokens.includes("gurgaon")) expandedTokens.push("gurugram");
-    if (expandedTokens.includes("gurugram")) expandedTokens.push("gurgaon");
-    let exactCityHit = expandedTokens.some((t) => t.length >= 3 && jobLoc.includes(t));
+    const phraseCandidates = [];
+    if (geo.city) phraseCandidates.push(geo.city);
+    if (geo.state) phraseCandidates.push(geo.state);
+    if (geo.name && geo.name !== geo.country) phraseCandidates.push(geo.name);
+    for (const seg of pref.split(/[,/|]+/).map((x) => x.trim()).filter(Boolean)) {
+      if (seg !== normalizeGeoStr(geo.country || "") && !["india", "usa", "united states", "uk", "remote"].includes(seg)) {
+        phraseCandidates.push(seg);
+      }
+    }
+    const expanded = [...new Set(phraseCandidates.map((p) => normalizeGeoStr(p)).filter((p) => p.length >= 3))];
+    if (expanded.includes("bengaluru")) expanded.push("bangalore");
+    if (expanded.includes("bangalore")) expanded.push("bengaluru");
+    if (expanded.includes("kolkata")) expanded.push("calcutta");
+    if (expanded.includes("calcutta")) expanded.push("kolkata");
+    if (expanded.includes("gurgaon")) expanded.push("gurugram");
+    if (expanded.includes("gurugram")) expanded.push("gurgaon");
+    let exactCityHit = expanded.some((phrase) => hasWordPhrase(jobLoc, phrase));
     if (!exactCityHit && Array.isArray(geo.stateCities) && geo.stateCities.length) {
-      const jobTokens = jobLoc.split(/[,/|()]+/).map((p) => p.trim()).filter((p) => p.length >= 4);
-      exactCityHit = jobTokens.some((jt) => geo.stateCities.includes(jt));
+      const jobCityTokens = jobLoc.split(/[,/|();]+/).map((p) => p.trim()).filter((p) => p.length >= 4);
+      exactCityHit = jobCityTokens.some((jt) => geo.stateCities.includes(jt));
     }
     const cc = String(geo.countryCode || "").toUpperCase();
     const userGroup = cc === "IN" ? "in" : cc === "US" ? "us" : cc === "CA" ? "ca" : /^(GB|IE|DE|FR|NL|ES|PL|IT|SE)$/.test(cc) ? "eu" : detectCountryGroup(`${pref} ${geo.country || ""} ${geo.state || ""}`);
     const jobGroup = detectCountryGroup(jobLoc);
     const sameCountry = userGroup !== "global" && userGroup === jobGroup;
-    const openGlobalRemote = Boolean(job.remote) && (/worldwide|anywhere|global|all regions/i.test(jobLoc) || jobGroup === "global");
+    const isUnrestrictedRemote = Boolean(job.remote) && (/worldwide|anywhere|global|all regions/i.test(jobLoc) || PURE_GLOBAL_REMOTE_RE.test(jobLoc));
+    const openGlobalRemote = isUnrestrictedRemote && (jobGroup === "global" || sameCountry);
+    const foreignLocked = userGroup !== "global" && !exactCityHit && !sameCountry && !isUnrestrictedRemote && (jobGroup !== "global" || /remote\s*[-\u2013(,]/i.test(jobLoc));
     return {
       exact: exactCityHit,
       country: sameCountry,
       globalRemote: openGlobalRemote,
-      foreignLocked: userGroup !== "global" && jobGroup !== "global" && userGroup !== jobGroup
+      foreignLocked
     };
   }
   function scoreMobileJobPriority(job, profile, prefs = {}) {
@@ -121801,15 +121819,30 @@ ${expText}`.match(roleRe) || [];
     if (resumeIsPureTech && !wantsBusinessRole && NON_TECH_TITLE_RE.test(job.title || "")) {
       score -= 52;
     }
-    const maxCap = geo.exact ? 99 : geo.country || geo.globalRemote ? 93 : 84;
+    const maxCap = geo.exact ? 99 : geo.country || geo.globalRemote ? 93 : 78;
     const finalScore = Math.max(12, Math.min(maxCap, Math.round(score)));
     return {
       ...base,
       score: finalScore,
       locationMatched: geo.exact || geo.country,
       exactCityMatch: geo.exact,
+      globalRemoteMatch: geo.globalRemote,
+      foreignLocked: geo.foreignLocked,
       reasons: reasons.slice(0, 3)
     };
+  }
+  function buildPrefilledApplyUrl(job, profile = {}) {
+    try {
+      const u = new URL(job.applyUrl);
+      if (profile?.firstName) u.searchParams.set("first_name", profile.firstName);
+      if (profile?.lastName) u.searchParams.set("last_name", profile.lastName);
+      if (profile?.email) u.searchParams.set("email", profile.email);
+      if (profile?.phone) u.searchParams.set("phone", profile.phone);
+      u.searchParams.set("gh_src", "furrypals");
+      return u.toString();
+    } catch (_) {
+      return job.applyUrl || "#";
+    }
   }
   async function inspectAndPrepareAtsPayload(job, profile = {}, prefs = {}) {
     let questions = [];
@@ -122368,7 +122401,14 @@ ${expText}`.match(roleRe) || [];
       if (drawerOpen) pet.setBubble("Looking good! Drag or pet me too \u2665");
     }
     function getPriorityJobs() {
-      return jobs.map((j) => ({ ...j, match: scoreMobileJobPriority(j, profile, prefs) })).sort((a, b) => b.match.score - a.match.score);
+      const mode = String(prefs.workMode || "any").toLowerCase();
+      const hasRegionPref = Boolean(prefs.location && prefs.location.trim());
+      return jobs.map((j) => ({ ...j, match: scoreMobileJobPriority(j, profile, prefs) })).filter((j) => {
+        if (hasRegionPref && j.match.foreignLocked) return false;
+        if (mode === "remote") return Boolean(j.remote);
+        if (mode === "onsite") return !j.remote;
+        return true;
+      }).sort((a, b) => b.match.score - a.match.score);
     }
     function syncQuotaUi() {
       const q = summarizeMobileQuota(loadMobileQuota());
@@ -122386,13 +122426,13 @@ ${expText}`.match(roleRe) || [];
       if (runningApply) {
         const doneInTrial = Math.min(5, q.freeUsed || 0);
         mainApplyBtn.className = "dock-apply-btn running";
-        mainApplyBtn.textContent = `Applying (${doneInTrial}/5)... Tap to Stop`;
+        mainApplyBtn.textContent = `Preparing (${doneInTrial}/5)... Tap to Stop`;
       } else if (!q.canApply) {
         mainApplyBtn.className = "dock-apply-btn paywall";
         mainApplyBtn.textContent = "Unlock 100 Apps \u2014 \u20B925";
       } else {
         mainApplyBtn.className = "dock-apply-btn";
-        mainApplyBtn.textContent = q.paidCredits > 0 ? `Apply Now (${q.remaining} Credits Left)` : `Apply Now (${q.freeRemaining} Free Left)`;
+        mainApplyBtn.textContent = q.paidCredits > 0 ? `Prepare & Apply (${q.remaining} Credits)` : `Prepare & Apply (${q.freeRemaining} Free)`;
       }
     }
     function renderStepper() {
@@ -122435,6 +122475,7 @@ ${expText}`.match(roleRe) || [];
         return;
       }
       currentStep = stepNum;
+      document.querySelector(".app-shell")?.classList.toggle("wide-feed", currentStep === 4);
       Object.entries(stepEls).forEach(([k, el]) => {
         el.style.display = Number(k) === currentStep ? "block" : "none";
       });
@@ -122522,7 +122563,7 @@ ${expText}`.match(roleRe) || [];
       }
       const cityLabel = locVal.split(",")[0].trim();
       const regionTotal = exactCount + countryCount + remoteCount;
-      previewEl.textContent = exactCount > 0 ? `${exactCount} direct jobs in ${cityLabel} \xB7 ${exactCount + countryCount} in ${prefs.geo?.country || "region"} + ${remoteCount} worldwide remote` : countryCount > 0 ? `${countryCount} jobs across ${prefs.geo?.country || cityLabel} + ${remoteCount} worldwide remote (${regionTotal} total)` : `${remoteCount} worldwide remote roles available for "${cityLabel}"`;
+      previewEl.textContent = exactCount > 0 ? `${exactCount} direct jobs in ${cityLabel} \xB7 ${exactCount + countryCount} in ${prefs.geo?.country || "region"} + ${remoteCount} worldwide remote` : countryCount > 0 ? `0 direct on-site in ${cityLabel} \xB7 ${countryCount} across ${prefs.geo?.country || "India"} + ${remoteCount} worldwide remote (${regionTotal} total)` : `${remoteCount} worldwide remote roles available for "${cityLabel}"`;
       syncQuotaUi();
     }
     async function selectPlaceObject(place) {
@@ -122585,29 +122626,32 @@ ${expText}`.match(roleRe) || [];
       const modeLabel = { any: "Any Setup", remote: "Remote Only", hybrid: "Hybrid", onsite: "On-site" }[prefs.workMode || "any"];
       document.getElementById("summary-meta").textContent = `${prefs.location || "Worldwide"} \xB7 ${modeLabel}`;
       const scored = getPriorityJobs();
-      const appliedList = scored.filter((j) => Boolean(appliedMap[j.id]));
+      const stagedList = scored.filter((j) => Boolean(appliedMap[j.id]));
       const cityList = scored.filter((j) => j.match?.exactCityMatch || j.match?.locationMatched);
-      const visible = feedView === "applied" ? appliedList : feedView === "city" ? cityList : scored;
+      const visible = feedView === "staged" ? stagedList : feedView === "city" ? cityList : scored;
       const cityBtn = document.querySelector('[data-view="city"]');
       if (cityBtn) cityBtn.textContent = `Near You (${cityList.length})`;
-      document.querySelector('[data-view="applied"]').textContent = `Applied (${appliedList.length})`;
-      document.getElementById("priority-heading").textContent = feedView === "applied" ? `Applied Jobs (${appliedList.length})` : feedView === "city" ? `In Your Region (${cityList.length})` : `Priority Matches (${visible.length})`;
+      const stagedBtn = document.querySelector('[data-view="staged"]');
+      if (stagedBtn) stagedBtn.textContent = `Staged (${stagedList.length})`;
+      document.getElementById("priority-heading").textContent = feedView === "staged" ? `Staged Applications (${stagedList.length})` : feedView === "city" ? `In Your Region (${cityList.length})` : `Priority Matches (${visible.length})`;
       const listEl = document.getElementById("job-list");
       listEl.textContent = "";
       if (visible.length === 0) {
         const empty = document.createElement("div");
         empty.className = "job-card";
-        empty.style.cssText = "text-align:center;color:var(--muted);font-size:13px;";
-        empty.textContent = feedView === "applied" ? 'No applications yet \u2014 tap "Apply Now" below and watch your pet apply!' : "No jobs in this filter right now \u2014 tap Edit Filters to broaden location.";
+        empty.style.cssText = "text-align:center;color:var(--muted);font-size:13px;grid-column:1/-1;";
+        empty.textContent = feedView === "staged" ? 'No staged forms yet \u2014 tap "Prepare & Apply" below to map your top 5 forms.' : "No strict matches in this filter \u2014 tap Edit Filters to broaden city/remote setup.";
         listEl.appendChild(empty);
         return;
       }
       visible.slice(0, visibleLimit).forEach((job, idx) => {
         const record = appliedMap[job.id];
         const isRunning = activeRunningJobId === job.id;
+        const isConfirmed = record?.confirmed === true;
         const card = document.createElement("div");
-        card.className = `job-card${idx < 5 && !record ? " priority-top" : ""}${isRunning ? " running" : ""}${record ? " applied-done" : ""}`;
+        card.className = `job-card${idx < 5 && !record ? " priority-top" : ""}${isRunning ? " running" : ""}${record ? isConfirmed ? " applied-done" : " staged-ready" : ""}`;
         card.dataset.jobId = job.id;
+        const topPart = document.createElement("div");
         const meta = document.createElement("div");
         meta.className = "job-meta";
         const rankBadge = idx < 5 && !record && feedView === "priority" ? `\u2605 PRIORITY #${idx + 1} \xB7 ` : "";
@@ -122623,26 +122667,54 @@ ${expText}`.match(roleRe) || [];
         loc.className = "job-loc";
         const why = job.match.reasons?.length ? ` \xB7 ${job.match.reasons.join(" \xB7 ")}` : "";
         loc.textContent = `${job.location}${why}`;
+        topPart.append(meta, title, loc);
         const row = document.createElement("div");
         row.className = "row-between";
+        row.style.marginTop = "8px";
         if (isRunning) {
           const tag = document.createElement("span");
           tag.className = "status-tag running";
-          tag.textContent = "\u{1F43E} Pet applying right now...";
+          tag.textContent = "\u{1F43E} Mapping ATS form...";
           row.appendChild(tag);
         } else if (record) {
-          const tag = document.createElement("span");
-          tag.className = "status-tag";
-          tag.textContent = `Applied \u2713 (${record.fieldCount} fields)`;
+          const launchHref = record.packet?.applyEmail ? `mailto:${encodeURIComponent(record.packet.applyEmail)}?subject=${encodeURIComponent(`Application: ${job.title}`)}&body=${encodeURIComponent(record.packet.coverPitch)}` : buildPrefilledApplyUrl(job, profile);
+          const leftCol = document.createElement("div");
+          leftCol.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;align-items:center;";
+          const submitLink = document.createElement("a");
+          submitLink.className = isConfirmed ? "mini-chip" : "status-tag";
+          submitLink.style.cssText = isConfirmed ? "" : "background:rgba(245,158,11,0.2);color:#fbbf24;cursor:pointer;";
+          submitLink.href = launchHref;
+          submitLink.target = "_blank";
+          submitLink.rel = "noopener noreferrer";
+          submitLink.textContent = record.packet?.applyEmail ? "Send Email \u2197" : "Submit Form \u2197";
+          submitLink.onclick = async () => {
+            const dump = [record.packet?.coverPitch || "", ...(record.packet?.mappedAnswers || []).map((m) => `${m.label}: ${m.answer}`)].join("\n");
+            try {
+              await navigator.clipboard?.writeText(dump);
+            } catch (_) {
+            }
+            pet.setMood("celebrate", `Opened ${job.company} form + copied answers!`);
+          };
+          const confirmBtn = document.createElement("button");
+          confirmBtn.type = "button";
+          confirmBtn.className = "mini-chip";
+          confirmBtn.style.cssText = isConfirmed ? "background:rgba(16,185,129,0.2);color:#34d399;border-color:rgba(16,185,129,0.4);" : "";
+          confirmBtn.textContent = isConfirmed ? "Confirmed Sent \u2713" : "Mark Sent \u2713";
+          confirmBtn.onclick = () => {
+            appliedMap[job.id].confirmed = !appliedMap[job.id].confirmed;
+            safeSetJson(STORAGE_APPLIED_KEY, appliedMap);
+            renderPriorityJobs();
+          };
+          leftCol.append(submitLink, confirmBtn);
           const inspectBtn = document.createElement("button");
           inspectBtn.className = "mini-chip";
-          inspectBtn.textContent = "View Submission \u2197";
+          inspectBtn.textContent = `Fields (${record.fieldCount})`;
           inspectBtn.onclick = () => openInspector(job, record.packet);
-          row.append(tag, inspectBtn);
+          row.append(leftCol, inspectBtn);
         } else {
           const queuedHint = document.createElement("span");
           queuedHint.style.cssText = "font-size:11.5px;color:var(--muted);font-weight:600;";
-          queuedHint.textContent = idx < 5 ? "Queued for free trial" : "Ready in queue";
+          queuedHint.textContent = idx < 5 ? "Queued in batch" : "Ready";
           const jdLink = document.createElement("a");
           jdLink.className = "mini-chip";
           jdLink.href = job.applyUrl;
@@ -122651,13 +122723,13 @@ ${expText}`.match(roleRe) || [];
           jdLink.textContent = "View JD \u2197";
           row.append(queuedHint, jdLink);
         }
-        card.append(meta, title, loc, row);
+        card.append(topPart, row);
         listEl.appendChild(card);
       });
       if (visible.length > visibleLimit) {
         const moreBtn = document.createElement("button");
         moreBtn.className = "btn-secondary";
-        moreBtn.style.cssText = "width:100%;margin-top:4px;";
+        moreBtn.style.cssText = "width:100%;margin-top:4px;grid-column:1/-1;";
         moreBtn.textContent = `Show More Jobs (${visible.length - visibleLimit} remaining)`;
         moreBtn.onclick = () => {
           visibleLimit += 50;
@@ -122695,10 +122767,10 @@ ${expText}`.match(roleRe) || [];
       };
       const openLink = document.createElement("a");
       openLink.className = "btn-primary";
-      openLink.href = packet.applyEmail ? `mailto:${encodeURIComponent(packet.applyEmail)}?subject=${encodeURIComponent(`Application: ${job.title}`)}&body=${encodeURIComponent(packet.coverPitch)}` : job.applyUrl;
+      openLink.href = packet.applyEmail ? `mailto:${encodeURIComponent(packet.applyEmail)}?subject=${encodeURIComponent(`Application: ${job.title}`)}&body=${encodeURIComponent(packet.coverPitch)}` : buildPrefilledApplyUrl(job, profile);
       openLink.target = "_blank";
       openLink.rel = "noopener noreferrer";
-      openLink.textContent = packet.applyEmail ? "Email Recruiter \u2197" : "Open Hosted Form \u2197";
+      openLink.textContent = packet.applyEmail ? "Email Recruiter \u2197" : "Submit Pre-Filled Form \u2197";
       actions.append(copyBtn, openLink);
       inspectorBody.appendChild(actions);
       inspectorModal.classList.add("open");
@@ -122748,7 +122820,8 @@ ${expText}`.match(roleRe) || [];
         const packet = await inspectAndPrepareAtsPayload(job, profile, prefs);
         await new Promise((r) => setTimeout(r, 620));
         appliedMap[job.id] = {
-          status: packet.applyEmail ? "direct_ready" : "submitted_queued",
+          status: "staged",
+          confirmed: false,
           at: (/* @__PURE__ */ new Date()).toISOString(),
           fieldCount: packet.fieldCount,
           packet
@@ -122757,7 +122830,7 @@ ${expText}`.match(roleRe) || [];
         batchApplied++;
         const afterSummary = credit.summary;
         pet.spawnHeart(2);
-        pet.setMood("celebrate", afterSummary.freeRemaining === 0 && afterSummary.paidCredits === 0 ? "Done 5/5 free! Want 100 more?" : `Applied to ${job.company}! (${afterSummary.remaining} left)`);
+        pet.setMood("celebrate", afterSummary.freeRemaining === 0 && afterSummary.paidCredits === 0 ? "5/5 staged! Tap Submit Form \u2197 on each card!" : `Staged ${job.company} (${afterSummary.remaining} left)`);
         activeRunningJobId = null;
         renderPriorityJobs();
         syncQuotaUi();

@@ -122,11 +122,15 @@
 
     .app-shell {
       position: relative;
-      max-width: 520px;
+      max-width: 540px;
       margin: 0 auto;
       padding: 12px 14px calc(118px + env(safe-area-inset-bottom));
       min-height: 100vh;
       z-index: 10;
+      transition: max-width 220ms ease;
+    }
+    .app-shell.wide-feed {
+      max-width: 920px;
     }
 
     /* Minimal Apple-Clean Header */
@@ -490,6 +494,29 @@
       color: #07090e;
       border-color: transparent;
     }
+    .job-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+    @media (min-width: 720px) {
+      .job-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+    .honesty-banner {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 11px 13px;
+      border-radius: 14px;
+      background: rgba(59, 130, 246, 0.09);
+      border: 1px solid rgba(96, 165, 250, 0.25);
+      color: #cbd5e1;
+      font-size: 11.5px;
+      line-height: 1.42;
+      margin-bottom: 12px;
+    }
     .job-card {
       position: relative;
       background: var(--surface);
@@ -498,7 +525,10 @@
       border: 1px solid var(--border);
       border-radius: 18px;
       padding: 14px;
-      margin-bottom: 12px;
+      margin-bottom: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
       transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
     }
     .job-card.priority-top { border-color: rgba(96, 165, 250, 0.3); }
@@ -507,9 +537,13 @@
       box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.42), 0 16px 36px rgba(37, 99, 235, 0.25);
       transform: scale(1.01);
     }
+    .job-card.staged-ready {
+      border-color: rgba(245, 158, 11, 0.42);
+      background: linear-gradient(180deg, rgba(245, 158, 11, 0.07), var(--surface));
+    }
     .job-card.applied-done {
-      border-color: rgba(16, 185, 129, 0.4);
-      background: linear-gradient(180deg, rgba(16, 185, 129, 0.08), var(--surface));
+      border-color: rgba(16, 185, 129, 0.45);
+      background: linear-gradient(180deg, rgba(16, 185, 129, 0.09), var(--surface));
     }
     .job-meta {
       display: flex;
@@ -894,11 +928,18 @@
         <div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;" id="feed-view-tabs">
           <button class="mini-chip active" data-view="priority" type="button">Priority</button>
           <button class="mini-chip" data-view="city" type="button">Near You</button>
-          <button class="mini-chip" data-view="applied" type="button">Applied (0)</button>
+          <button class="mini-chip" data-view="staged" type="button">Staged (0)</button>
         </div>
       </div>
 
-      <main id="job-list"></main>
+      <div class="honesty-banner">
+        <span style="font-size:15px;line-height:1;">✉️</span>
+        <div>
+          <strong style="color:#ffffff;">Real Company Submit (No Fake Inbox Promises):</strong> Your pet inspects each live ATS form, maps your resume fields &amp; cover note, and stages the official application link — tap <strong>Submit Form ↗</strong> on a staged role to send it directly to the company and get their real confirmation email.
+        </div>
+      </div>
+
+      <main id="job-list" class="job-grid"></main>
     </section>
   </div>
 

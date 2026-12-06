@@ -461,15 +461,24 @@ export async function fetchCitiesForState(country, state) {
   }
 }
 
+function hasWordPhrase(haystack = '', phrase = '') {
+  const clean = normalizeGeoStr(phrase);
+  if (!clean || clean.length < 3) return false;
+  const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i').test(haystack);
+}
+
 function detectCountryGroup(locStr = '') {
   const s = normalizeGeoStr(locStr);
-  if (/\b(india|hyderabad|bengaluru|bangalore|mumbai|pune|chennai|noida|gurgaon|gurugram|delhi|kolkata|ahmedabad|tamil nadu|karnataka|telangana|maharashtra)\b/i.test(s)) return 'in';
-  if (/\b(us|usa|u\.s\.|united states|san francisco|new york|nyc|seattle|austin|boston|chicago|los angeles|denver|atlanta|miami|california|texas)\b/i.test(s) || /us-remote|remote in us|us only/i.test(s)) return 'us';
-  if (/\b(uk|united kingdom|london|manchester|edinburgh|dublin|ireland|germany|berlin|munich|france|paris|amsterdam|netherlands|spain|poland|emea|europe)\b/i.test(s)) return 'eu';
-  if (/\b(canada|toronto|vancouver|montreal|ontario)\b/i.test(s)) return 'ca';
-  if (/\b(singapore|japan|tokyo|australia|sydney|melbourne|apac)\b/i.test(s)) return 'apac';
+  if (/\b(india|hyderabad|bengaluru|bangalore|mumbai|pune|chennai|kolkata|calcutta|noida|gurgaon|gurugram|delhi|ahmedabad|tamil nadu|west bengal|karnataka|telangana|maharashtra)\b/i.test(s)) return 'in';
+  if (/\b(us|usa|u\.s\.|united states|san francisco|new york|nyc|seattle|austin|boston|chicago|los angeles|denver|atlanta|miami|california|texas|north carolina|south carolina|washington|d\.c\.|pennsylvania|colorado|virginia|georgia|florida|massachusetts|illinois|oregon|arizona|ohio|michigan|tennessee|utah|minnesota|maryland|connecticut|west coast|east coast|midwest|us-remote)\b/i.test(s) || /remote\s*[-\u2013(,]\s*us\b|remote in us|us only/i.test(s)) return 'us';
+  if (/\b(uk|united kingdom|london|manchester|edinburgh|dublin|ireland|germany|berlin|munich|france|paris|amsterdam|netherlands|spain|madrid|barcelona|poland|warsaw|sweden|stockholm|norway|denmark|finland|switzerland|zurich|austria|belgium|portugal|italy|serbia|belgrade|czech|romania|emea|europe)\b/i.test(s)) return 'eu';
+  if (/\b(canada|toronto|vancouver|montreal|ontario|ottawa|calgary)\b/i.test(s)) return 'ca';
+  if (/\b(singapore|japan|tokyo|australia|sydney|melbourne|brisbane|korea|seoul|apac)\b/i.test(s)) return 'apac';
   return 'global';
 }
+
+const PURE_GLOBAL_REMOTE_RE = /^(remote|fully\s*remote|100%\s*remote|work\s*from\s*anywhere|anywhere|worldwide|global)$/i;
 
 export function doesJobMatchLocation(job, locationOrGeo = '') {
   const geo = (locationOrGeo && typeof locationOrGeo === 'object')
@@ -481,23 +490,30 @@ export function doesJobMatchLocation(job, locationOrGeo = '') {
   }
 
   const jobLoc = normalizeGeoStr(job.location || '');
-  const tokens = pref
-    .split(/[\s,/|-]+/)
-    .map((t) => t.trim())
-    .filter((t) => t.length >= 2 && !['any', 'anywhere', 'region', 'remote', 'india', 'usa', 'uk'].includes(t));
 
-  const expandedTokens = [...tokens];
-  if (geo.city) expandedTokens.push(normalizeGeoStr(geo.city));
-  if (expandedTokens.includes('bengaluru')) expandedTokens.push('bangalore');
-  if (expandedTokens.includes('bangalore')) expandedTokens.push('bengaluru');
-  if (expandedTokens.includes('gurgaon')) expandedTokens.push('gurugram');
-  if (expandedTokens.includes('gurugram')) expandedTokens.push('gurgaon');
+  // Match WHOLE city/state phrases (never split "West Bengal" -> "west"/"bengal"!)
+  const phraseCandidates = [];
+  if (geo.city) phraseCandidates.push(geo.city);
+  if (geo.state) phraseCandidates.push(geo.state);
+  if (geo.name && geo.name !== geo.country) phraseCandidates.push(geo.name);
+  // Also parse comma-separated segments from typed string (ignoring country name)
+  for (const seg of pref.split(/[,/|]+/).map((x) => x.trim()).filter(Boolean)) {
+    if (seg !== normalizeGeoStr(geo.country || '') && !['india', 'usa', 'united states', 'uk', 'remote'].includes(seg)) {
+      phraseCandidates.push(seg);
+    }
+  }
+  const expanded = [...new Set(phraseCandidates.map((p) => normalizeGeoStr(p)).filter((p) => p.length >= 3))];
+  if (expanded.includes('bengaluru')) expanded.push('bangalore');
+  if (expanded.includes('bangalore')) expanded.push('bengaluru');
+  if (expanded.includes('kolkata')) expanded.push('calcutta');
+  if (expanded.includes('calcutta')) expanded.push('kolkata');
+  if (expanded.includes('gurgaon')) expanded.push('gurugram');
+  if (expanded.includes('gurugram')) expanded.push('gurgaon');
 
-  let exactCityHit = expandedTokens.some((t) => t.length >= 3 && jobLoc.includes(t));
+  let exactCityHit = expanded.some((phrase) => hasWordPhrase(jobLoc, phrase));
   if (!exactCityHit && Array.isArray(geo.stateCities) && geo.stateCities.length) {
-    // Extract job's primary city token(s) to check fast against state's real city list
-    const jobTokens = jobLoc.split(/[,/|()]+/).map((p) => p.trim()).filter((p) => p.length >= 4);
-    exactCityHit = jobTokens.some((jt) => geo.stateCities.includes(jt));
+    const jobCityTokens = jobLoc.split(/[,/|();]+/).map((p) => p.trim()).filter((p) => p.length >= 4);
+    exactCityHit = jobCityTokens.some((jt) => geo.stateCities.includes(jt));
   }
 
   const cc = String(geo.countryCode || '').toUpperCase();
@@ -505,13 +521,16 @@ export function doesJobMatchLocation(job, locationOrGeo = '') {
     : (cc === 'US' ? 'us' : (cc === 'CA' ? 'ca' : (/^(GB|IE|DE|FR|NL|ES|PL|IT|SE)$/.test(cc) ? 'eu' : detectCountryGroup(`${pref} ${geo.country || ''} ${geo.state || ''}`))));
   const jobGroup = detectCountryGroup(jobLoc);
   const sameCountry = userGroup !== 'global' && userGroup === jobGroup;
-  const openGlobalRemote = Boolean(job.remote) && (/worldwide|anywhere|global|all regions/i.test(jobLoc) || jobGroup === 'global');
+  const isUnrestrictedRemote = Boolean(job.remote) && (/worldwide|anywhere|global|all regions/i.test(jobLoc) || PURE_GLOBAL_REMOTE_RE.test(jobLoc));
+  const openGlobalRemote = isUnrestrictedRemote && (jobGroup === 'global' || sameCountry);
+
+  const foreignLocked = userGroup !== 'global' && !exactCityHit && !sameCountry && !isUnrestrictedRemote && (jobGroup !== 'global' || /remote\s*[-\u2013(,]/i.test(jobLoc));
 
   return {
     exact: exactCityHit,
     country: sameCountry,
     globalRemote: openGlobalRemote,
-    foreignLocked: userGroup !== 'global' && jobGroup !== 'global' && userGroup !== jobGroup
+    foreignLocked
   };
 }
 
@@ -604,15 +623,31 @@ export function scoreMobileJobPriority(job, profile, prefs = {}) {
     score -= 52;
   }
 
-  const maxCap = geo.exact ? 99 : (geo.country || geo.globalRemote ? 93 : 84);
+  const maxCap = geo.exact ? 99 : (geo.country || geo.globalRemote ? 93 : 78);
   const finalScore = Math.max(12, Math.min(maxCap, Math.round(score)));
   return {
     ...base,
     score: finalScore,
     locationMatched: geo.exact || geo.country,
     exactCityMatch: geo.exact,
+    globalRemoteMatch: geo.globalRemote,
+    foreignLocked: geo.foreignLocked,
     reasons: reasons.slice(0, 3)
   };
+}
+
+export function buildPrefilledApplyUrl(job, profile = {}) {
+  try {
+    const u = new URL(job.applyUrl);
+    if (profile?.firstName) u.searchParams.set('first_name', profile.firstName);
+    if (profile?.lastName) u.searchParams.set('last_name', profile.lastName);
+    if (profile?.email) u.searchParams.set('email', profile.email);
+    if (profile?.phone) u.searchParams.set('phone', profile.phone);
+    u.searchParams.set('gh_src', 'furrypals');
+    return u.toString();
+  } catch (_) {
+    return job.applyUrl || '#';
+  }
 }
 
 export async function inspectAndPrepareAtsPayload(job, profile = {}, prefs = {}) {

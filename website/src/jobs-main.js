@@ -24,6 +24,7 @@ import {
   searchPlacesAutocomplete,
   reverseGeocodeCoords,
   fetchCitiesForState,
+  buildPrefilledApplyUrl,
   FALLBACK_SNAPSHOT
 } from './mobile-ats.js';
 
@@ -593,8 +594,18 @@ class FloatingScreenPet {
   }
 
   function getPriorityJobs() {
+    const mode = String(prefs.workMode || 'any').toLowerCase();
+    const hasRegionPref = Boolean(prefs.location && prefs.location.trim());
     return jobs
       .map((j) => ({ ...j, match: scoreMobileJobPriority(j, profile, prefs) }))
+      .filter((j) => {
+        // Strict location guard: when user picked a real country/region, exclude foreign geo-locked jobs (e.g. US-only when in India)
+        if (hasRegionPref && j.match.foreignLocked) return false;
+        // Strict workMode guard: "Remote Only" shows ONLY genuine remote jobs!
+        if (mode === 'remote') return Boolean(j.remote);
+        if (mode === 'onsite') return !j.remote;
+        return true;
+      })
       .sort((a, b) => b.match.score - a.match.score);
   }
 
@@ -619,15 +630,15 @@ class FloatingScreenPet {
     if (runningApply) {
       const doneInTrial = Math.min(5, q.freeUsed || 0);
       mainApplyBtn.className = 'dock-apply-btn running';
-      mainApplyBtn.textContent = `Applying (${doneInTrial}/5)... Tap to Stop`;
+      mainApplyBtn.textContent = `Preparing (${doneInTrial}/5)... Tap to Stop`;
     } else if (!q.canApply) {
       mainApplyBtn.className = 'dock-apply-btn paywall';
       mainApplyBtn.textContent = 'Unlock 100 Apps — ₹25';
     } else {
       mainApplyBtn.className = 'dock-apply-btn';
       mainApplyBtn.textContent = q.paidCredits > 0
-        ? `Apply Now (${q.remaining} Credits Left)`
-        : `Apply Now (${q.freeRemaining} Free Left)`;
+        ? `Prepare & Apply (${q.remaining} Credits)`
+        : `Prepare & Apply (${q.freeRemaining} Free)`;
     }
   }
 
@@ -673,6 +684,7 @@ class FloatingScreenPet {
       return;
     }
     currentStep = stepNum;
+    document.querySelector('.app-shell')?.classList.toggle('wide-feed', currentStep === 4);
     Object.entries(stepEls).forEach(([k, el]) => {
       el.style.display = Number(k) === currentStep ? 'block' : 'none';
     });
@@ -767,7 +779,7 @@ class FloatingScreenPet {
     previewEl.textContent = exactCount > 0
       ? `${exactCount} direct jobs in ${cityLabel} · ${exactCount + countryCount} in ${prefs.geo?.country || 'region'} + ${remoteCount} worldwide remote`
       : (countryCount > 0
-        ? `${countryCount} jobs across ${prefs.geo?.country || cityLabel} + ${remoteCount} worldwide remote (${regionTotal} total)`
+        ? `0 direct on-site in ${cityLabel} · ${countryCount} across ${prefs.geo?.country || 'India'} + ${remoteCount} worldwide remote (${regionTotal} total)`
         : `${remoteCount} worldwide remote roles available for "${cityLabel}"`);
     syncQuotaUi();
   }
@@ -839,15 +851,16 @@ class FloatingScreenPet {
     document.getElementById('summary-meta').textContent = `${prefs.location || 'Worldwide'} · ${modeLabel}`;
 
     const scored = getPriorityJobs();
-    const appliedList = scored.filter((j) => Boolean(appliedMap[j.id]));
+    const stagedList = scored.filter((j) => Boolean(appliedMap[j.id]));
     const cityList = scored.filter((j) => j.match?.exactCityMatch || j.match?.locationMatched);
-    const visible = feedView === 'applied' ? appliedList : (feedView === 'city' ? cityList : scored);
+    const visible = feedView === 'staged' ? stagedList : (feedView === 'city' ? cityList : scored);
 
     const cityBtn = document.querySelector('[data-view="city"]');
     if (cityBtn) cityBtn.textContent = `Near You (${cityList.length})`;
-    document.querySelector('[data-view="applied"]').textContent = `Applied (${appliedList.length})`;
-    document.getElementById('priority-heading').textContent = feedView === 'applied'
-      ? `Applied Jobs (${appliedList.length})`
+    const stagedBtn = document.querySelector('[data-view="staged"]');
+    if (stagedBtn) stagedBtn.textContent = `Staged (${stagedList.length})`;
+    document.getElementById('priority-heading').textContent = feedView === 'staged'
+      ? `Staged Applications (${stagedList.length})`
       : (feedView === 'city' ? `In Your Region (${cityList.length})` : `Priority Matches (${visible.length})`);
 
     const listEl = document.getElementById('job-list');
@@ -856,10 +869,10 @@ class FloatingScreenPet {
     if (visible.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'job-card';
-      empty.style.cssText = 'text-align:center;color:var(--muted);font-size:13px;';
-      empty.textContent = feedView === 'applied'
-        ? 'No applications yet — tap "Apply Now" below and watch your pet apply!'
-        : 'No jobs in this filter right now — tap Edit Filters to broaden location.';
+      empty.style.cssText = 'text-align:center;color:var(--muted);font-size:13px;grid-column:1/-1;';
+      empty.textContent = feedView === 'staged'
+        ? 'No staged forms yet — tap "Prepare & Apply" below to map your top 5 forms.'
+        : 'No strict matches in this filter — tap Edit Filters to broaden city/remote setup.';
       listEl.appendChild(empty);
       return;
     }
@@ -867,10 +880,12 @@ class FloatingScreenPet {
     visible.slice(0, visibleLimit).forEach((job, idx) => {
       const record = appliedMap[job.id];
       const isRunning = activeRunningJobId === job.id;
+      const isConfirmed = record?.confirmed === true;
       const card = document.createElement('div');
-      card.className = `job-card${idx < 5 && !record ? ' priority-top' : ''}${isRunning ? ' running' : ''}${record ? ' applied-done' : ''}`;
+      card.className = `job-card${idx < 5 && !record ? ' priority-top' : ''}${isRunning ? ' running' : ''}${record ? (isConfirmed ? ' applied-done' : ' staged-ready') : ''}`;
       card.dataset.jobId = job.id;
 
+      const topPart = document.createElement('div');
       const meta = document.createElement('div');
       meta.className = 'job-meta';
       const rankBadge = idx < 5 && !record && feedView === 'priority' ? `★ PRIORITY #${idx + 1} · ` : '';
@@ -889,28 +904,60 @@ class FloatingScreenPet {
       loc.className = 'job-loc';
       const why = job.match.reasons?.length ? ` · ${job.match.reasons.join(' · ')}` : '';
       loc.textContent = `${job.location}${why}`;
+      topPart.append(meta, title, loc);
 
       const row = document.createElement('div');
       row.className = 'row-between';
+      row.style.marginTop = '8px';
 
       if (isRunning) {
         const tag = document.createElement('span');
         tag.className = 'status-tag running';
-        tag.textContent = '🐾 Pet applying right now...';
+        tag.textContent = '🐾 Mapping ATS form...';
         row.appendChild(tag);
       } else if (record) {
-        const tag = document.createElement('span');
-        tag.className = 'status-tag';
-        tag.textContent = `Applied ✓ (${record.fieldCount} fields)`;
+        const launchHref = record.packet?.applyEmail
+          ? `mailto:${encodeURIComponent(record.packet.applyEmail)}?subject=${encodeURIComponent(`Application: ${job.title}`)}&body=${encodeURIComponent(record.packet.coverPitch)}`
+          : buildPrefilledApplyUrl(job, profile);
+
+        const leftCol = document.createElement('div');
+        leftCol.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;align-items:center;';
+
+        const submitLink = document.createElement('a');
+        submitLink.className = isConfirmed ? 'mini-chip' : 'status-tag';
+        submitLink.style.cssText = isConfirmed ? '' : 'background:rgba(245,158,11,0.2);color:#fbbf24;cursor:pointer;';
+        submitLink.href = launchHref;
+        submitLink.target = '_blank';
+        submitLink.rel = 'noopener noreferrer';
+        submitLink.textContent = record.packet?.applyEmail ? 'Send Email ↗' : 'Submit Form ↗';
+        submitLink.onclick = async () => {
+          const dump = [record.packet?.coverPitch || '', ...(record.packet?.mappedAnswers || []).map((m) => `${m.label}: ${m.answer}`)].join('\n');
+          try { await navigator.clipboard?.writeText(dump); } catch (_) {}
+          pet.setMood('celebrate', `Opened ${job.company} form + copied answers!`);
+        };
+
+        const confirmBtn = document.createElement('button');
+        confirmBtn.type = 'button';
+        confirmBtn.className = 'mini-chip';
+        confirmBtn.style.cssText = isConfirmed ? 'background:rgba(16,185,129,0.2);color:#34d399;border-color:rgba(16,185,129,0.4);' : '';
+        confirmBtn.textContent = isConfirmed ? 'Confirmed Sent ✓' : 'Mark Sent ✓';
+        confirmBtn.onclick = () => {
+          appliedMap[job.id].confirmed = !appliedMap[job.id].confirmed;
+          safeSetJson(STORAGE_APPLIED_KEY, appliedMap);
+          renderPriorityJobs();
+        };
+
+        leftCol.append(submitLink, confirmBtn);
+
         const inspectBtn = document.createElement('button');
         inspectBtn.className = 'mini-chip';
-        inspectBtn.textContent = 'View Submission ↗';
+        inspectBtn.textContent = `Fields (${record.fieldCount})`;
         inspectBtn.onclick = () => openInspector(job, record.packet);
-        row.append(tag, inspectBtn);
+        row.append(leftCol, inspectBtn);
       } else {
         const queuedHint = document.createElement('span');
         queuedHint.style.cssText = 'font-size:11.5px;color:var(--muted);font-weight:600;';
-        queuedHint.textContent = idx < 5 ? 'Queued for free trial' : 'Ready in queue';
+        queuedHint.textContent = idx < 5 ? 'Queued in batch' : 'Ready';
         const jdLink = document.createElement('a');
         jdLink.className = 'mini-chip';
         jdLink.href = job.applyUrl;
@@ -920,14 +967,14 @@ class FloatingScreenPet {
         row.append(queuedHint, jdLink);
       }
 
-      card.append(meta, title, loc, row);
+      card.append(topPart, row);
       listEl.appendChild(card);
     });
 
     if (visible.length > visibleLimit) {
       const moreBtn = document.createElement('button');
       moreBtn.className = 'btn-secondary';
-      moreBtn.style.cssText = 'width:100%;margin-top:4px;';
+      moreBtn.style.cssText = 'width:100%;margin-top:4px;grid-column:1/-1;';
       moreBtn.textContent = `Show More Jobs (${visible.length - visibleLimit} remaining)`;
       moreBtn.onclick = () => {
         visibleLimit += 50;
@@ -969,10 +1016,10 @@ class FloatingScreenPet {
     openLink.className = 'btn-primary';
     openLink.href = packet.applyEmail
       ? `mailto:${encodeURIComponent(packet.applyEmail)}?subject=${encodeURIComponent(`Application: ${job.title}`)}&body=${encodeURIComponent(packet.coverPitch)}`
-      : job.applyUrl;
+      : buildPrefilledApplyUrl(job, profile);
     openLink.target = '_blank';
     openLink.rel = 'noopener noreferrer';
-    openLink.textContent = packet.applyEmail ? 'Email Recruiter ↗' : 'Open Hosted Form ↗';
+    openLink.textContent = packet.applyEmail ? 'Email Recruiter ↗' : 'Submit Pre-Filled Form ↗';
     actions.append(copyBtn, openLink);
     inspectorBody.appendChild(actions);
     inspectorModal.classList.add('open');
@@ -1034,7 +1081,8 @@ class FloatingScreenPet {
       await new Promise((r) => setTimeout(r, 620));
 
       appliedMap[job.id] = {
-        status: packet.applyEmail ? 'direct_ready' : 'submitted_queued',
+        status: 'staged',
+        confirmed: false,
         at: new Date().toISOString(),
         fieldCount: packet.fieldCount,
         packet
@@ -1045,8 +1093,8 @@ class FloatingScreenPet {
       const afterSummary = credit.summary;
       pet.spawnHeart(2);
       pet.setMood('celebrate', afterSummary.freeRemaining === 0 && afterSummary.paidCredits === 0
-        ? 'Done 5/5 free! Want 100 more?'
-        : `Applied to ${job.company}! (${afterSummary.remaining} left)`);
+        ? '5/5 staged! Tap Submit Form ↗ on each card!'
+        : `Staged ${job.company} (${afterSummary.remaining} left)`);
 
       activeRunningJobId = null;
       renderPriorityJobs();
