@@ -137,7 +137,8 @@ const ctx = await esbuild.context({
 
 const webCtx = await esbuild.context({
   entryPoints: {
-    app: 'website/src/main.js'
+    app: 'website/src/main.js',
+    'jobs-app': 'website/src/jobs-main.js'
   },
   outdir: 'website',
   bundle: true,
