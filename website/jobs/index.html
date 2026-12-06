@@ -641,6 +641,8 @@
       gap: 5px;
       font-size: 11px;
       font-weight: 700;
+      white-space: nowrap;
+      flex-shrink: 0;
       padding: 4px 9px;
       border-radius: 8px;
       background: var(--emerald-soft);
@@ -909,11 +911,17 @@
       <div id="parsed-summary" class="parsed-box" style="display:none;">
         <div class="row-between">
           <strong style="font-size:14px;color:var(--text);">Review &amp; Edit Parsed Form</strong>
-          <span class="status-tag">Parsed ✓</span>
+          <div style="display:flex;gap:5px;align-items:center;">
+            <span class="status-tag">Parsed ✓</span>
+            <button id="clear-resume-btn" class="mini-chip" type="button" style="color:#dc2626;border-color:rgba(220,38,38,0.28);">✕ Remove</button>
+          </div>
         </div>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-top:8px;">
           <div id="saved-resume-badge" class="saved-file-pill" style="display:none;margin-top:0;"></div>
-          <button id="download-pdf-btn" class="mini-chip" type="button" style="display:none;">Download PDF ↓</button>
+          <div style="display:flex;gap:5px;align-items:center;">
+            <button id="reparse-pdf-btn" class="mini-chip" type="button" style="display:none;">↻ Re-parse PDF</button>
+            <button id="download-pdf-btn" class="mini-chip" type="button" style="display:none;">Download PDF ↓</button>
+          </div>
         </div>
 
         <div class="edit-form-grid">

@@ -120740,8 +120740,9 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
       const cur = spans[i];
       const prevEnd = prev.x + prev.w;
       const gap = cur.x - prevEnd;
-      const avgChar = Math.max(2.5, (prev.h || 10) * 0.24);
-      if (gap > avgChar && !text.endsWith(" ") && !cur.str.startsWith(" ")) {
+      const avgChar = Math.max(2.8, (prev.h || 10) * 0.26);
+      const touchesEmailOrDot = text.endsWith("@") || cur.str.startsWith("@") || /^[a-z0-9]$/i.test(text.slice(-1)) && cur.str.startsWith(".");
+      if (!touchesEmailOrDot && gap > avgChar && !text.endsWith(" ") && !cur.str.startsWith(" ")) {
         text += " ";
       }
       text += cur.str;
@@ -121102,7 +121103,8 @@ Links: ${annotationLinks.join(" ")}`;
     let current = null;
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
-      if (/^(b\.?tech|b\.?e\.?|b\.?sc|m\.?tech|mba|bachelor|master|university|college|high school|cgpa|gpa)/i.test(line)) {
+      const nearbyContext = `${lines[i - 1] || ""} ${line} ${lines[i + 1] || ""}`;
+      if (/\b(b\.?tech|b\.?e\.?|b\.?sc|b\.?com|b\.?b\.?a|m\.?tech|mba|bachelor|master|university|college|institute|school|academy|cgpa|gpa|diploma|high school)\b/i.test(nearbyContext)) {
         continue;
       }
       const range = parseDateRangeMonths(line);
@@ -121304,7 +121306,7 @@ ${expText}`.match(roleRe) || [];
     return String(text || "").split(/(?:\n|•|- |\* )/).map((s) => s.trim()).filter((s) => s.length >= 28 && s.length <= 220).slice(0, 6);
   }
   async function parseResumeToProfile(rawText) {
-    const text = String(rawText || "");
+    const text = String(rawText || "").replace(/([a-zA-Z0-9._%+-])\s*@\s*([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/g, "$1@$2");
     const mailtoMatch = text.match(/mailto:([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/i);
     const email = (mailtoMatch ? mailtoMatch[1] : "") || (text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/) || [])[0] || "";
     const phone = extractPhone(text);
@@ -121521,22 +121523,134 @@ ${xrefOffset}
   var MOBILE_PACK_CREDITS = 100;
   var MOBILE_PACK_PRICE_INR = 25;
   var STORAGE_KEY = "pawplyMobileQuotaV1";
+  var COOKIE_KEY = "fp_mq_v1";
+  var IDB_NAME = "FurryPalsLedgerDB";
+  var IDB_STORE = "quota";
+  var CACHE_NAME = "furrypals-ledger-v1";
   var DEFAULT_MOBILE_QUOTA = {
     freeUsed: 0,
     freeLimit: MOBILE_FREE_LIMIT,
     paidCredits: 0,
     totalApplied: 0,
     packsPurchased: 0,
-    unlockedAt: null
+    unlockedAt: null,
+    emailUsed: {}
   };
-  function loadMobileQuota() {
+  function mergeQuotaRecords(a = {}, b = {}) {
+    const emailUsed = { ...a.emailUsed || {}, ...b.emailUsed || {} };
+    for (const k of /* @__PURE__ */ new Set([...Object.keys(a.emailUsed || {}), ...Object.keys(b.emailUsed || {})])) {
+      emailUsed[k] = Math.max(Number(a.emailUsed?.[k] || 0), Number(b.emailUsed?.[k] || 0));
+    }
+    const freeUsed = Math.min(
+      MOBILE_FREE_LIMIT,
+      Math.max(Number(a.freeUsed || 0), Number(b.freeUsed || 0))
+    );
+    const totalApplied = Math.max(Number(a.totalApplied || 0), Number(b.totalApplied || 0));
+    const packsPurchased = Math.max(Number(a.packsPurchased || 0), Number(b.packsPurchased || 0));
+    const paidCredits = (b.packsPurchased || 0) > (a.packsPurchased || 0) ? Number(b.paidCredits || 0) : (a.packsPurchased || 0) > (b.packsPurchased || 0) ? Number(a.paidCredits || 0) : Math.min(Number(a.paidCredits ?? b.paidCredits ?? 0), Number(b.paidCredits ?? a.paidCredits ?? 0));
+    return {
+      ...DEFAULT_MOBILE_QUOTA,
+      freeUsed,
+      paidCredits: Math.max(0, Number.isFinite(paidCredits) ? paidCredits : 0),
+      totalApplied,
+      packsPurchased,
+      unlockedAt: a.unlockedAt || b.unlockedAt || null,
+      emailUsed
+    };
+  }
+  function readCookieQuota() {
+    try {
+      const m = document.cookie.match(new RegExp(`(?:^|;\\s*)${COOKIE_KEY}=([^;]+)`));
+      if (!m) return null;
+      return JSON.parse(decodeURIComponent(m[1]));
+    } catch (_) {
+      return null;
+    }
+  }
+  function writeCookieQuota(q) {
+    try {
+      const slim = {
+        freeUsed: q.freeUsed || 0,
+        paidCredits: q.paidCredits || 0,
+        totalApplied: q.totalApplied || 0,
+        packsPurchased: q.packsPurchased || 0,
+        unlockedAt: q.unlockedAt || null
+      };
+      document.cookie = `${COOKIE_KEY}=${encodeURIComponent(JSON.stringify(slim))}; path=/; max-age=31536000; SameSite=Lax`;
+    } catch (_) {
+    }
+  }
+  function openLedgerIdb() {
+    return new Promise((resolve) => {
+      try {
+        if (typeof indexedDB === "undefined") return resolve(null);
+        const req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch (_) {
+        resolve(null);
+      }
+    });
+  }
+  async function readIdbQuota() {
+    const db = await openLedgerIdb();
+    if (!db) return null;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, "readonly");
+        const req = tx.objectStore(IDB_STORE).get("ledger");
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      } catch (_) {
+        resolve(null);
+      }
+    });
+  }
+  async function writeIdbQuota(q) {
+    const db = await openLedgerIdb();
+    if (!db) return;
+    try {
+      const tx = db.transaction(IDB_STORE, "readwrite");
+      tx.objectStore(IDB_STORE).put(q, "ledger");
+    } catch (_) {
+    }
+  }
+  async function readCacheQuota() {
+    try {
+      if (typeof caches === "undefined") return null;
+      const c = await caches.open(CACHE_NAME);
+      const res = await c.match("/__fp_quota__");
+      return res ? await res.json() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+  async function writeCacheQuota(q) {
+    try {
+      if (typeof caches === "undefined") return;
+      const c = await caches.open(CACHE_NAME);
+      await c.put("/__fp_quota__", new Response(JSON.stringify(q), { headers: { "Content-Type": "application/json" } }));
+    } catch (_) {
+    }
+  }
+  function loadMobileQuota(candidateEmail = "") {
+    let lsData = null;
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return { ...DEFAULT_MOBILE_QUOTA };
-      return { ...DEFAULT_MOBILE_QUOTA, ...JSON.parse(raw) };
+      if (raw) lsData = JSON.parse(raw);
     } catch (_) {
-      return { ...DEFAULT_MOBILE_QUOTA };
     }
+    const cookieData = readCookieQuota();
+    let merged = mergeQuotaRecords(lsData || DEFAULT_MOBILE_QUOTA, cookieData || {});
+    const emailKey = String(candidateEmail || "").trim().toLowerCase();
+    if (emailKey && merged.emailUsed?.[emailKey]) {
+      merged.freeUsed = Math.min(MOBILE_FREE_LIMIT, Math.max(merged.freeUsed, merged.emailUsed[emailKey]));
+    }
+    return merged;
   }
   function saveMobileQuota(q) {
     const next = { ...DEFAULT_MOBILE_QUOTA, ...q || {} };
@@ -121544,7 +121658,22 @@ ${xrefOffset}
       localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     } catch (_) {
     }
+    writeCookieQuota(next);
+    writeIdbQuota(next);
+    writeCacheQuota(next);
     return next;
+  }
+  async function hydrateQuotaFromPersistentLayers(candidateEmail = "") {
+    const syncCur = loadMobileQuota(candidateEmail);
+    const [idbData, cacheData] = await Promise.all([readIdbQuota(), readCacheQuota()]);
+    let combined = mergeQuotaRecords(syncCur, idbData || {});
+    combined = mergeQuotaRecords(combined, cacheData || {});
+    const emailKey = String(candidateEmail || "").trim().toLowerCase();
+    if (emailKey && combined.emailUsed?.[emailKey]) {
+      combined.freeUsed = Math.min(MOBILE_FREE_LIMIT, Math.max(combined.freeUsed, combined.emailUsed[emailKey]));
+    }
+    saveMobileQuota(combined);
+    return summarizeMobileQuota(combined);
   }
   function summarizeMobileQuota(q = loadMobileQuota()) {
     const freeRemaining = Math.max(0, (q.freeLimit || MOBILE_FREE_LIMIT) - (q.freeUsed || 0));
@@ -121559,8 +121688,8 @@ ${xrefOffset}
       tierLabel: paidCredits > 0 ? `Starter Pack (\u20B9${MOBILE_PACK_PRICE_INR})` : freeRemaining > 0 ? `Free Trial (${freeRemaining}/${MOBILE_FREE_LIMIT})` : "Trial Used (5/5)"
     };
   }
-  function consumeMobileCredit() {
-    const cur = loadMobileQuota();
+  function consumeMobileCredit(candidateEmail = "") {
+    const cur = loadMobileQuota(candidateEmail);
     const sum = summarizeMobileQuota(cur);
     if (!sum.canApply) {
       return { allowed: false, summary: sum };
@@ -121569,6 +121698,10 @@ ${xrefOffset}
       cur.freeUsed = (cur.freeUsed || 0) + 1;
     } else {
       cur.paidCredits = Math.max(0, (cur.paidCredits || 0) - 1);
+    }
+    const emailKey = String(candidateEmail || "").trim().toLowerCase();
+    if (emailKey) {
+      cur.emailUsed = { ...cur.emailUsed || {}, [emailKey]: Math.max(cur.emailUsed?.[emailKey] || 0, cur.freeUsed) };
     }
     cur.totalApplied = (cur.totalApplied || 0) + 1;
     const saved = saveMobileQuota(cur);
@@ -122646,6 +122779,7 @@ ${xrefOffset}
     const pet = new FloatingScreenPet(petCfg);
     let profile = safeGetJson(STORAGE_PROFILE_KEY, null);
     let savedPdf = safeGetJson(STORAGE_SAVED_PDF_KEY, null);
+    let lastUploadedPdfFile = null;
     let prefs = { ...DEFAULT_PREFS, ...safeGetJson(STORAGE_PREFS_KEY, {}) };
     let appliedMap = safeGetJson(STORAGE_APPLIED_KEY, {});
     let jobs = FALLBACK_SNAPSHOT.slice();
@@ -122756,7 +122890,7 @@ ${xrefOffset}
       }).sort((a, b) => b.match.score - a.match.score);
     }
     function syncQuotaUi() {
-      const q = summarizeMobileQuota(loadMobileQuota());
+      const q = summarizeMobileQuota(loadMobileQuota(profile?.email || ""));
       quotaBadge.textContent = q.paidCredits > 0 ? `${q.remaining} Left` : `${q.freeRemaining}/5 Free`;
       quotaBadge.classList.toggle("low", q.remaining <= 1);
       if (currentStep < 4) {
@@ -122878,23 +123012,29 @@ ${xrefOffset}
     function renderProfileStep() {
       const sum = document.getElementById("parsed-summary");
       const nextWrap = document.getElementById("step-1-next-wrap");
+      const zoneTitle = document.querySelector("#upload-zone .upload-zone-title");
       if (!profile) {
         sum.style.display = "none";
         nextWrap.style.display = "none";
+        if (zoneTitle) zoneTitle.textContent = "Tap to Upload Resume PDF";
         return;
       }
+      if (zoneTitle) zoneTitle.textContent = "Tap to Upload New / Replace PDF";
       sum.style.display = "block";
       nextWrap.style.display = "flex";
       const pdfBadge = document.getElementById("saved-resume-badge");
       const dlBtn = document.getElementById("download-pdf-btn");
+      const reparseBtn = document.getElementById("reparse-pdf-btn");
       if (savedPdf?.fileName) {
         pdfBadge.style.display = "inline-flex";
         pdfBadge.textContent = `\u{1F4CE} ${savedPdf.fileName} (${savedPdf.sizeKb} KB) \xB7 Saved for Forms \u2713`;
         dlBtn.style.display = savedPdf.dataUrl ? "inline-flex" : "none";
+        reparseBtn.style.display = lastUploadedPdfFile || savedPdf.dataUrl || profile?.rawText ? "inline-flex" : "none";
       } else {
         pdfBadge.style.display = "inline-flex";
         pdfBadge.textContent = "\u{1F4C4} Profile Saved \xB7 Attach or Build PDF";
         dlBtn.style.display = "none";
+        reparseBtn.style.display = profile?.rawText ? "inline-flex" : "none";
       }
       document.getElementById("edit-name").value = profile.name || "";
       document.getElementById("edit-phone").value = profile.phone || "";
@@ -122976,6 +123116,7 @@ ${xrefOffset}
       prefs.roleFocus = suggestFocusFromProfile(profile);
       safeSetJson(STORAGE_PROFILE_KEY, profile);
       safeSetJson(STORAGE_PREFS_KEY, prefs);
+      if (profile.email) await hydrateQuotaFromPersistentLayers(profile.email);
       renderProfileStep();
       syncQuotaUi();
       pet.setMood("celebrate", `Parsed ${profile.skills.length} skills! Review form below.`);
@@ -123247,7 +123388,7 @@ ${xrefOffset}
     }
     async function runOneByOneAutoApply() {
       setDrawerOpen(false);
-      const initialQuota = summarizeMobileQuota(loadMobileQuota());
+      const initialQuota = summarizeMobileQuota(loadMobileQuota(profile?.email || ""));
       if (!initialQuota.canApply) {
         pet.setMood("idle", "5/5 Free used! Unlock 100 apps for \u20B925.");
         paywallModal.classList.add("open");
@@ -123270,7 +123411,7 @@ ${xrefOffset}
       let batchCount = 0;
       for (const { job, idx } of unappliedPairs) {
         if (stopRequested || batchCount >= 10) break;
-        const credit = consumeMobileCredit();
+        const credit = consumeMobileCredit(profile?.email || "");
         if (!credit.allowed) {
           liveApplyModal.classList.remove("open");
           paywallModal.classList.add("open");
@@ -123342,6 +123483,7 @@ ${xrefOffset}
     pdfInput.onchange = async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
+      lastUploadedPdfFile = file;
       scanCard.classList.add("active");
       scanTitle.textContent = `Pet reading ${file.name}...`;
       scanSub.textContent = "Reconstructing columns, clickable links & dates...";
@@ -123438,6 +123580,45 @@ ${bEdu}` : ""
       a.href = savedPdf.dataUrl;
       a.download = savedPdf.fileName || "Resume.pdf";
       a.click();
+    };
+    document.getElementById("clear-resume-btn").onclick = () => {
+      profile = null;
+      savedPdf = null;
+      lastUploadedPdfFile = null;
+      try {
+        localStorage.removeItem(STORAGE_PROFILE_KEY);
+        localStorage.removeItem(STORAGE_SAVED_PDF_KEY);
+      } catch (_) {
+      }
+      renderProfileStep();
+      syncQuotaUi();
+      pet.setMood("idle", "Resume removed! Upload a new PDF or build one.");
+    };
+    document.getElementById("reparse-pdf-btn").onclick = async () => {
+      scanCard.classList.add("active");
+      scanTitle.textContent = `Re-parsing ${savedPdf?.fileName || "resume"}...`;
+      scanSub.textContent = "Running updated spatial + hyperlink parser...";
+      pet.setMood("walk", "Re-reading PDF...");
+      try {
+        let targetFile = lastUploadedPdfFile;
+        if (!targetFile && savedPdf?.dataUrl) {
+          const resp = await fetch(savedPdf.dataUrl);
+          const blob = await resp.blob();
+          targetFile = new File([blob], savedPdf.fileName || "Resume.pdf", { type: "application/pdf" });
+        }
+        if (targetFile) {
+          const parsed = await extractPdfWithPreviews(targetFile, 1);
+          if (parsed.previewPages?.[0]) scanThumb.src = parsed.previewPages[0];
+          await applyParsedProfile(parsed.text || "", targetFile.name, targetFile);
+        } else if (profile?.rawText) {
+          await applyParsedProfile(profile.rawText, savedPdf?.fileName || "Saved Resume", null);
+        }
+      } catch (_) {
+        pet.setMood("idle", "Please re-upload the PDF file cleanly.");
+      } finally {
+        scanCard.classList.remove("active");
+        anchorPetForCurrentStep();
+      }
     };
     document.getElementById("toggle-paste-btn").onclick = () => {
       const box = document.getElementById("paste-box");
@@ -123585,6 +123766,7 @@ ${bEdu}` : ""
     renderCustomizationDrawer();
     syncQuotaUi();
     goToStep(currentStep);
+    hydrateQuotaFromPersistentLayers(profile?.email || "").then(() => syncQuotaUi());
     const feed = await fetchLiveAtsJobs();
     jobs = feed.jobs && feed.jobs.length > 0 ? feed.jobs : FALLBACK_SNAPSHOT;
     document.getElementById("feed-status").textContent = feed.sourceMode === "offline_cache" ? `${jobs.length} curated ATS roles` : `${jobs.length} live ATS jobs fetched`;

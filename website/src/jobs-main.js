@@ -14,7 +14,8 @@ import {
   loadMobileQuota,
   summarizeMobileQuota,
   consumeMobileCredit,
-  activateMobilePack25
+  activateMobilePack25,
+  hydrateQuotaFromPersistentLayers
 } from './mobile-quota.js';
 import {
   fetchLiveAtsJobs,
@@ -515,6 +516,7 @@ class FloatingScreenPet {
 
   let profile = safeGetJson(STORAGE_PROFILE_KEY, null);
   let savedPdf = safeGetJson(STORAGE_SAVED_PDF_KEY, null);
+  let lastUploadedPdfFile = null;
   let prefs = { ...DEFAULT_PREFS, ...safeGetJson(STORAGE_PREFS_KEY, {}) };
   let appliedMap = safeGetJson(STORAGE_APPLIED_KEY, {});
   let jobs = FALLBACK_SNAPSHOT.slice();
@@ -637,7 +639,7 @@ class FloatingScreenPet {
   }
 
   function syncQuotaUi() {
-    const q = summarizeMobileQuota(loadMobileQuota());
+    const q = summarizeMobileQuota(loadMobileQuota(profile?.email || ''));
     quotaBadge.textContent = q.paidCredits > 0 ? `${q.remaining} Left` : `${q.freeRemaining}/5 Free`;
     quotaBadge.classList.toggle('low', q.remaining <= 1);
 
@@ -774,24 +776,30 @@ class FloatingScreenPet {
   function renderProfileStep() {
     const sum = document.getElementById('parsed-summary');
     const nextWrap = document.getElementById('step-1-next-wrap');
+    const zoneTitle = document.querySelector('#upload-zone .upload-zone-title');
     if (!profile) {
       sum.style.display = 'none';
       nextWrap.style.display = 'none';
+      if (zoneTitle) zoneTitle.textContent = 'Tap to Upload Resume PDF';
       return;
     }
+    if (zoneTitle) zoneTitle.textContent = 'Tap to Upload New / Replace PDF';
     sum.style.display = 'block';
     nextWrap.style.display = 'flex';
 
     const pdfBadge = document.getElementById('saved-resume-badge');
     const dlBtn = document.getElementById('download-pdf-btn');
+    const reparseBtn = document.getElementById('reparse-pdf-btn');
     if (savedPdf?.fileName) {
       pdfBadge.style.display = 'inline-flex';
       pdfBadge.textContent = `📎 ${savedPdf.fileName} (${savedPdf.sizeKb} KB) · Saved for Forms ✓`;
       dlBtn.style.display = savedPdf.dataUrl ? 'inline-flex' : 'none';
+      reparseBtn.style.display = (lastUploadedPdfFile || savedPdf.dataUrl || profile?.rawText) ? 'inline-flex' : 'none';
     } else {
       pdfBadge.style.display = 'inline-flex';
       pdfBadge.textContent = '📄 Profile Saved · Attach or Build PDF';
       dlBtn.style.display = 'none';
+      reparseBtn.style.display = profile?.rawText ? 'inline-flex' : 'none';
     }
 
     document.getElementById('edit-name').value = profile.name || '';
@@ -878,6 +886,7 @@ class FloatingScreenPet {
     prefs.roleFocus = suggestFocusFromProfile(profile);
     safeSetJson(STORAGE_PROFILE_KEY, profile);
     safeSetJson(STORAGE_PREFS_KEY, prefs);
+    if (profile.email) await hydrateQuotaFromPersistentLayers(profile.email);
     renderProfileStep();
     syncQuotaUi();
     pet.setMood('celebrate', `Parsed ${profile.skills.length} skills! Review form below.`);
@@ -1192,7 +1201,7 @@ class FloatingScreenPet {
 
   async function runOneByOneAutoApply() {
     setDrawerOpen(false);
-    const initialQuota = summarizeMobileQuota(loadMobileQuota());
+    const initialQuota = summarizeMobileQuota(loadMobileQuota(profile?.email || ''));
     if (!initialQuota.canApply) {
       pet.setMood('idle', '5/5 Free used! Unlock 100 apps for ₹25.');
       paywallModal.classList.add('open');
@@ -1223,7 +1232,7 @@ class FloatingScreenPet {
     for (const { job, idx } of unappliedPairs) {
       if (stopRequested || batchCount >= 10) break;
 
-      const credit = consumeMobileCredit();
+      const credit = consumeMobileCredit(profile?.email || '');
       if (!credit.allowed) {
         liveApplyModal.classList.remove('open');
         paywallModal.classList.add('open');
@@ -1305,6 +1314,7 @@ class FloatingScreenPet {
   pdfInput.onchange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    lastUploadedPdfFile = file;
     scanCard.classList.add('active');
     scanTitle.textContent = `Pet reading ${file.name}...`;
     scanSub.textContent = 'Reconstructing columns, clickable links & dates...';
@@ -1406,6 +1416,46 @@ class FloatingScreenPet {
     a.href = savedPdf.dataUrl;
     a.download = savedPdf.fileName || 'Resume.pdf';
     a.click();
+  };
+
+  document.getElementById('clear-resume-btn').onclick = () => {
+    profile = null;
+    savedPdf = null;
+    lastUploadedPdfFile = null;
+    try {
+      localStorage.removeItem(STORAGE_PROFILE_KEY);
+      localStorage.removeItem(STORAGE_SAVED_PDF_KEY);
+    } catch (_) {}
+    renderProfileStep();
+    syncQuotaUi();
+    pet.setMood('idle', 'Resume removed! Upload a new PDF or build one.');
+  };
+
+  document.getElementById('reparse-pdf-btn').onclick = async () => {
+    scanCard.classList.add('active');
+    scanTitle.textContent = `Re-parsing ${savedPdf?.fileName || 'resume'}...`;
+    scanSub.textContent = 'Running updated spatial + hyperlink parser...';
+    pet.setMood('walk', 'Re-reading PDF...');
+    try {
+      let targetFile = lastUploadedPdfFile;
+      if (!targetFile && savedPdf?.dataUrl) {
+        const resp = await fetch(savedPdf.dataUrl);
+        const blob = await resp.blob();
+        targetFile = new File([blob], savedPdf.fileName || 'Resume.pdf', { type: 'application/pdf' });
+      }
+      if (targetFile) {
+        const parsed = await extractPdfWithPreviews(targetFile, 1);
+        if (parsed.previewPages?.[0]) scanThumb.src = parsed.previewPages[0];
+        await applyParsedProfile(parsed.text || '', targetFile.name, targetFile);
+      } else if (profile?.rawText) {
+        await applyParsedProfile(profile.rawText, savedPdf?.fileName || 'Saved Resume', null);
+      }
+    } catch (_) {
+      pet.setMood('idle', 'Please re-upload the PDF file cleanly.');
+    } finally {
+      scanCard.classList.remove('active');
+      anchorPetForCurrentStep();
+    }
   };
   document.getElementById('toggle-paste-btn').onclick = () => {
     const box = document.getElementById('paste-box');
@@ -1560,10 +1610,11 @@ class FloatingScreenPet {
     pet.setMood('celebrate', `+100 apps unlocked (${res.summary.remaining} ready)!`);
   };
 
-  // Boot
+  // Boot & reconcile multi-layer persistent quota ledger
   renderCustomizationDrawer();
   syncQuotaUi();
   goToStep(currentStep);
+  hydrateQuotaFromPersistentLayers(profile?.email || '').then(() => syncQuotaUi());
 
   const feed = await fetchLiveAtsJobs();
   jobs = (feed.jobs && feed.jobs.length > 0) ? feed.jobs : FALLBACK_SNAPSHOT;

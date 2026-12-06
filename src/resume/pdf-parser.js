@@ -12,8 +12,9 @@ function joinLineSegments(spans) {
     const cur = spans[i];
     const prevEnd = prev.x + prev.w;
     const gap = cur.x - prevEnd;
-    const avgChar = Math.max(2.5, (prev.h || 10) * 0.24);
-    if (gap > avgChar && !text.endsWith(' ') && !cur.str.startsWith(' ')) {
+    const avgChar = Math.max(2.8, (prev.h || 10) * 0.26);
+    const touchesEmailOrDot = text.endsWith('@') || cur.str.startsWith('@') || (/^[a-z0-9]$/i.test(text.slice(-1)) && cur.str.startsWith('.'));
+    if (!touchesEmailOrDot && gap > avgChar && !text.endsWith(' ') && !cur.str.startsWith(' ')) {
       text += ' ';
     }
     text += cur.str;

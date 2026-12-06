@@ -119,7 +119,8 @@ export function extractWorkExperience(text = '') {
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (/^(b\.?tech|b\.?e\.?|b\.?sc|m\.?tech|mba|bachelor|master|university|college|high school|cgpa|gpa)/i.test(line)) {
+    const nearbyContext = `${lines[i - 1] || ''} ${line} ${lines[i + 1] || ''}`;
+    if (/\b(b\.?tech|b\.?e\.?|b\.?sc|b\.?com|b\.?b\.?a|m\.?tech|mba|bachelor|master|university|college|institute|school|academy|cgpa|gpa|diploma|high school)\b/i.test(nearbyContext)) {
       continue;
     }
     const range = parseDateRangeMonths(line);
@@ -345,7 +346,7 @@ function extractSampleBullets(text) {
 }
 
 export async function parseResumeToProfile(rawText) {
-  const text = String(rawText || '');
+  const text = String(rawText || '').replace(/([a-zA-Z0-9._%+-])\s*@\s*([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/g, '$1@$2');
   const mailtoMatch = text.match(/mailto:([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/i);
   const email = (mailtoMatch ? mailtoMatch[1] : '') || (text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/) || [])[0] || '';
   const phone = extractPhone(text);
