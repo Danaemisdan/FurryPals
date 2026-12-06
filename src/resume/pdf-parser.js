@@ -70,42 +70,72 @@ function extractPageLines(items, pageWidth = 600, pageHeight = 800) {
     }
   }
 
+  const DATE_ONLY_SEG_RE = /^(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+)?(?:19|20)\d{2}(?:\s*[-–—to]+\s*(?:present|current|now|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(?:19|20)\d{2}|\d{4}))?$/i;
+
   const segmentedRows = rows.map((r) => splitRowSegments(r, pageWidth));
   const twoColRows = segmentedRows.filter((segs) => segs.length >= 2);
 
-  // Detect true 2-column Canva / Figma / LaTeX layouts cleanly
-  if (twoColRows.length >= 3) {
-    // Estimate column split boundary between col 0 end and col 1 start
+  // Only treat as true multi-column sidebar layout if a consistent vertical gutter divides >= 4 substantial blocks
+  // (NOT single-column Word/Google Docs CVs that merely right-align dates/cities or label: value pairs)
+  if (twoColRows.length >= 4) {
     const splitMidpoints = twoColRows.map((segs) => (segs[0].xMax + segs[1].xMin) / 2);
     splitMidpoints.sort((a, b) => a - b);
     const gutterX = splitMidpoints[Math.floor(splitMidpoints.length / 2)];
-    const headerFloorY = pageHeight * 0.8;
+    const rowsCrossingGutter = segmentedRows.filter((segs) =>
+      segs.some((s) => s.xMin < gutterX - 18 && s.xMax > gutterX + 18)
+    ).length;
+    const substantialRightCols = twoColRows.filter((segs) => {
+      const rightText = segs.slice(1).map((s) => s.text).join(' ').trim();
+      return rightText.length >= 12 && !DATE_ONLY_SEG_RE.test(rightText);
+    }).length;
 
-    const topBanner = [];
-    const leftCol = [];
-    const rightCol = [];
+    const rightStarts = twoColRows.map((segs) => segs[1].xMin).sort((a, b) => a - b);
+    const medianRightX = rightStarts[Math.floor(rightStarts.length / 2)] || 0;
+    const alignedRightRows = twoColRows.filter((segs) => Math.abs(segs[1].xMin - medianRightX) <= 24).length;
 
-    for (const segs of segmentedRows) {
-      if (segs.length === 1 && segs[0].y >= headerFloorY && (segs[0].xMax - segs[0].xMin) > pageWidth * 0.42) {
-        topBanner.push(segs[0].text);
-        continue;
+    const isTrueTwoColumn = gutterX >= pageWidth * 0.24
+      && gutterX <= pageWidth * 0.58
+      && rowsCrossingGutter / Math.max(1, segmentedRows.length) < 0.35
+      && substantialRightCols >= 4
+      && alignedRightRows >= 4;
+
+    if (isTrueTwoColumn) {
+      const headerFloorY = pageHeight * 0.8;
+      const topBanner = [];
+      const leftCol = [];
+      const rightCol = [];
+
+      for (const segs of segmentedRows) {
+        if (segs.length === 1 && segs[0].y >= headerFloorY && (segs[0].xMax - segs[0].xMin) > pageWidth * 0.42) {
+          topBanner.push(segs[0].text);
+          continue;
+        }
+        for (const seg of segs) {
+          const center = (seg.xMin + seg.xMax) / 2;
+          if (center < gutterX) leftCol.push(seg.text);
+          else rightCol.push(seg.text);
+        }
       }
-      for (const seg of segs) {
-        const center = (seg.xMin + seg.xMax) / 2;
-        if (center < gutterX) leftCol.push(seg.text);
-        else rightCol.push(seg.text);
-      }
+
+      return [...topBanner, '', ...leftCol, '', ...rightCol]
+        .join('\n')
+        .replace(/[ \t]+/g, ' ')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
     }
-
-    return [...topBanner, '', ...leftCol, '', ...rightCol]
-      .join('\n')
-      .replace(/[ \t]+/g, ' ')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim();
   }
 
+  // Natural top-to-bottom reading order for 1-column / hybrid layouts, keeping wide right-aligned columns cleanly delimited
   return segmentedRows
-    .map((segs) => segs.map((s) => s.text).join(' '))
+    .map((segs) => {
+      if (segs.length === 1) return segs[0].text;
+      let lineStr = segs[0].text;
+      for (let i = 1; i < segs.length; i++) {
+        const gap = segs[i].xMin - segs[i - 1].xMax;
+        lineStr += gap > 75 && !/:$/.test(lineStr.trim()) ? `  |  ${segs[i].text}` : `  ${segs[i].text}`;
+      }
+      return lineStr;
+    })
     .join('\n')
     .replace(/[ \t]+/g, ' ')
     .replace(/\n{3,}/g, '\n\n')

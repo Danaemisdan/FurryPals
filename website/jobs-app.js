@@ -120793,30 +120793,52 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
         rows.push([it]);
       }
     }
+    const DATE_ONLY_SEG_RE = /^(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+)?(?:19|20)\d{2}(?:\s*[-–—to]+\s*(?:present|current|now|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(?:19|20)\d{2}|\d{4}))?$/i;
     const segmentedRows = rows.map((r) => splitRowSegments(r, pageWidth));
     const twoColRows = segmentedRows.filter((segs) => segs.length >= 2);
-    if (twoColRows.length >= 3) {
+    if (twoColRows.length >= 4) {
       const splitMidpoints = twoColRows.map((segs) => (segs[0].xMax + segs[1].xMin) / 2);
       splitMidpoints.sort((a, b) => a - b);
       const gutterX = splitMidpoints[Math.floor(splitMidpoints.length / 2)];
-      const headerFloorY = pageHeight * 0.8;
-      const topBanner = [];
-      const leftCol = [];
-      const rightCol = [];
-      for (const segs of segmentedRows) {
-        if (segs.length === 1 && segs[0].y >= headerFloorY && segs[0].xMax - segs[0].xMin > pageWidth * 0.42) {
-          topBanner.push(segs[0].text);
-          continue;
+      const rowsCrossingGutter = segmentedRows.filter(
+        (segs) => segs.some((s) => s.xMin < gutterX - 18 && s.xMax > gutterX + 18)
+      ).length;
+      const substantialRightCols = twoColRows.filter((segs) => {
+        const rightText = segs.slice(1).map((s) => s.text).join(" ").trim();
+        return rightText.length >= 12 && !DATE_ONLY_SEG_RE.test(rightText);
+      }).length;
+      const rightStarts = twoColRows.map((segs) => segs[1].xMin).sort((a, b) => a - b);
+      const medianRightX = rightStarts[Math.floor(rightStarts.length / 2)] || 0;
+      const alignedRightRows = twoColRows.filter((segs) => Math.abs(segs[1].xMin - medianRightX) <= 24).length;
+      const isTrueTwoColumn = gutterX >= pageWidth * 0.24 && gutterX <= pageWidth * 0.58 && rowsCrossingGutter / Math.max(1, segmentedRows.length) < 0.35 && substantialRightCols >= 4 && alignedRightRows >= 4;
+      if (isTrueTwoColumn) {
+        const headerFloorY = pageHeight * 0.8;
+        const topBanner = [];
+        const leftCol = [];
+        const rightCol = [];
+        for (const segs of segmentedRows) {
+          if (segs.length === 1 && segs[0].y >= headerFloorY && segs[0].xMax - segs[0].xMin > pageWidth * 0.42) {
+            topBanner.push(segs[0].text);
+            continue;
+          }
+          for (const seg of segs) {
+            const center = (seg.xMin + seg.xMax) / 2;
+            if (center < gutterX) leftCol.push(seg.text);
+            else rightCol.push(seg.text);
+          }
         }
-        for (const seg of segs) {
-          const center = (seg.xMin + seg.xMax) / 2;
-          if (center < gutterX) leftCol.push(seg.text);
-          else rightCol.push(seg.text);
-        }
+        return [...topBanner, "", ...leftCol, "", ...rightCol].join("\n").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
       }
-      return [...topBanner, "", ...leftCol, "", ...rightCol].join("\n").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
     }
-    return segmentedRows.map((segs) => segs.map((s) => s.text).join(" ")).join("\n").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+    return segmentedRows.map((segs) => {
+      if (segs.length === 1) return segs[0].text;
+      let lineStr = segs[0].text;
+      for (let i = 1; i < segs.length; i++) {
+        const gap = segs[i].xMin - segs[i - 1].xMax;
+        lineStr += gap > 75 && !/:$/.test(lineStr.trim()) ? `  |  ${segs[i].text}` : `  ${segs[i].text}`;
+      }
+      return lineStr;
+    }).join("\n").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
   }
   async function extractPdfWithPreviews(file, maxPreviewPages = 6) {
     const buffer = await file.arrayBuffer();
@@ -120910,6 +120932,25 @@ Links: ${annotationLinks.join(" ")}`;
     "webgl",
     "playwright",
     "puppeteer",
+    // Game Dev, 3D & Creative Tools
+    "unity",
+    "unreal engine",
+    "godot",
+    "blender",
+    "maya",
+    "3ds max",
+    "zbrush",
+    "substance painter",
+    "perforce",
+    "jira",
+    "trello",
+    "visual studio",
+    "directx",
+    "opengl",
+    "vulkan",
+    "glsl",
+    "hlsl",
+    "sdl",
     // Data & Cloud
     "postgres",
     "postgresql",
@@ -120929,6 +120970,8 @@ Links: ${annotationLinks.join(" ")}`;
     "terraform",
     "ci/cd",
     "git",
+    "github",
+    "gitlab",
     "linux",
     "vercel",
     // AI / LLM / Agents
@@ -121034,7 +121077,7 @@ Links: ${annotationLinks.join(" ")}`;
     ga4: "google analytics",
     ux: "ui/ux"
   };
-  var SECTION_HEADER_RE = /^(skills|technical skills|core competencies|competencies|tools|technologies|tech stack|areas of expertise|expertise|experience|work experience|professional experience|employment|career history|internships|projects|education|academic background|qualifications|certifications|summary|professional summary|profile|about|about me|languages|spoken languages|awards|honors|achievements|interests|hobbies|publications|references|volunteer|links|contact)\b[:\s-]*$/i;
+  var SECTION_HEADER_RE = /^(skills|technical skills|core competencies|competencies|tools|technologies|tech stack|areas of expertise|expertise|programming languages|languages & tools|game engines|experience|work experience|professional experience|employment|career history|internships|projects|education|academic background|qualifications|certifications|summary|professional summary|profile|about|about me|languages|spoken languages|awards|scholarships and awards|honors|achievements|interests|hobbies|publications|references|volunteer|links|contact)\b[:\s-]*$/i;
   function extractNamedSection(text = "", namesRe) {
     const lines = String(text || "").split("\n");
     let capturing = false;
@@ -121062,8 +121105,11 @@ Links: ${annotationLinks.join(" ")}`;
     const telMatch = s.match(/tel:([+\d().\-\s]{8,22})/i);
     if (telMatch) return telMatch[1].trim();
     const patterns = [
-      /(?:\+?\d{1,3}[\s.\-–—]?)?\(?\d{2,5}\)?[\s.\-–—]?\d{3,5}[\s.\-–—]?\d{3,5}/g,
-      /\+?\d(?:[\s.\-–—]?\d){9,14}/g
+      /(?<![A-Za-z0-9])(?:\+\d{1,3}[\s.\-–—]?)?\(\d{3}\)[\s.\-–—]?\d{3}[\s.\-–—]?\d{4}\b/g,
+      /(?<![A-Za-z0-9])(?:\+\d{1,3}[\s.\-–—]?|1[\s.\-])\d{3}[\s.\-–—]\d{3}[\s.\-–—]\d{4}\b/g,
+      /(?<![A-Za-z0-9])(?:\+\d{1,3}[\s.\-–—]?)[6-9]\d{4}[\s.\-]?\d{5}\b/g,
+      /(?<![A-Za-z0-9])\+\d(?:[\s.\-–—]?\d){9,13}\b/g,
+      /(?<![A-Za-z0-9])(?:\d{3}[\s.\-]\d{3}[\s.\-]\d{4}|\d{10})\b/g
     ];
     for (const re of patterns) {
       const matches = s.match(re) || [];
@@ -121077,37 +121123,49 @@ Links: ${annotationLinks.join(" ")}`;
     return "";
   }
   var MONTH_MAP = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, sept: 8, oct: 9, nov: 10, dec: 11 };
+  var MONTH_NAME_RE = /(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)/i;
   function parseDateRangeMonths(str = "") {
     const curYear = (/* @__PURE__ */ new Date()).getFullYear();
     const curMonth = (/* @__PURE__ */ new Date()).getMonth();
-    const m = String(str).match(/\b(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+)?(20\d{2}|19\d{2})\s*(?:[-–—to]+)\s*(?:(present|current|now)|(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+)?(20\d{2}|19\d{2}))\b/i);
+    const m = String(str).match(/\b(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+)?(20\d{2}|19\d{2})\s*(?:[-–—to]+)\s*(?:(present|current|now)|(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+)?(20\d{2}|19\d{2}))\b/i);
     if (!m) return null;
     const sYear = parseInt(m[2], 10);
-    const sMonth = m[1] ? MONTH_MAP[m[1].toLowerCase()] ?? 0 : 0;
+    const sMonth = m[1] ? MONTH_MAP[m[1].toLowerCase().slice(0, 4)] ?? MONTH_MAP[m[1].toLowerCase().slice(0, 3)] ?? 0 : 0;
     const isNow = Boolean(m[3]);
     const eYear = isNow ? curYear : parseInt(m[5], 10);
-    const eMonth = isNow ? curMonth : m[4] ? MONTH_MAP[m[4].toLowerCase()] ?? 11 : 11;
+    const eMonth = isNow ? curMonth : m[4] ? MONTH_MAP[m[4].toLowerCase().slice(0, 4)] ?? MONTH_MAP[m[4].toLowerCase().slice(0, 3)] ?? 11 : 11;
     if (sYear < 1995 || eYear < sYear || eYear > curYear + 1) return null;
     return {
       raw: m[0].trim(),
       months: Math.max(1, (eYear - sYear) * 12 + (eMonth - sMonth) + 1)
     };
   }
+  function isStreetAddressLine(l = "") {
+    const clean = String(l || "").trim();
+    if (!clean) return false;
+    if (/^(?:address|street|residence|location)\s*:/i.test(clean)) return true;
+    if (/\b[A-Z]\d[A-Z]\s*\d[A-Z]\d\b/.test(clean)) return true;
+    if (/^\d{1,5}\s+[A-Za-z0-9\s.'-]+\b(?:avenue|ave|street|st|road|rd|boulevard|blvd|drive|dr|lane|ln|way|court|ct|crescent|cres)\b/i.test(clean)) return true;
+    return false;
+  }
   function isNoiseResumeLine(l = "") {
     const clean = String(l || "").trim();
     if (!clean || clean.length < 3) return true;
     if (/^(.)\1{2,}$/i.test(clean.replace(/\s+/g, ""))) return true;
     if (!/[a-z]{2,}/i.test(clean)) return true;
-    if (/^(?:work\s+experience|professional\s+experience|experience|employment|education|skills|languages|projects|certifications|summary|profile|contact)$/i.test(clean)) return true;
+    if (/:$/.test(clean) && clean.split(/\s+/).length <= 4) return true;
+    if (isStreetAddressLine(clean)) return true;
+    if (SECTION_HEADER_RE.test(clean.replace(/[:\-–—•]+$/, "").trim())) return true;
     return false;
   }
   function isLocationOnlyLine(l = "") {
     const clean = String(l || "").trim();
-    if (!clean || clean.length > 52) return false;
-    if (/\b(engineer|developer|manager|lead|director|founder|designer|analyst|strategist|specialist|consultant|architect|intern|head|vp|officer|coordinator|associate)\b/i.test(clean)) {
+    if (!clean || clean.length > 62) return false;
+    if (isStreetAddressLine(clean)) return true;
+    if (/\b(engineer|developer|manager|lead|director|founder|designer|analyst|strategist|specialist|consultant|architect|intern|tester|programmer|coordinator|associate|officer)\b/i.test(clean)) {
       return false;
     }
-    return /^[A-Za-z\s.'-]+,\s*[A-Za-z\s.'-]+(?:,\s*[A-Za-z\s.'-]+)?$/.test(clean) && clean.split(/\s+/).length <= 5 || /^(?:remote|hybrid|on-?site)$/i.test(clean);
+    return /^[A-Za-z\s.'-]+,\s*[A-Za-z\s.'-]+(?:,\s*[A-Za-z0-9\s.'-]+)?$/.test(clean) && clean.split(/\s+/).length <= 6 || /^(?:remote|hybrid|on-?site)$/i.test(clean);
   }
   function isSentenceOrBulletLine(l = "") {
     const clean = String(l || "").trim();
@@ -121118,12 +121176,19 @@ Links: ${annotationLinks.join(" ")}`;
     if (/^(?:built|managed|setting|developed|led|designed|created|collaborated|worked|spearheaded|responsible|driving|helping|maintaining)\b/i.test(clean)) return true;
     return false;
   }
+  function isLikelyCompanyOnly(s = "") {
+    const clean = String(s || "").trim();
+    if (!clean) return false;
+    const hasCompanySuffix = /\b(ltd|llc|inc|corp|pvt|limited|gmbh|studios?|labs?|technologies|solutions|group|systems)\.?$/i.test(clean);
+    const hasRoleWord = /\b(engineer|developer|programmer|tester|qa|intern|manager|lead|director|founder|designer|analyst|strategist|specialist|consultant|architect|associate)\b/i.test(clean);
+    return hasCompanySuffix && !hasRoleWord;
+  }
   function extractWorkExperience(text = "") {
     let expBlock = extractNamedSection(text, /^(?:work\s+|professional\s+)?experience|employment|career history|internships$/i);
     if (!expBlock) {
-      expBlock = String(text || "").split(/\n(?:education|academic background|qualifications)\b/i)[0] || "";
+      expBlock = String(text || "").split(/\n(?:education|academic background|qualifications|scholarships|awards)\b/i)[0] || "";
     }
-    const lines = expBlock.split("\n").map((l) => l.trim()).filter(Boolean);
+    const lines = expBlock.split("\n").map((l) => l.trim()).filter((l) => l && !isStreetAddressLine(l));
     const entries = [];
     const seenKeys = /* @__PURE__ */ new Set();
     const usedHeaderIndices = /* @__PURE__ */ new Set();
@@ -121156,7 +121221,18 @@ Links: ${annotationLinks.join(" ")}`;
           title = parts[0].trim();
           company = parts[1]?.trim() || "";
         }
-        if (!company) {
+        if (!company && isLikelyCompanyOnly(title)) {
+          for (let k = i + 1; k <= Math.min(lines.length - 1, i + 2); k++) {
+            const nxt = lines[k];
+            if (isNoiseResumeLine(nxt) || isSentenceOrBulletLine(nxt) || parseDateRangeMonths(nxt) || isLocationOnlyLine(nxt)) continue;
+            if (nxt.length <= 58) {
+              company = title;
+              title = nxt;
+              usedHeaderIndices.add(k);
+              break;
+            }
+          }
+        } else if (!company) {
           for (let k = i + 1; k <= Math.min(lines.length - 1, i + 2); k++) {
             const nxt = lines[k];
             if (isNoiseResumeLine(nxt) || isSentenceOrBulletLine(nxt) || parseDateRangeMonths(nxt) || /\s+(?:at|@|\|)\s+/i.test(nxt)) continue;
@@ -121240,8 +121316,19 @@ ${expText}`.match(roleRe) || [];
     "portuguese",
     "french",
     "german",
+    "italian",
+    "dutch",
+    "russian",
+    "turkish",
+    "polish",
+    "vietnamese",
+    "thai",
+    "indonesian",
+    "malay",
+    "swedish",
     "japanese",
     "mandarin",
+    "cantonese",
     "chinese",
     "arabic",
     "korean"
@@ -121261,11 +121348,12 @@ ${expText}`.match(roleRe) || [];
     }
     const out = [];
     for (const line of unwrappedLines) {
-      const normalized = line.replace(/^[^:]{2,30}:\s*/, "").replace(/\([^)]*\)/g, (grp) => grp.replace(/,/g, " \xB7 ")).trim();
+      if (parseDateRangeMonths(line) || MONTH_NAME_RE.test(line) && /\b\d{4}\b/.test(line)) continue;
+      const normalized = line.replace(/^[^:]{2,32}:\s*/, "").replace(/\([^)]*\)/g, (grp) => grp.replace(/,/g, " \xB7 ")).trim();
       if (!normalized) continue;
       for (const part of normalized.split(/[,|;]+/)) {
-        const clean = part.replace(/^and\s+/i, "").replace(/\([^)]*$/, "").replace(/^[^(]*\)/, "").replace(/[.]+$/, "").trim();
-        if (clean.length >= 2 && clean.length <= 48 && clean.split(/\s+/).length <= 6 && !/\d{4}|^languages?$/i.test(clean)) {
+        const clean = part.replace(/^and\s+/i, "").replace(/\([^)]*$/, "").replace(/^[^(]*\)/, "").replace(/[:.]+$/, "").trim();
+        if (clean.length >= 2 && clean.length <= 44 && clean.split(/\s+/).length <= 5 && !/\d{4}|^(?:languages?|soft skills|interpersonal|internal|game engines|repositories|project management|asset creation|scholarships(?: and awards)?)$/i.test(clean)) {
           out.push(clean);
         }
       }
@@ -121275,29 +121363,32 @@ ${expText}`.match(roleRe) || [];
   function extractSectionSkills(rawText = "") {
     const block = extractNamedSection(
       rawText,
-      /^(?:technical\s+skills|core\s+competencies|skills\s*&?\s*tools|skills|tools|technologies|tech\s+stack|areas\s+of\s+expertise|expertise|proficiencies)$/i
+      /^(?:technical\s+skills|core\s+competencies|skills\s*&?\s*tools|skills|tools|technologies|tech\s+stack|areas\s+of\s+expertise|expertise|proficiencies|programming\s+languages|languages\s*&\s*tools|game\s+engines)$/i
     );
     if (!block) return [];
     return splitSkillTextSafely(block).filter((part) => !KNOWN_LANG_SET.has(part.toLowerCase()));
   }
   function extractLanguages(rawText = "") {
     const block = extractNamedSection(rawText, /^(?:spoken\s+)?languages$/i);
-    const found = /* @__PURE__ */ new Set();
+    const found = /* @__PURE__ */ new Map();
+    const addIfKnown = (rawToken) => {
+      const clean = String(rawToken || "").replace(/[:•]/g, "").trim();
+      if (!clean || clean.length > 32) return;
+      const base = clean.replace(/\s*\([^)]*\)\s*/g, "").trim().toLowerCase();
+      if (KNOWN_LANG_SET.has(base) && !found.has(base)) {
+        found.set(base, base.charAt(0).toUpperCase() + base.slice(1));
+      }
+    };
     if (block) {
       for (const line of block.split("\n")) {
-        for (const p of line.split(/[,|•·;/]+/)) {
-          const w = p.trim();
-          if (w.length >= 3 && w.length <= 24 && !/^languages?$/i.test(w)) found.add(w);
-        }
+        for (const p of line.split(/[,|•·;/]+/)) addIfKnown(p);
       }
     }
     const low = String(rawText || "").toLowerCase();
     for (const lang of KNOWN_LANG_SET) {
-      if (new RegExp(`(^|[^a-z])${lang}([^a-z]|$)`, "i").test(low)) {
-        found.add(lang.charAt(0).toUpperCase() + lang.slice(1));
-      }
+      if (new RegExp(`(^|[^a-z])${lang}([^a-z]|$)`, "i").test(low)) addIfKnown(lang);
     }
-    return [...found].slice(0, 10);
+    return [...found.values()].slice(0, 10);
   }
   function extractSkills(text) {
     const raw = String(text || "");
@@ -121324,25 +121415,35 @@ ${expText}`.match(roleRe) || [];
     }
     return ordered.slice(0, 26);
   }
-  function guessName(text) {
+  function guessName(text, fileNameHint = "") {
+    const nameFromFile = String(fileNameHint || "").replace(/\.pdf$/i, "").replace(/\b(?:resume|cv|curriculum[\s_-]*vitae|updated|final|v\d+)\b/gi, " ").replace(/^[\s\-–—_:|]+|[\s\-–—_:|]+$/g, "").replace(/[_]+/g, " ").replace(/\s+/g, " ").trim();
+    if (nameFromFile && nameFromFile.split(/\s+/).length >= 2 && nameFromFile.split(/\s+/).length <= 4) {
+      const escaped = nameFromFile.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      if (new RegExp(escaped, "i").test(text)) return nameFromFile;
+    }
     const lines = String(text || "").split(/\n+/).map((l) => l.trim()).filter(Boolean);
-    for (const line of lines.slice(0, 5)) {
+    for (const rawLine of lines.slice(0, 14)) {
+      const line = rawLine.replace(/^(?:name|candidate)\s*:\s*/i, "").trim();
+      if (!line || /:$/.test(line)) continue;
       const chunk = line.split(/[|•]/)[0]?.trim() || "";
       const words = chunk.split(/\s+/).filter(Boolean);
-      if (words.length >= 1 && words.length <= 4 && !/@|http|\d{4}/.test(chunk) && chunk.length >= 3 && chunk.length <= 38) {
+      if (words.length >= 2 && words.length <= 4 && !/@|https?:|\d/.test(chunk) && !isStreetAddressLine(chunk) && !isLocationOnlyLine(chunk) && !SECTION_HEADER_RE.test(chunk.replace(/[:\-]+$/, "").trim()) && !/\b(?:resume|curriculum\s+vitae|contact|phone|address|email|linkedin|github|portfolio|remote)\b/i.test(chunk) && chunk.length >= 4 && chunk.length <= 38) {
         return chunk;
       }
+    }
+    if (nameFromFile && /^[A-Za-z][A-Za-z\s.'-]{2,36}$/.test(nameFromFile)) {
+      return nameFromFile;
     }
     return "Candidate";
   }
   function extractHeadline(rawText, name, roles, workEntries) {
-    if (workEntries?.length && workEntries[0]?.role) {
+    if (workEntries?.length && workEntries[0]?.role && !isLikelyCompanyOnly(workEntries[0].role)) {
       return workEntries[0].company ? `${workEntries[0].role} \xB7 ${workEntries[0].company}` : workEntries[0].role;
     }
     if (roles?.length) return roles[0];
     const lines = String(rawText || "").split(/\n+/).map((l) => l.trim()).filter(Boolean);
-    for (const line of lines.slice(1, 6)) {
-      if (line.length >= 8 && line.length <= 80 && line !== name && !/@|https?:|\+?\d[\d\s-]{6,}/.test(line)) {
+    for (const line of lines.slice(1, 8)) {
+      if (line.length >= 8 && line.length <= 72 && line !== name && !/:$/.test(line) && !SECTION_HEADER_RE.test(line.replace(/[:\-]+$/, "").trim()) && !isStreetAddressLine(line) && !isLocationOnlyLine(line) && !/@|https?:|\+?\d[\d\s()-]{6,}/.test(line)) {
         return line;
       }
     }
@@ -121350,10 +121451,24 @@ ${expText}`.match(roleRe) || [];
     if (summary) return summary.split(/[.!\n]/)[0].trim().slice(0, 90);
     return "Resume parsed & ready";
   }
+  function extractEducation(text = "") {
+    const eduSection = extractNamedSection(text, /^(?:education|academic background|qualifications)$/i);
+    if (!eduSection) return "";
+    const eduLines = eduSection.split("\n").map((l) => l.trim()).filter((l) => l && !isStreetAddressLine(l));
+    if (!eduLines.length) return "";
+    const schoolOrDegreeLine = eduLines.find(
+      (l) => /\b(university|college|institute|school|academy|b\.?tech|b\.?e\.?|b\.?sc|b\.?com|b\.?a\.?|m\.?tech|m\.?sc|mba|bachelor|master|diploma|degree|honours|honors|engineering|computer|game)\b/i.test(l)
+    ) || eduLines.find((l) => !parseDateRangeMonths(l) && l.length >= 4) || eduLines[0];
+    const dateLine = eduLines.find((l) => parseDateRangeMonths(l));
+    if (dateLine && schoolOrDegreeLine && !schoolOrDegreeLine.includes(dateLine) && schoolOrDegreeLine !== dateLine) {
+      return `${schoolOrDegreeLine.replace(/\s*\|\s*$/, "")} (${dateLine})`.slice(0, 110);
+    }
+    return schoolOrDegreeLine.slice(0, 110);
+  }
   function extractSampleBullets(text) {
     return String(text || "").split(/(?:\n|•|- |\* )/).map((s) => s.trim()).filter((s) => s.length >= 28 && s.length <= 220).slice(0, 6);
   }
-  async function parseResumeToProfile(rawText) {
+  async function parseResumeToProfile(rawText, fileNameHint = "") {
     const text = String(rawText || "").replace(/([a-zA-Z0-9._%+-])\s*@\s*([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/g, "$1@$2");
     const mailtoMatch = text.match(/mailto:([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/i);
     const email = (mailtoMatch ? mailtoMatch[1] : "") || (text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/) || [])[0] || "";
@@ -121363,13 +121478,12 @@ ${expText}`.match(roleRe) || [];
     const languages = extractLanguages(text);
     const experienceList = extractWorkExperience(text);
     const bullets = extractSampleBullets(text);
-    const name = guessName(text);
+    const name = guessName(text, fileNameHint);
     const parts = name.split(/\s+/).filter(Boolean);
     const yearsExp = extractExperienceYears(text, experienceList);
     const roles = extractRoleTitles(text);
     const headline = extractHeadline(text, name, roles, experienceList);
-    const eduSection = extractNamedSection(text, /^(?:education|academic background|qualifications)$/i);
-    const education = eduSection ? eduSection.split("\n")[0].trim().slice(0, 90) : "";
+    const education = extractEducation(text);
     const linkedin = links.find((l) => /linkedin\.com/i.test(l)) || "";
     const github = links.find((l) => /github\.com/i.test(l)) || "";
     const portfolio = links.find((l) => !/linkedin\.com|github\.com/i.test(l)) || github || "";
@@ -123230,6 +123344,7 @@ ${xrefOffset}
           expList.appendChild(div);
         }
       } else if (expWrap) {
+        if (expList) expList.textContent = "";
         expWrap.style.display = "none";
       }
       const skillsBox = document.getElementById("parsed-skills");
@@ -123265,7 +123380,7 @@ ${xrefOffset}
     }
     async function applyParsedProfile(rawText, label, fileObj = null) {
       pet.setMood("walk", "Parsing resume...");
-      profile = await parseResumeToProfile(rawText);
+      profile = await parseResumeToProfile(rawText, fileObj?.name || "");
       if (fileObj) {
         const dataUrl = fileObj.size <= 24e5 ? await readFileAsDataUrl(fileObj) : "";
         savedPdf = {
@@ -123759,6 +123874,7 @@ ${xrefOffset}
         if (stopRequested) return;
         const item = rowEls[i];
         item.div.classList.add("filling");
+        item.div.scrollIntoView({ behavior: "smooth", block: "nearest" });
         item.valEl.style.color = "#0f172a";
         item.valEl.textContent = item.target;
         await new Promise((r) => setTimeout(r, 310));

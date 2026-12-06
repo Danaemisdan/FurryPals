@@ -835,6 +835,7 @@ class FloatingScreenPet {
         expList.appendChild(div);
       }
     } else if (expWrap) {
+      if (expList) expList.textContent = '';
       expWrap.style.display = 'none';
     }
 
@@ -873,7 +874,7 @@ class FloatingScreenPet {
 
   async function applyParsedProfile(rawText, label, fileObj = null) {
     pet.setMood('walk', 'Parsing resume...');
-    profile = await parseResumeToProfile(rawText);
+    profile = await parseResumeToProfile(rawText, fileObj?.name || '');
     if (fileObj) {
       const dataUrl = fileObj.size <= 2_400_000 ? await readFileAsDataUrl(fileObj) : '';
       savedPdf = {
@@ -1420,6 +1421,7 @@ class FloatingScreenPet {
       if (stopRequested) return;
       const item = rowEls[i];
       item.div.classList.add('filling');
+      item.div.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       item.valEl.style.color = '#0f172a';
       item.valEl.textContent = item.target;
       await new Promise((r) => setTimeout(r, 310));
