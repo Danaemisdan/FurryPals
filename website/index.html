@@ -3,6 +3,12 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    (function(){
+      var isMob = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') || (navigator.maxTouchPoints > 1 && window.innerWidth <= 900);
+      document.documentElement.dataset.platform = isMob ? 'mobile' : 'desktop';
+    })();
+  </script>
   <title>FurryPals — Free Chrome Extension for AI Job Apply, Replies &amp; Automation</title>
   <meta name="description" content="Download FurryPals for free — an adorable local Manifest V3 Chrome extension pet that applies for jobs, replies to recruiter messages, sends polite follow-up texts, and fills forms cleanly." />
   <meta name="keywords" content="furrypals, free chrome extension, ai job apply extension, automate chrome workflows, linkedin easy apply extension, auto reply chrome extension, local manifest v3 browser agent" />
@@ -130,13 +136,12 @@
             <div class="nav-links">
               <a href="#problem">Why</a>
               <a href="#solutions">Solutions</a>
-              <a href="./jobs.html">Mobile App</a>
               <a href="#studio">Customize</a>
               <a href="#team">Team</a>
               <a href="#blog">Blog</a>
             </div>
 
-            <button class="notch-cta" data-open-install>
+            <button class="notch-cta" data-open-install data-desktop-only>
               <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="12" cy="12" r="10" fill="#ea4335"/>
                 <path d="M12 12L21.2 12A10 10 0 0 1 7.2 20.8Z" fill="#fbbc05"/>
@@ -144,8 +149,11 @@
                 <circle cx="12" cy="12" r="4.6" fill="#fff"/>
                 <circle cx="12" cy="12" r="3.4" fill="#4285f4"/>
               </svg>
-              <span>Add to Chrome</span>
+              <span data-browser-cta-short>Add to Chrome</span>
             </button>
+            <a href="./jobs.html" class="notch-cta" data-mobile-only>
+              <span>Apply Now</span>
+            </a>
           </nav>
         </header>
 
@@ -157,7 +165,8 @@
               <line x1="8" y1="21" x2="16" y2="21"/>
               <line x1="12" y1="17" x2="12" y2="21"/>
             </svg>
-            <span>Local Browser Companion</span>
+            <span data-desktop-only data-browser-eyebrow>Local Browser Companion</span>
+            <span data-mobile-only>Mobile Job Companion</span>
           </div>
 
           <div class="hero-headline-wrap">
@@ -168,12 +177,15 @@
             </h1>
           </div>
 
-          <p class="hero-sub">
-            AI agents shouldn't cost $20/mo or take an afternoon to set up. Download for free — attach your resume once and let your pal apply to jobs, reply to messages, send texts, and handle boring clicks right in Chrome.
+          <p class="hero-sub" data-desktop-only>
+            AI agents shouldn't cost $20/mo or take an afternoon to set up. Download for free — attach your resume once and let your pal apply to jobs, reply to messages, send texts, and handle boring clicks in your browser.
+          </p>
+          <p class="hero-sub" data-mobile-only>
+            Upload your resume PDF once — match live jobs in milliseconds and let your mobile pal prepare &amp; queue applications one by one. First 5 applications free, then ₹25 for 100.
           </p>
 
           <div class="hero-cta-row">
-            <button class="chrome-cta-btn" data-open-install>
+            <button class="chrome-cta-btn" data-open-install data-desktop-only>
               <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="12" cy="12" r="10" fill="#ea4335"/>
                 <path d="M12 12L21.2 12A10 10 0 0 1 7.2 20.8Z" fill="#fbbc05"/>
@@ -181,17 +193,25 @@
                 <circle cx="12" cy="12" r="4.6" fill="#fff"/>
                 <circle cx="12" cy="12" r="3.4" fill="#4285f4"/>
               </svg>
-              <span>Add to Chrome — Download for Free</span>
+              <span data-browser-cta-full>Add to Chrome — Download for Free</span>
             </button>
-            <a href="./jobs.html" class="hero-ghost-btn">Mobile Job App (5 Free)</a>
+            <a href="./jobs.html" class="chrome-cta-btn" data-mobile-only>
+              <span>Apply Now — Open Mobile App</span>
+            </a>
+            <a href="#studio" class="hero-ghost-btn">Customize your pal</a>
           </div>
 
-          <div class="ch-trust-line">
+          <div class="ch-trust-line" data-desktop-only>
             <span>Download for free</span>
             <span class="dot-sep">·</span>
-            <span>Runs locally in Chrome (MV3)</span>
+            <span data-browser-trust>Runs locally in Chrome (MV3)</span>
             <span class="dot-sep">·</span>
             <span>Chrome, Brave, Edge &amp; Arc</span>
+          </div>
+          <div class="ch-trust-line" data-mobile-only>
+            <span>No extension required</span>
+            <span class="dot-sep">·</span>
+            <span>First 5 apps free · ₹25 for 100</span>
           </div>
         </div>
 
@@ -642,7 +662,7 @@
           <h2 class="fp-footer-heading">Let your pal handle <span class="serif-em">the busywork.</span></h2>
         </div>
         <div class="fp-footer-btns">
-          <button class="notch-cta fp-footer-install" data-open-install>
+          <button class="notch-cta fp-footer-install" data-open-install data-desktop-only>
             <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="12" r="10" fill="#ea4335"/>
               <path d="M12 12L21.2 12A10 10 0 0 1 7.2 20.8Z" fill="#fbbc05"/>
@@ -650,9 +670,12 @@
               <circle cx="12" cy="12" r="4.6" fill="#fff"/>
               <circle cx="12" cy="12" r="3.4" fill="#4285f4"/>
             </svg>
-            <span>Add to Chrome — Download for Free</span>
+            <span data-browser-cta-full>Add to Chrome — Download for Free</span>
           </button>
-          <a href="./jobs.html" class="fp-footer-ghost">Mobile Job App (5 Free)</a>
+          <a href="./jobs.html" class="notch-cta fp-footer-install" data-mobile-only>
+            <span>Apply Now — Open Mobile App</span>
+          </a>
+          <a href="#studio" class="fp-footer-ghost">Customize your pal</a>
         </div>
       </div>
 
@@ -689,18 +712,25 @@
           <a href="#hero">Hero Showcase</a>
         </div>
 
-        <div class="fp-footer-col">
+        <div class="fp-footer-col" data-desktop-only>
           <h4>Extension</h4>
-          <a href="#" data-open-install>Add to Chrome</a>
+          <a href="#" data-open-install data-browser-cta-short>Add to Chrome</a>
           <a href="#" data-open-install>Brave &amp; Edge</a>
           <a href="#" data-open-install>Download for Free</a>
+          <a href="#studio">Custom Coats</a>
+        </div>
+        <div class="fp-footer-col" data-mobile-only>
+          <h4>Mobile App</h4>
+          <a href="./jobs.html">Apply Now</a>
+          <a href="./jobs.html">Resume Matcher</a>
           <a href="#studio">Custom Coats</a>
         </div>
       </div>
 
       <div class="fp-footer-bottom">
         <span>furrypals · Download for free</span>
-        <span>Built locally on Manifest V3 · Chrome · Brave · Edge · Arc</span>
+        <span data-desktop-only>Built locally on Manifest V3 · Chrome · Brave · Edge · Arc</span>
+        <span data-mobile-only>Mobile Web App · 5 Free Apps, ₹25 / 100 Pack</span>
       </div>
     </div>
   </footer>

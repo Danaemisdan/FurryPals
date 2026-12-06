@@ -445,6 +445,7 @@ body {
   font-size: 14px;
   font-weight: 600;
   color: #ffffff;
+  text-decoration: none;
   background: #000000;
   border: 1px solid rgba(255, 255, 255, 0.14);
   cursor: pointer;
@@ -2400,7 +2401,7 @@ body.privacy-shielded .team-photo-veil {
   .hero-glass-frame {
     height: auto;
     width: 100%;
-    margin-top: 86px;
+    margin-top: 98px;
   }
   .ch-dark-shelf {
     position: relative;
@@ -2622,4 +2623,15 @@ body.privacy-shielded .team-photo-veil {
   .shelf-card {
     animation: none !important;
   }
+}
+
+html[data-platform="mobile"] [data-desktop-only] {
+  display: none !important;
+}
+html[data-platform="desktop"] [data-mobile-only] {
+  display: none !important;
+}
+a[data-mobile-only],
+a[data-desktop-only] {
+  text-decoration: none;
 }

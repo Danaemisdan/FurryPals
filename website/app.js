@@ -28192,19 +28192,22 @@ void main() {
     }
     updateCamera() {
       const sr = this.shell?.getBoundingClientRect?.();
-      const w = Math.max(320, sr?.width || window.innerWidth || 1200);
-      const h = Math.max(320, sr?.height || window.innerHeight || 800);
+      const w = Math.max(320, Math.round(sr?.width || window.innerWidth || 1200));
+      const h = Math.max(320, Math.round(sr?.height || window.innerHeight || 800));
       this.stageSize = { w, h };
+      const camZ = h / 2 / Math.tan(MathUtils.degToRad(this.camera.fov / 2));
       this.camera.aspect = w / h;
-      this.camera.position.set(0, 0, Math.max(660, h * 0.92));
+      this.camera.position.set(0, 0, camZ);
       this.camera.lookAt(0, 0, 0);
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h, false);
-      const petScale = w < 640 ? 1.24 : 1.38;
+      const petScale = w < 640 ? 1.52 : 2.1;
+      const shelfEl = w < 640 ? document.getElementById("hero-command-shelf") || document.querySelector(".hero-glass-frame") : document.querySelector(".hero-glass-frame");
       for (const a of this.actors || []) {
         a.rig.root.scale.set(petScale, petScale, petScale);
-        if (a.role === "hero-pal") a.relX = w < 640 ? 0.17 : 0.08;
-        if (a.role === "explainer") a.relX = w < 640 ? 0.83 : 0.92;
+        if (shelfEl) a.anchorEl = shelfEl;
+        if (a.role === "hero-pal") a.relX = w < 640 ? 0.16 : 0.08;
+        if (a.role === "explainer") a.relX = w < 640 ? 0.84 : 0.92;
       }
     }
     _bindEvents() {
@@ -28220,14 +28223,15 @@ void main() {
     _getLocalAnchor(el, relX) {
       const w = this.stageSize.w || 1200;
       const h = this.stageSize.h || 800;
-      if (!el || !el.isConnected || !this.shell) {
+      const targetEl = (w < 640 ? document.getElementById("hero-command-shelf") : el) || el;
+      if (!targetEl || !targetEl.isConnected || !this.shell) {
         return { x: w * relX, y: h * 0.65 };
       }
       const sr = this.shell.getBoundingClientRect();
-      const r = el.getBoundingClientRect();
+      const r = targetEl.getBoundingClientRect();
       return {
-        x: Math.max(48, Math.min(w - 48, r.left - sr.left + r.width * relX)),
-        y: Math.max(78, r.top - sr.top + 3)
+        x: Math.max(46, Math.min(w - 46, r.left - sr.left + r.width * relX)),
+        y: Math.max(78, r.top - sr.top + (w < 640 ? 2 : 3))
       };
     }
     _syncAnchoredFrame() {
@@ -28255,7 +28259,7 @@ void main() {
     addPetActor({ species, coat, hat, eyeColor = "classic", customPrimary = "", customSecondary = "", spotId = "hero", role = "roamer", offsetX = 0.14 }) {
       const rig = new PetRig();
       rig.setAppearance(species, coat, hat, { eyeColor, customPrimary, customSecondary });
-      const scale = (this.stageSize?.w || 1200) < 640 ? 1.24 : 1.38;
+      const scale = (this.stageSize?.w || 1200) < 640 ? 1.52 : 2.1;
       rig.root.scale.set(scale, scale, scale);
       this.scene.add(rig.root);
       this.scene.add(rig.shadowMesh);
@@ -28263,7 +28267,7 @@ void main() {
       hitbox.className = "world-pet-hitbox";
       hitbox.title = `Pat ${species}`;
       this.hitboxLayer.appendChild(hitbox);
-      const anchorEl = document.querySelector(`[data-pet-spot="${spotId}"]`) || document.querySelector(".hero-glass-frame");
+      const anchorEl = ((this.stageSize?.w || 1200) < 640 ? document.getElementById("hero-command-shelf") : null) || document.querySelector(`[data-pet-spot="${spotId}"]`) || document.querySelector(".hero-glass-frame");
       const startPt = this._getLocalAnchor(anchorEl, offsetX);
       const startX = startPt.x;
       const startY = startPt.y;
@@ -28276,7 +28280,7 @@ void main() {
         hitbox,
         anchorEl,
         relX: offsetX,
-        pos: { x: startX, y: startY, z: 24 },
+        pos: { x: startX, y: startY, z: 0 },
         yaw: initYaw,
         targetYaw: initYaw,
         flight: null,
@@ -28361,7 +28365,10 @@ void main() {
         requestAnimationFrame(tick);
         const dt = Math.min(0.05, Math.max(1e-3, (now - last) / 1e3));
         last = now;
-        const sr = this.shell?.getBoundingClientRect?.() || { left: 0, top: 0, width: 1200 };
+        const sr = this.shell?.getBoundingClientRect?.() || { left: 0, top: 0, width: 1200, height: 800 };
+        if (Math.abs(Math.round(sr.width) - this.stageSize.w) > 2 || Math.abs(Math.round(sr.height) - this.stageSize.h) > 2) {
+          this.updateCamera();
+        }
         const w = this.stageSize.w || 1200;
         const localMouseX = this.mouse.x - sr.left;
         const localMouseY = this.mouse.y - sr.top;
@@ -28405,10 +28412,10 @@ void main() {
           actor.hitbox.style.left = `${actor.pos.x}px`;
           actor.hitbox.style.top = `${actor.pos.y}px`;
           if (actor.bubbleEl) {
-            const bxMargin = w < 640 ? 90 : 110;
-            const byOffset = w < 640 ? 74 : 102;
+            const bxMargin = w < 640 ? 88 : 110;
+            const byOffset = w < 640 ? 74 : 96;
             actor.bubbleEl.style.left = `${Math.max(bxMargin, Math.min(w - bxMargin, actor.pos.x))}px`;
-            actor.bubbleEl.style.top = `${Math.max(40, actor.pos.y - byOffset)}px`;
+            actor.bubbleEl.style.top = `${Math.max(36, actor.pos.y - byOffset)}px`;
           }
           actor.rig.update(dt, state, 0, lookYaw, lookPitch);
         }
@@ -29361,8 +29368,42 @@ void main() {
     }
     requestAnimationFrame(animateTeam);
   }
+  function detectDesktopBrowserInfo() {
+    const ua = navigator.userAgent || "";
+    if (/Edg\//i.test(ua)) return { name: "Edge", scheme: "edge://extensions" };
+    if (/OPR\//i.test(ua)) return { name: "Opera", scheme: "opera://extensions" };
+    if (navigator.brave) return { name: "Brave", scheme: "brave://extensions" };
+    if (/Firefox\//i.test(ua)) return { name: "Firefox", note: "Chromium / Arc / Edge MV3 Extension", scheme: "chrome://extensions" };
+    if (/Safari\//i.test(ua) && !/Chrome|Chromium|Edg/i.test(ua)) return { name: "Safari", note: "MV3 Extension (Chrome / Brave / Edge / Arc)", scheme: "chrome://extensions" };
+    return { name: "Chrome", scheme: "chrome://extensions" };
+  }
+  function initPlatformAdaptation() {
+    const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "") || navigator.maxTouchPoints > 1 && window.innerWidth <= 900;
+    document.documentElement.dataset.platform = isMobile ? "mobile" : "desktop";
+    if (isMobile) return;
+    const info = detectDesktopBrowserInfo();
+    const shortLabel = info.name === "Firefox" || info.name === "Safari" ? "Get Extension" : `Add to ${info.name}`;
+    const fullLabel = info.note ? `${shortLabel} \u2014 Free` : `Add to ${info.name} \u2014 Download for Free`;
+    document.querySelectorAll("[data-browser-cta-short]").forEach((el) => {
+      el.textContent = shortLabel;
+    });
+    document.querySelectorAll("[data-browser-cta-full]").forEach((el) => {
+      el.textContent = fullLabel;
+    });
+    document.querySelectorAll("[data-browser-eyebrow]").forEach((el) => {
+      el.textContent = `Local ${info.name} Companion`;
+    });
+    document.querySelectorAll("[data-browser-trust]").forEach((el) => {
+      el.textContent = info.note || `Runs locally in ${info.name} (MV3)`;
+    });
+    const modalTitle = document.querySelector("#install-modal h3");
+    if (modalTitle) modalTitle.textContent = `Install FurryPals in ${info.name}`;
+    const firstStepCode = document.querySelector("#install-modal .install-steps code");
+    if (firstStepCode && info.scheme) firstStepCode.textContent = info.scheme;
+  }
   window.addEventListener("DOMContentLoaded", () => {
     initPrivacyShield();
+    initPlatformAdaptation();
     const world = new WebsitePetWorld();
     initHeroCrumble((phraseObj) => world.focusHeroPhrase(phraseObj));
     initHeroShowcaseDock(world);
