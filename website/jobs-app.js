@@ -120791,11 +120791,13 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
 
   // src/resume/profile-engine.js
   var SKILL_BANK = [
+    // Software & Web
     "javascript",
     "typescript",
     "python",
     "java",
     "c++",
+    "c#",
     "go",
     "rust",
     "sql",
@@ -120816,12 +120818,15 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     "django",
     "spring boot",
     "graphql",
-    "rest",
+    "rest api",
     "html",
     "css",
     "tailwind",
     "three.js",
     "webgl",
+    "playwright",
+    "puppeteer",
+    // Data & Cloud
     "postgres",
     "postgresql",
     "mongodb",
@@ -120830,6 +120835,8 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     "firebase",
     "supabase",
     "dynamodb",
+    "snowflake",
+    "bigquery",
     "aws",
     "gcp",
     "azure",
@@ -120839,28 +120846,92 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     "ci/cd",
     "git",
     "linux",
+    "vercel",
+    // AI / LLM / Agents
     "pytorch",
     "tensorflow",
     "llm",
     "rag",
     "langchain",
+    "langgraph",
     "machine learning",
+    "deep learning",
     "nlp",
     "data science",
     "spark",
+    "prompt engineering",
+    "generative ai",
+    "openai",
+    "claude",
+    "gemini",
+    "hugging face",
+    "fine-tuning",
+    "ai agents",
+    "computer vision",
+    "midjourney",
+    "elevenlabs",
+    "runway",
+    "n8n",
+    "zapier",
+    "make.com",
+    // Product, Design & Creative
     "figma",
+    "canva",
+    "webflow",
+    "framer",
+    "photoshop",
+    "illustrator",
+    "premiere pro",
+    "after effects",
+    "video editing",
     "product management",
+    "product strategy",
+    "ui/ux",
+    "wireframing",
+    "prototyping",
+    "user research",
+    "a/b testing",
+    // Growth, Marketing, Analytics & Business
     "analytics",
+    "google analytics",
     "amplitude",
     "mixpanel",
+    "hubspot",
+    "salesforce",
+    "notion",
+    "airtable",
     "excel",
+    "tableau",
+    "power bi",
     "seo",
+    "sem",
+    "meta ads",
+    "google ads",
+    "performance marketing",
     "growth",
     "marketing",
+    "content marketing",
+    "copywriting",
+    "social media",
+    "community management",
+    "email marketing",
+    "cold email",
+    "lead generation",
+    "funnel optimization",
+    "cro",
+    "saas",
+    "b2b",
+    "b2c",
     "sales",
+    "business development",
+    "partnerships",
+    "operations",
+    "shopify",
+    "stripe",
     "financial modeling",
     "valuation",
-    "equity"
+    "equity",
+    "market research"
   ];
   var SKILL_ALIASES = {
     reactjs: "react",
@@ -120872,80 +120943,176 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     k8s: "kubernetes",
     py: "python",
     ml: "machine learning",
-    ai: "llm",
+    ai: "generative ai",
+    genai: "generative ai",
     vuejs: "vue",
     "vue.js": "vue",
-    gcp: "gcp",
-    aws: "aws",
-    ui: "figma",
-    ux: "figma"
+    ga4: "google analytics",
+    ux: "ui/ux"
   };
+  var SECTION_HEADER_RE = /^(skills|technical skills|core competencies|competencies|tools|technologies|tech stack|expertise|experience|work experience|employment|projects|education|certifications|summary|profile|about)\b[:\s-]*$/i;
+  function extractNamedSection(text = "", namesRe) {
+    const lines = String(text || "").split("\n");
+    let capturing = false;
+    const out = [];
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) {
+        if (capturing && out.length > 0) out.push("");
+        continue;
+      }
+      const cleanHead = line.replace(/[:\-–—]+$/, "").trim();
+      if (cleanHead.length < 36 && namesRe.test(cleanHead)) {
+        capturing = true;
+        continue;
+      }
+      if (capturing && cleanHead.length < 36 && SECTION_HEADER_RE.test(cleanHead)) {
+        break;
+      }
+      if (capturing) out.push(line);
+    }
+    return out.join("\n").trim();
+  }
   function extractExperienceYears(text = "") {
-    const explicit = [...String(text).matchAll(/\b(\d{1,2})\+?\s*(?:years?|yrs?)\b/gi)].map((m) => parseInt(m[1], 10)).filter((n) => n > 0 && n <= 35);
+    const expSection = extractNamedSection(text, /^(?:work\s+)?experience|employment|career history$/i) || String(text);
+    const explicit = [...expSection.matchAll(/\b(\d{1,2})\+?\s*(?:years?|yrs?)\b/gi)].map((m) => parseInt(m[1], 10)).filter((n) => n > 0 && n <= 30);
     if (explicit.length) return Math.max(...explicit);
-    const years = [...String(text).matchAll(/\b(20\d{2}|19\d{2})\b/g)].map((m) => parseInt(m[1], 10)).filter((y) => y >= 1995 && y <= (/* @__PURE__ */ new Date()).getFullYear() + 1);
+    const noEdu = String(text).split(/\n(?:education|academic|qualifications)\b/i)[0] || expSection;
+    const workScope = expSection.length > 40 ? expSection : noEdu;
+    const rangeRe = /\b(20\d{2}|19\d{2})\s*(?:[-–—to]+)\s*(present|current|now|20\d{2}|19\d{2})\b/gi;
+    const spans = [];
+    const curYear = (/* @__PURE__ */ new Date()).getFullYear();
+    for (const m of workScope.matchAll(rangeRe)) {
+      const start = parseInt(m[1], 10);
+      const end = /present|current|now/i.test(m[2]) ? curYear : parseInt(m[2], 10);
+      if (start >= 1995 && end >= start && end <= curYear + 1) {
+        spans.push(Math.max(1, end - start));
+      }
+    }
+    if (spans.length) {
+      const minStart = Math.min(...[...workScope.matchAll(rangeRe)].map((m) => parseInt(m[1], 10)));
+      const maxEnd = Math.max(...[...workScope.matchAll(rangeRe)].map((m) => /present|current|now/i.test(m[2]) ? curYear : parseInt(m[2], 10)));
+      return Math.max(1, Math.min(25, maxEnd - minStart || spans.reduce((a, b) => a + b, 0)));
+    }
+    const years = [...workScope.matchAll(/\b(20\d{2})\b/g)].map((m) => parseInt(m[1], 10)).filter((y) => y >= 2005 && y <= curYear + 1);
     if (years.length >= 2) {
       const span = Math.min(...years);
-      const maxY = /\bpresent|current|now\b/i.test(text) ? (/* @__PURE__ */ new Date()).getFullYear() : Math.max(...years);
-      return Math.max(0, Math.min(25, maxY - span));
+      const maxY = /\bpresent|current|now\b/i.test(workScope) ? curYear : Math.max(...years);
+      return Math.max(1, Math.min(20, maxY - span));
     }
-    return 2;
+    return 1;
   }
   function extractRoleTitles(text = "") {
     const roles = [];
-    const matches = String(text).match(/\b(?:senior|staff|lead|junior|associate)?\s*(?:software|frontend|front-end|backend|back-end|full[\s-]?stack|mobile|ios|android|ml|ai|data|product|devops|cloud|systems|ui\/ux)\s*(?:engineer|developer|architect|designer|manager|scientist|analyst|intern)\b/gi) || [];
+    const expText = extractNamedSection(text, /^(?:work\s+)?experience|employment|summary|profile$/i) || String(text);
+    const roleRe = /\b(?:senior|staff|lead|principal|junior|associate|founding|head of|vp of|chief)?\s*(?:software|frontend|front-end|backend|back-end|full[\s-]?stack|mobile|ios|android|ml|ai|prompt|nlp|data|product|growth|marketing|content|creative|devops|cloud|systems|ui\/ux|brand|social media|automation)?\s*(?:engineer|developer|architect|designer|manager|scientist|analyst|intern|strategist|lead|specialist|marketer|founder|creator|consultant|executive)\b/gi;
+    const matches = `${String(text).slice(0, 450)}
+${expText}`.match(roleRe) || [];
     for (const m of matches) {
       const clean = m.replace(/\s+/g, " ").trim();
-      if (clean && !roles.some((r) => r.toLowerCase() === clean.toLowerCase())) roles.push(clean);
-      if (roles.length >= 4) break;
+      if (clean && clean.split(" ").length >= 2 && !roles.some((r) => r.toLowerCase() === clean.toLowerCase())) {
+        roles.push(clean);
+      }
+      if (roles.length >= 5) break;
     }
     return roles;
   }
   function extractLinks(text) {
-    const matches = text.match(/https?:\/\/[^\s)]+|(?:github\.com|linkedin\.com)\/[^\s)]+/gi) || [];
-    return [...new Set(matches.map((m) => m.replace(/[.,;]+$/, "")))].slice(0, 6);
+    const matches = text.match(/https?:\/\/[^\s)]+|(?:github\.com|linkedin\.com|x\.com|twitter\.com)\/[^\s)]+/gi) || [];
+    return [...new Set(matches.map((m) => m.replace(/[.,;]+$/, "")))].slice(0, 8);
+  }
+  function extractSectionSkills(rawText = "") {
+    const block = extractNamedSection(
+      rawText,
+      /^(?:technical\s+skills|core\s+competencies|skills\s*&?\s*tools|skills|tools|technologies|tech\s+stack|areas\s+of\s+expertise|expertise|proficiencies)$/i
+    );
+    if (!block) return [];
+    const tokens = [];
+    for (const line of block.split("\n")) {
+      const stripped = line.replace(/^[•\-*\u2022\s]+/, "").replace(/^[^:]{2,26}:\s*/, "").trim();
+      if (!stripped) continue;
+      const parts = stripped.split(/[,|•·;/]+/).map((p) => p.trim());
+      for (const part of parts) {
+        const clean = part.replace(/^and\s+/i, "").replace(/[.()]+$/, "").trim();
+        if (clean.length >= 2 && clean.length <= 34 && clean.split(/\s+/).length <= 4 && !/\d{4}/.test(clean)) {
+          tokens.push(clean);
+        }
+      }
+    }
+    return tokens;
   }
   function extractSkills(text) {
-    const lower = String(text || "").toLowerCase();
-    const found = /* @__PURE__ */ new Set();
+    const raw = String(text || "");
+    const lower = raw.toLowerCase();
+    const seenLower = /* @__PURE__ */ new Set();
+    const ordered = [];
+    const addSkill = (s) => {
+      const trimmed = String(s || "").trim();
+      const k = trimmed.toLowerCase();
+      if (!k || k.length < 2 || seenLower.has(k)) return;
+      seenLower.add(k);
+      ordered.push(trimmed);
+    };
+    for (const secSkill of extractSectionSkills(raw)) {
+      addSkill(secSkill);
+    }
     for (const skill of SKILL_BANK) {
       const escaped = skill.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const re = new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, "i");
-      if (re.test(lower)) found.add(skill);
+      if (re.test(lower)) addSkill(skill);
     }
     for (const [alias, canonical] of Object.entries(SKILL_ALIASES)) {
       const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const re = new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, "i");
-      if (re.test(lower)) found.add(canonical);
+      if (re.test(lower)) addSkill(canonical);
     }
-    return [...found];
+    return ordered.slice(0, 32);
   }
   function guessName(text) {
-    const firstChunk = text.split(/[\n|•]/)[0]?.trim() || "";
-    const words = firstChunk.split(/\s+/).filter(Boolean).slice(0, 3);
-    if (words.length >= 1 && words.length <= 3 && !/@/.test(firstChunk) && firstChunk.length < 40) {
-      return words.join(" ");
+    const lines = String(text || "").split(/\n+/).map((l) => l.trim()).filter(Boolean);
+    for (const line of lines.slice(0, 5)) {
+      const chunk = line.split(/[|•]/)[0]?.trim() || "";
+      const words = chunk.split(/\s+/).filter(Boolean);
+      if (words.length >= 1 && words.length <= 4 && !/@|http|\d{4}/.test(chunk) && chunk.length >= 3 && chunk.length <= 38) {
+        return chunk;
+      }
     }
-    return "Job Seeker";
+    return "Candidate";
+  }
+  function extractHeadline(rawText, name, roles) {
+    if (roles?.length) return roles[0];
+    const lines = String(rawText || "").split(/\n+/).map((l) => l.trim()).filter(Boolean);
+    for (const line of lines.slice(1, 6)) {
+      if (line.length >= 8 && line.length <= 80 && line !== name && !/@|https?:|\+?\d[\d\s-]{6,}/.test(line)) {
+        return line;
+      }
+    }
+    const summary = extractNamedSection(rawText, /^(?:summary|profile|about)$/i);
+    if (summary) return summary.split(/[.!\n]/)[0].trim().slice(0, 90);
+    return "Resume parsed & ready";
   }
   function extractSampleBullets(text) {
-    return text.split(/(?:\n|•|- |\* )/).map((s) => s.trim()).filter((s) => s.length >= 28 && s.length <= 220).slice(0, 6);
+    return String(text || "").split(/(?:\n|•|- |\* )/).map((s) => s.trim()).filter((s) => s.length >= 28 && s.length <= 220).slice(0, 6);
   }
   async function parseResumeToProfile(rawText) {
-    const email = (rawText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/) || [])[0] || "";
-    const phone = (rawText.match(/(?:\+?\d{1,3}[\s-]?)?\(?\d{3,5}\)?[\s-]?\d{3,5}[\s-]?\d{4}/) || [])[0] || "";
-    const links = extractLinks(rawText);
-    const skills = extractSkills(rawText);
-    const bullets = extractSampleBullets(rawText);
-    const name = guessName(rawText);
+    const text = String(rawText || "");
+    const email = (text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/) || [])[0] || "";
+    const phone = (text.match(/(?:\+?\d{1,3}[\s-]?)?\(?\d{3,5}\)?[\s-]?\d{3,5}[\s-]?\d{4}/) || [])[0] || "";
+    const links = extractLinks(text);
+    const skills = extractSkills(text);
+    const bullets = extractSampleBullets(text);
+    const name = guessName(text);
     const parts = name.split(/\s+/).filter(Boolean);
-    const yearsExp = extractExperienceYears(rawText);
-    const roles = extractRoleTitles(rawText);
+    const yearsExp = extractExperienceYears(text);
+    const roles = extractRoleTitles(text);
+    const headline = extractHeadline(text, name, roles);
+    const eduSection = extractNamedSection(text, /^(?:education|academic|qualifications)$/i);
+    const education = eduSection ? eduSection.split("\n")[0].trim().slice(0, 80) : "";
     const linkedin = links.find((l) => /linkedin\.com/i.test(l)) || "";
     const github = links.find((l) => /github\.com/i.test(l)) || "";
     const portfolio = links.find((l) => !/linkedin\.com|github\.com/i.test(l)) || github || "";
     return {
-      schemaVersion: 2,
+      schemaVersion: 3,
       name,
       firstName: parts[0] || "Candidate",
       lastName: parts.slice(1).join(" ") || "Applicant",
@@ -120957,10 +121124,11 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
       portfolio,
       yearsExp,
       roles,
-      headline: roles[0] || (skills.length ? `Builder skilled in ${skills.slice(0, 4).join(", ")}` : "Candidate Profile"),
+      headline,
+      education,
       skills,
       bullets,
-      rawText: rawText.slice(0, 12e3),
+      rawText: text.slice(0, 12e3),
       updatedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
   }
@@ -121145,8 +121313,10 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     { slug: "replit", company: "Replit" }
   ];
   var SMARTRECRUITERS_BOARDS = [
-    { companyId: "BoschGroup", company: "Bosch" },
-    { companyId: "Sutherland", company: "Sutherland" }
+    { companyId: "Freshworks", company: "Freshworks", maxPages: 2 },
+    { companyId: "NielsenIQ", company: "NielsenIQ", maxPages: 1 },
+    { companyId: "BoschGroup", company: "Bosch", maxPages: 1 },
+    { companyId: "Sutherland", company: "Sutherland", maxPages: 1 }
   ];
   var FALLBACK_SNAPSHOT = [
     {
@@ -121332,30 +121502,41 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     });
   }
   async function fetchSmartRecruitersBoard(board) {
-    const data = await fetchJson(`https://api.smartrecruiters.com/v1/companies/${board.companyId}/postings?limit=100`);
-    if (!Array.isArray(data?.content)) return [];
-    return data.content.map((j) => {
-      const city = j.location?.city || "";
-      const country = String(j.location?.country || "").toUpperCase();
-      const loc = [city, country === "IN" ? "India" : country].filter(Boolean).join(", ") || "Global";
-      const title = String(j.name || "Open Role").trim();
-      const dept = j.department?.label || "";
-      return {
-        id: `sr:${board.companyId}:${j.id}`,
-        source: "smartrecruiters",
-        boardToken: board.companyId,
-        externalId: String(j.id),
-        company: board.company,
-        title,
-        location: loc,
-        remote: Boolean(j.location?.remote) || /remote|anywhere/i.test(loc),
-        applyUrl: `https://jobs.smartrecruiters.com/${board.companyId}/${j.id}`,
-        description: `${title} \xB7 ${dept} \xB7 ${loc}`,
-        tags: inferTagsFromTitle(title, dept),
-        updatedAt: j.releasedDate || "",
-        isLive: true
-      };
-    });
+    const pages = board.maxPages || 1;
+    const pageReqs = [];
+    for (let p = 0; p < pages; p++) {
+      pageReqs.push(fetchJson(`https://api.smartrecruiters.com/v1/companies/${board.companyId}/postings?limit=100&offset=${p * 100}`));
+    }
+    const results = await Promise.all(pageReqs);
+    const all = [];
+    for (const data of results) {
+      if (!Array.isArray(data?.content)) continue;
+      for (const j of data.content) {
+        const city = j.location?.city || "";
+        const region = j.location?.region || "";
+        const countryCode = String(j.location?.country || "").toUpperCase();
+        const countryLabel = countryCode === "IN" ? "India" : countryCode;
+        const loc = [city, region, countryLabel].filter(Boolean).join(", ") || "Global";
+        const title = String(j.name || "Open Role").trim();
+        const dept = j.department?.label || "";
+        all.push({
+          id: `sr:${board.companyId}:${j.id}`,
+          source: "smartrecruiters",
+          boardToken: board.companyId,
+          externalId: String(j.id),
+          company: board.company,
+          title,
+          location: loc,
+          remote: Boolean(j.location?.remote) || /remote|anywhere/i.test(loc),
+          applyUrl: `https://jobs.smartrecruiters.com/${board.companyId}/${j.id}`,
+          description: `${title} \xB7 ${dept} \xB7 ${loc}`,
+          tags: inferTagsFromTitle(title, dept),
+          updatedAt: j.releasedDate || "",
+          isLive: true
+        });
+      }
+    }
+    return all;
   }
   async function fetchRemotiveJobs() {
     const data = await fetchJson("https://remotive.com/api/remote-jobs?limit=60");
@@ -121443,32 +121624,109 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     return { jobs: all, liveCount: all.length, sourceMode: "live_api" };
   }
   var NON_TECH_TITLE_RE = /\b(account executive|sales development|sdr|bdr|recruiter|talent acquisition|payroll|accountant|legal counsel|paralegal|office manager|executive assistant|customer support|support specialist|customer success|hr business|solutions consultant|account manager)\b/i;
-  var INDIA_CITIES = ["india", "hyderabad", "bengaluru", "bangalore", "mumbai", "pune", "chennai", "noida", "gurgaon", "gurugram", "delhi", "kolkata", "ahmedabad"];
+  function normalizeGeoStr(s = "") {
+    return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  }
+  async function searchPlacesAutocomplete(query = "") {
+    const q = String(query || "").trim();
+    if (q.length < 2) return [];
+    const data = await fetchJson(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6`, 3800);
+    if (!Array.isArray(data?.features)) return [];
+    const out = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const f of data.features) {
+      const p = f?.properties || {};
+      const name = p.name || p.city || p.state || p.country || "";
+      if (!name) continue;
+      const isState = p.type === "state" || p.osm_value === "state";
+      const city = isState ? "" : p.city || (p.type === "city" ? p.name : "") || "";
+      const state = isState ? p.name : p.state || "";
+      const country = p.country || "";
+      const countryCode = String(p.countrycode || "").toUpperCase();
+      const parts = [...new Set([name, state && state !== name ? state : "", country && country !== name ? country : ""].filter(Boolean))];
+      const label = parts.join(", ");
+      if (seen.has(label.toLowerCase())) continue;
+      seen.add(label.toLowerCase());
+      out.push({ label, name, city, state, country, countryCode, isState });
+    }
+    return out;
+  }
+  async function reverseGeocodeCoords(lat, lon) {
+    const data = await fetchJson(
+      `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&localityLanguage=en`,
+      4500
+    );
+    if (!data) return null;
+    const city = data.city || data.locality || "";
+    const state = data.principalSubdivision || "";
+    const country = data.countryName || "";
+    const countryCode = String(data.countryCode || "").toUpperCase();
+    const label = [city, state, country].filter(Boolean).join(", ") || "Current Location";
+    return { label, name: city || state || country, city, state, country, countryCode, isState: false };
+  }
+  var stateCityCache = /* @__PURE__ */ new Map();
+  async function fetchCitiesForState(country, state) {
+    if (!country || !state) return [];
+    const key = `${normalizeGeoStr(country)}::${normalizeGeoStr(state)}`;
+    if (stateCityCache.has(key)) return stateCityCache.get(key);
+    try {
+      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = setTimeout(() => ctrl?.abort(), 4500);
+      const res = await fetch("https://countriesnow.space/api/v0.1/countries/state/cities", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ country, state }),
+        signal: ctrl?.signal
+      });
+      clearTimeout(timer);
+      if (!res.ok) return [];
+      const data = await res.json();
+      const cleaned = [...new Set((data?.data || []).map((c) => normalizeGeoStr(c)).filter((c) => c.length >= 4))];
+      stateCityCache.set(key, cleaned);
+      return cleaned;
+    } catch (_) {
+      return [];
+    }
+  }
   function detectCountryGroup(locStr = "") {
-    const s = String(locStr || "").toLowerCase();
-    if (INDIA_CITIES.some((c) => s.includes(c))) return "in";
-    if (/\b(us|usa|u\.s\.|united states|san francisco|new york|nyc|seattle|austin|boston|chicago|los angeles|denver|atlanta|miami)\b/i.test(s) || /us-remote|remote in us|us only/i.test(s)) return "us";
+    const s = normalizeGeoStr(locStr);
+    if (/\b(india|hyderabad|bengaluru|bangalore|mumbai|pune|chennai|noida|gurgaon|gurugram|delhi|kolkata|ahmedabad|tamil nadu|karnataka|telangana|maharashtra)\b/i.test(s)) return "in";
+    if (/\b(us|usa|u\.s\.|united states|san francisco|new york|nyc|seattle|austin|boston|chicago|los angeles|denver|atlanta|miami|california|texas)\b/i.test(s) || /us-remote|remote in us|us only/i.test(s)) return "us";
     if (/\b(uk|united kingdom|london|manchester|edinburgh|dublin|ireland|germany|berlin|munich|france|paris|amsterdam|netherlands|spain|poland|emea|europe)\b/i.test(s)) return "eu";
-    if (/\b(canada|toronto|vancouver|montreal)\b/i.test(s)) return "ca";
+    if (/\b(canada|toronto|vancouver|montreal|ontario)\b/i.test(s)) return "ca";
     if (/\b(singapore|japan|tokyo|australia|sydney|melbourne|apac)\b/i.test(s)) return "apac";
     return "global";
   }
-  function doesJobMatchLocation(job, locationPref = "") {
-    const pref = String(locationPref || "").trim().toLowerCase();
-    if (!pref || pref.includes("anywhere") || pref.includes("worldwide")) return { exact: true, country: true, globalRemote: true };
-    const jobLoc = String(job.location || "").toLowerCase();
-    const tokens = pref.split(/[\s,/|-]+/).map((t) => t.trim()).filter((t) => t.length >= 2 && !["any", "anywhere", "region", "remote"].includes(t));
+  function doesJobMatchLocation(job, locationOrGeo = "") {
+    const geo = locationOrGeo && typeof locationOrGeo === "object" ? locationOrGeo : { label: String(locationOrGeo || ""), stateCities: [] };
+    const pref = normalizeGeoStr(geo.label || "");
+    if (!pref || pref.includes("anywhere") || pref.includes("worldwide")) {
+      return { exact: true, country: true, globalRemote: true, foreignLocked: false };
+    }
+    const jobLoc = normalizeGeoStr(job.location || "");
+    const tokens = pref.split(/[\s,/|-]+/).map((t) => t.trim()).filter((t) => t.length >= 2 && !["any", "anywhere", "region", "remote", "india", "usa", "uk"].includes(t));
     const expandedTokens = [...tokens];
+    if (geo.city) expandedTokens.push(normalizeGeoStr(geo.city));
     if (expandedTokens.includes("bengaluru")) expandedTokens.push("bangalore");
     if (expandedTokens.includes("bangalore")) expandedTokens.push("bengaluru");
     if (expandedTokens.includes("gurgaon")) expandedTokens.push("gurugram");
     if (expandedTokens.includes("gurugram")) expandedTokens.push("gurgaon");
-    const exactCityHit = expandedTokens.some((t) => jobLoc.includes(t));
-    const userGroup = detectCountryGroup(pref);
+    let exactCityHit = expandedTokens.some((t) => t.length >= 3 && jobLoc.includes(t));
+    if (!exactCityHit && Array.isArray(geo.stateCities) && geo.stateCities.length) {
+      const jobTokens = jobLoc.split(/[,/|()]+/).map((p) => p.trim()).filter((p) => p.length >= 4);
+      exactCityHit = jobTokens.some((jt) => geo.stateCities.includes(jt));
+    }
+    const cc = String(geo.countryCode || "").toUpperCase();
+    const userGroup = cc === "IN" ? "in" : cc === "US" ? "us" : cc === "CA" ? "ca" : /^(GB|IE|DE|FR|NL|ES|PL|IT|SE)$/.test(cc) ? "eu" : detectCountryGroup(`${pref} ${geo.country || ""} ${geo.state || ""}`);
     const jobGroup = detectCountryGroup(jobLoc);
     const sameCountry = userGroup !== "global" && userGroup === jobGroup;
     const openGlobalRemote = Boolean(job.remote) && (/worldwide|anywhere|global|all regions/i.test(jobLoc) || jobGroup === "global");
-    return { exact: exactCityHit, country: sameCountry, globalRemote: openGlobalRemote, foreignLocked: userGroup !== "global" && jobGroup !== "global" && userGroup !== jobGroup };
+    return {
+      exact: exactCityHit,
+      country: sameCountry,
+      globalRemote: openGlobalRemote,
+      foreignLocked: userGroup !== "global" && jobGroup !== "global" && userGroup !== jobGroup
+    };
   }
   function scoreMobileJobPriority(job, profile, prefs = {}) {
     const titleLower = String(job.title || "").toLowerCase();
@@ -121481,7 +121739,7 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     if (hitCount) {
       reasons.push(`${base.matchedSkills.slice(0, 3).join(", ")}`);
     }
-    const geo = doesJobMatchLocation(job, prefs.location || "");
+    const geo = doesJobMatchLocation(job, prefs.geo || prefs.location || "");
     if (geo.exact) {
       score += 32;
       reasons.push("Exact location");
@@ -121534,14 +121792,17 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     } else if (bodyPrefHits > 0) {
       score += Math.min(10, bodyPrefHits * 5);
     }
-    const resumeIsTech = (profile?.skills || []).some(
-      (s) => ["javascript", "typescript", "python", "react", "node.js", "java", "go", "c++", "sql", "aws", "docker", "figma", "pytorch", "llm"].includes(s.toLowerCase())
+    const skillsLow = (profile?.skills || []).map((s) => s.toLowerCase());
+    const resumeHasBizOrGrowth = skillsLow.some((s) => /marketing|growth|sales|seo|copywriting|crm|hubspot|ads|partnerships|business/i.test(s));
+    const resumeIsPureTech = !resumeHasBizOrGrowth && skillsLow.some(
+      (s) => ["javascript", "typescript", "python", "react", "node.js", "java", "go", "c++", "sql", "aws", "docker", "kubernetes"].includes(s)
     );
     const wantsBusinessRole = allPrefTerms.some((t) => /sales|support|growth|marketing|hr|recruit|finance/i.test(String(t)));
-    if (resumeIsTech && !wantsBusinessRole && NON_TECH_TITLE_RE.test(job.title || "")) {
+    if (resumeIsPureTech && !wantsBusinessRole && NON_TECH_TITLE_RE.test(job.title || "")) {
       score -= 52;
     }
-    const finalScore = Math.max(12, Math.min(99, Math.round(score)));
+    const maxCap = geo.exact ? 99 : geo.country || geo.globalRemote ? 93 : 84;
+    const finalScore = Math.max(12, Math.min(maxCap, Math.round(score)));
     return {
       ...base,
       score: finalScore,
@@ -121597,14 +121858,15 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
   }
 
   // website/src/jobs-main.js
-  var STORAGE_PROFILE_KEY = "pawplyMobileProfileV2";
-  var STORAGE_PREFS_KEY = "pawplyMobilePrefsV2";
-  var STORAGE_APPLIED_KEY = "pawplyMobileAppliedV2";
+  var STORAGE_PROFILE_KEY = "pawplyMobileProfileV3";
+  var STORAGE_PREFS_KEY = "pawplyMobilePrefsV3";
+  var STORAGE_APPLIED_KEY = "pawplyMobileAppliedV3";
   var STORAGE_PET_KEY = "pawplyMobilePetCfgV1";
   var DEFAULT_PREFS = {
-    location: "Hyderabad, India",
+    location: "",
+    geo: null,
     workMode: "any",
-    roleFocus: ["full-stack software engineer"],
+    roleFocus: [],
     customKeywords: "",
     onboardingDone: false
   };
@@ -121636,24 +121898,32 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
   function suggestFocusFromProfile(profile) {
     const skills = new Set((profile?.skills || []).map((s) => s.toLowerCase()));
     const picked = [];
+    if (skills.has("growth") || skills.has("marketing") || skills.has("seo") || skills.has("copywriting") || skills.has("meta ads") || skills.has("content marketing")) {
+      picked.push("growth marketing seo content");
+    }
+    if (skills.has("llm") || skills.has("nlp") || skills.has("generative ai") || skills.has("prompt engineering") || skills.has("pytorch") || skills.has("machine learning")) {
+      picked.push("ai machine learning llm prompt");
+    }
+    if (skills.has("figma") || skills.has("ui/ux") || skills.has("product management") || skills.has("product strategy")) {
+      picked.push("product design figma manager");
+    }
+    if (skills.has("analytics") || skills.has("google analytics") || skills.has("mixpanel") || skills.has("sql")) {
+      picked.push("data analytics sql");
+    }
     if (skills.has("react") || skills.has("next.js") || skills.has("vue") || skills.has("angular")) {
       picked.push("frontend react typescript");
     }
     if (skills.has("node.js") || skills.has("python") || skills.has("go") || skills.has("java")) {
       picked.push("backend api python node");
     }
-    if (skills.has("pytorch") || skills.has("tensorflow") || skills.has("llm") || skills.has("machine learning")) {
-      picked.push("ai machine learning llm");
-    }
     if (skills.has("react native") || skills.has("flutter") || skills.has("swift") || skills.has("kotlin")) {
       picked.push("mobile ios android flutter");
     }
-    if (skills.has("figma") || skills.has("product management")) {
-      picked.push("product design figma");
+    if (skills.has("sales") || skills.has("operations") || skills.has("business development") || skills.has("partnerships")) {
+      picked.push("operations strategy sales");
     }
     if (picked.length === 0) picked.push("full-stack software engineer");
-    else if (picked.length >= 2) picked.unshift("full-stack software engineer");
-    return [...new Set(picked)].slice(0, 3);
+    return [...new Set(picked)].slice(0, 4);
   }
   var FloatingScreenPet = class {
     constructor(initialCfg) {
@@ -122005,10 +122275,12 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     let jobs = FALLBACK_SNAPSHOT.slice();
     let currentStep = profile && prefs.onboardingDone ? 4 : 1;
     let feedView = "priority";
+    let visibleLimit = 50;
     let runningApply = false;
     let stopRequested = false;
     let activeRunningJobId = null;
     let drawerOpen = false;
+    let locationSearchTimer = null;
     const quotaBadge = document.getElementById("quota-badge");
     const resetFlowBtn = document.getElementById("reset-flow-btn");
     const stepEls = {
@@ -122105,7 +122377,7 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
       if (currentStep < 4) {
         dockStatusPill.style.display = "flex";
         mainApplyBtn.style.display = "none";
-        const stepHint = currentStep === 1 ? profile ? "Resume ready \xB7 Tap Next" : "Upload resume PDF" : currentStep === 2 ? `Location: ${prefs.location.split(",")[0]}` : "Pick work mode & focus";
+        const stepHint = currentStep === 1 ? profile ? "Resume ready \xB7 Tap Next" : "Upload resume PDF" : currentStep === 2 ? prefs.location ? `Location: ${prefs.location.split(",")[0]}` : "Pick location" : "Pick work mode & focus";
         dockStatusText.textContent = `${stepHint} \xB7 ${q.freeRemaining}/5 free`;
         return;
       }
@@ -122196,15 +122468,28 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
       }
       sum.style.display = "block";
       nextWrap.style.display = "flex";
-      document.getElementById("parsed-name").textContent = `${profile.name} (${profile.yearsExp || 2}+ yrs exp)`;
-      document.getElementById("parsed-headline").textContent = `${profile.headline || "Ready to match"} \xB7 ${profile.email || "Contact parsed"}`;
+      const expStr = profile.yearsExp ? `${profile.yearsExp}+ yrs exp` : "Parsed";
+      document.getElementById("parsed-name").textContent = `${profile.name} (${expStr})`;
+      document.getElementById("parsed-headline").textContent = `${profile.headline || "Ready to match"}${profile.email ? ` \xB7 ${profile.email}` : ""}`;
+      const eduEl = document.getElementById("parsed-edu");
+      if (eduEl) {
+        eduEl.style.display = profile.education ? "block" : "none";
+        eduEl.textContent = profile.education ? `Education: ${profile.education}` : "";
+      }
       const skillsBox = document.getElementById("parsed-skills");
       skillsBox.textContent = "";
-      for (const s of (profile.skills || []).slice(0, 10)) {
-        const sp = document.createElement("span");
-        sp.className = "skill-chip";
-        sp.textContent = s;
-        skillsBox.appendChild(sp);
+      for (const s of profile.skills || []) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "skill-chip";
+        btn.title = "Tap to remove skill";
+        btn.textContent = `${s} \xD7`;
+        btn.onclick = () => {
+          profile.skills = (profile.skills || []).filter((x) => x !== s);
+          safeSetJson(STORAGE_PROFILE_KEY, profile);
+          renderProfileStep();
+        };
+        skillsBox.appendChild(btn);
       }
     }
     async function applyParsedProfile(rawText, label) {
@@ -122218,25 +122503,71 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
       pet.setMood("celebrate", `Parsed ${profile.skills.length} skills from ${label}!`);
     }
     function updateLocationPreview() {
-      const locVal = document.getElementById("location-input").value.trim() || prefs.location;
-      prefs.location = locVal;
-      safeSetJson(STORAGE_PREFS_KEY, prefs);
+      const locVal = (document.getElementById("location-input").value || prefs.location || "").trim();
+      const previewEl = document.getElementById("location-preview");
+      if (!locVal) {
+        previewEl.textContent = `Enter your city/state or tap "Use My Current Location" (${jobs.length} live jobs loaded).`;
+        syncQuotaUi();
+        return;
+      }
+      const target = prefs.geo && prefs.geo.label?.toLowerCase() === locVal.toLowerCase() ? prefs.geo : locVal;
       let exactCount = 0;
-      let broadCount = 0;
+      let countryCount = 0;
+      let remoteCount = 0;
       for (const j of jobs) {
-        const geo = doesJobMatchLocation(j, locVal);
+        const geo = doesJobMatchLocation(j, target);
         if (geo.exact) exactCount++;
-        if (geo.exact || geo.country || geo.globalRemote) broadCount++;
+        else if (geo.country) countryCount++;
+        else if (geo.globalRemote) remoteCount++;
       }
       const cityLabel = locVal.split(",")[0].trim();
-      document.getElementById("location-preview").textContent = exactCount > 0 ? `${exactCount} live jobs in ${cityLabel} \xB7 ${broadCount} total w/ region & worldwide remote` : `${broadCount} live regional & worldwide remote roles for "${locVal}"`;
-      document.querySelectorAll("#location-presets .choice-chip").forEach((b) => {
-        b.classList.toggle("selected", b.dataset.loc.toLowerCase() === locVal.toLowerCase());
-      });
+      const regionTotal = exactCount + countryCount + remoteCount;
+      previewEl.textContent = exactCount > 0 ? `${exactCount} direct jobs in ${cityLabel} \xB7 ${exactCount + countryCount} in ${prefs.geo?.country || "region"} + ${remoteCount} worldwide remote` : countryCount > 0 ? `${countryCount} jobs across ${prefs.geo?.country || cityLabel} + ${remoteCount} worldwide remote (${regionTotal} total)` : `${remoteCount} worldwide remote roles available for "${cityLabel}"`;
       syncQuotaUi();
     }
+    async function selectPlaceObject(place) {
+      if (!place) return;
+      const inp = document.getElementById("location-input");
+      const sugBox = document.getElementById("location-suggestions");
+      inp.value = place.label;
+      sugBox.classList.remove("open");
+      sugBox.textContent = "";
+      prefs.location = place.label;
+      prefs.geo = { ...place, stateCities: [] };
+      safeSetJson(STORAGE_PREFS_KEY, prefs);
+      updateLocationPreview();
+      if (place.country && place.state) {
+        document.getElementById("location-preview").textContent = `Resolving cities inside ${place.state}...`;
+        const stateCities = await fetchCitiesForState(place.country, place.state);
+        prefs.geo = { ...place, stateCities };
+        safeSetJson(STORAGE_PREFS_KEY, prefs);
+        updateLocationPreview();
+      }
+    }
+    function renderLocationSuggestions(places) {
+      const sugBox = document.getElementById("location-suggestions");
+      sugBox.textContent = "";
+      if (!places || !places.length) {
+        sugBox.classList.remove("open");
+        return;
+      }
+      for (const p of places) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "loc-option";
+        const sub = p.isState ? "State / Region" : p.country || "Location";
+        btn.innerHTML = `<span>${p.label}</span><small>${sub}</small>`;
+        btn.onclick = () => {
+          selectPlaceObject(p);
+          pet.setMood("celebrate", `Targeting ${p.name || p.label}!`);
+        };
+        sugBox.appendChild(btn);
+      }
+      sugBox.classList.add("open");
+    }
     function renderLocationStep() {
-      document.getElementById("location-input").value = prefs.location || DEFAULT_PREFS.location;
+      document.getElementById("location-input").value = prefs.location || "";
+      document.getElementById("location-suggestions").classList.remove("open");
       updateLocationPreview();
     }
     function renderPrefsStep() {
@@ -122252,7 +122583,7 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     function renderPriorityJobs() {
       document.getElementById("summary-title").textContent = `${profile?.name || "Your"} Priority Matches`;
       const modeLabel = { any: "Any Setup", remote: "Remote Only", hybrid: "Hybrid", onsite: "On-site" }[prefs.workMode || "any"];
-      document.getElementById("summary-meta").textContent = `${prefs.location} \xB7 ${modeLabel}`;
+      document.getElementById("summary-meta").textContent = `${prefs.location || "Worldwide"} \xB7 ${modeLabel}`;
       const scored = getPriorityJobs();
       const appliedList = scored.filter((j) => Boolean(appliedMap[j.id]));
       const cityList = scored.filter((j) => j.match?.exactCityMatch || j.match?.locationMatched);
@@ -122260,7 +122591,7 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
       const cityBtn = document.querySelector('[data-view="city"]');
       if (cityBtn) cityBtn.textContent = `Near You (${cityList.length})`;
       document.querySelector('[data-view="applied"]').textContent = `Applied (${appliedList.length})`;
-      document.getElementById("priority-heading").textContent = feedView === "applied" ? `Applied Jobs (${appliedList.length})` : feedView === "city" ? `In Your Region (${cityList.length})` : `Top ${Math.min(visible.length, 30)} Priority Matches`;
+      document.getElementById("priority-heading").textContent = feedView === "applied" ? `Applied Jobs (${appliedList.length})` : feedView === "city" ? `In Your Region (${cityList.length})` : `Priority Matches (${visible.length})`;
       const listEl = document.getElementById("job-list");
       listEl.textContent = "";
       if (visible.length === 0) {
@@ -122271,7 +122602,7 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
         listEl.appendChild(empty);
         return;
       }
-      visible.slice(0, 30).forEach((job, idx) => {
+      visible.slice(0, visibleLimit).forEach((job, idx) => {
         const record = appliedMap[job.id];
         const isRunning = activeRunningJobId === job.id;
         const card = document.createElement("div");
@@ -122323,6 +122654,17 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
         card.append(meta, title, loc, row);
         listEl.appendChild(card);
       });
+      if (visible.length > visibleLimit) {
+        const moreBtn = document.createElement("button");
+        moreBtn.className = "btn-secondary";
+        moreBtn.style.cssText = "width:100%;margin-top:4px;";
+        moreBtn.textContent = `Show More Jobs (${visible.length - visibleLimit} remaining)`;
+        moreBtn.onclick = () => {
+          visibleLimit += 50;
+          renderPriorityJobs();
+        };
+        listEl.appendChild(moreBtn);
+      }
     }
     function openInspector(job, packet) {
       inspectorTitle.textContent = `${job.company} \xB7 ${job.title}`;
@@ -122487,17 +122829,81 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
       await applyParsedProfile(txt, "Pasted Resume");
       document.getElementById("paste-box").style.display = "none";
     };
+    document.getElementById("add-skill-btn").onclick = () => {
+      if (!profile) return;
+      const inp = document.getElementById("add-skill-input");
+      const val = inp.value.trim();
+      if (!val) return;
+      if (!profile.skills.some((s) => s.toLowerCase() === val.toLowerCase())) {
+        profile.skills.push(val);
+        safeSetJson(STORAGE_PROFILE_KEY, profile);
+        renderProfileStep();
+      }
+      inp.value = "";
+    };
     document.getElementById("to-step-2-btn").onclick = () => goToStep(2);
-    document.getElementById("location-input").oninput = () => updateLocationPreview();
-    document.getElementById("location-presets").onclick = (e) => {
-      const chip = e.target.closest("[data-loc]");
-      if (!chip) return;
-      document.getElementById("location-input").value = chip.dataset.loc;
+    const geoBtn = document.getElementById("geo-locate-btn");
+    geoBtn.onclick = () => {
+      if (!navigator.geolocation) {
+        pet.setMood("idle", "Location permission unavailable \u2014 please type your city.");
+        return;
+      }
+      geoBtn.textContent = "Locating via GPS...";
+      geoBtn.disabled = true;
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const place = await reverseGeocodeCoords(pos.coords.latitude, pos.coords.longitude);
+          geoBtn.textContent = "\u{1F4CD} Use My Current Location";
+          geoBtn.disabled = false;
+          if (place) {
+            await selectPlaceObject(place);
+            pet.setMood("celebrate", `Located ${place.city || place.label}!`);
+          }
+        },
+        () => {
+          geoBtn.textContent = "\u{1F4CD} Use My Current Location";
+          geoBtn.disabled = false;
+          pet.setMood("idle", "Permission denied \u2014 type your city or state above!");
+        },
+        { enableHighAccuracy: false, timeout: 7e3 }
+      );
+    };
+    document.getElementById("location-input").oninput = (e) => {
+      const val = e.target.value;
+      prefs.location = val.trim();
+      prefs.geo = null;
+      safeSetJson(STORAGE_PREFS_KEY, prefs);
       updateLocationPreview();
-      pet.setMood("celebrate", `Targeting ${chip.dataset.loc}!`);
+      clearTimeout(locationSearchTimer);
+      const sugBox = document.getElementById("location-suggestions");
+      if (val.trim().length < 2) {
+        sugBox.classList.remove("open");
+        return;
+      }
+      locationSearchTimer = setTimeout(async () => {
+        const places = await searchPlacesAutocomplete(val);
+        renderLocationSuggestions(places);
+      }, 240);
     };
     document.getElementById("back-to-1-btn").onclick = () => goToStep(1);
-    document.getElementById("to-step-3-btn").onclick = () => goToStep(3);
+    document.getElementById("to-step-3-btn").onclick = async () => {
+      const typed = document.getElementById("location-input").value.trim();
+      if (!typed) {
+        pet.setMood("idle", "Please allow location or type your city/state!");
+        return;
+      }
+      if (!prefs.geo || prefs.geo.label.toLowerCase() !== typed.toLowerCase()) {
+        const matches = await searchPlacesAutocomplete(typed);
+        if (matches[0]) {
+          await selectPlaceObject(matches[0]);
+        } else {
+          prefs.location = typed;
+          prefs.geo = { label: typed, city: typed, state: "", country: "", countryCode: "", stateCities: [] };
+          safeSetJson(STORAGE_PREFS_KEY, prefs);
+        }
+      }
+      goToStep(3);
+    };
     document.getElementById("workmode-chips").onclick = (e) => {
       const chip = e.target.closest("[data-mode]");
       if (!chip) return;

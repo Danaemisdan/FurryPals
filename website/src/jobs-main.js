@@ -21,18 +21,22 @@ import {
   inspectAndPrepareAtsPayload,
   scoreMobileJobPriority,
   doesJobMatchLocation,
+  searchPlacesAutocomplete,
+  reverseGeocodeCoords,
+  fetchCitiesForState,
   FALLBACK_SNAPSHOT
 } from './mobile-ats.js';
 
-const STORAGE_PROFILE_KEY = 'pawplyMobileProfileV2';
-const STORAGE_PREFS_KEY = 'pawplyMobilePrefsV2';
-const STORAGE_APPLIED_KEY = 'pawplyMobileAppliedV2';
+const STORAGE_PROFILE_KEY = 'pawplyMobileProfileV3';
+const STORAGE_PREFS_KEY = 'pawplyMobilePrefsV3';
+const STORAGE_APPLIED_KEY = 'pawplyMobileAppliedV3';
 const STORAGE_PET_KEY = 'pawplyMobilePetCfgV1';
 
 const DEFAULT_PREFS = {
-  location: 'Hyderabad, India',
+  location: '',
+  geo: null,
   workMode: 'any',
-  roleFocus: ['full-stack software engineer'],
+  roleFocus: [],
   customKeywords: '',
   onboardingDone: false
 };
@@ -67,24 +71,32 @@ function createDemoResumeText() {
 function suggestFocusFromProfile(profile) {
   const skills = new Set((profile?.skills || []).map((s) => s.toLowerCase()));
   const picked = [];
+  if (skills.has('growth') || skills.has('marketing') || skills.has('seo') || skills.has('copywriting') || skills.has('meta ads') || skills.has('content marketing')) {
+    picked.push('growth marketing seo content');
+  }
+  if (skills.has('llm') || skills.has('nlp') || skills.has('generative ai') || skills.has('prompt engineering') || skills.has('pytorch') || skills.has('machine learning')) {
+    picked.push('ai machine learning llm prompt');
+  }
+  if (skills.has('figma') || skills.has('ui/ux') || skills.has('product management') || skills.has('product strategy')) {
+    picked.push('product design figma manager');
+  }
+  if (skills.has('analytics') || skills.has('google analytics') || skills.has('mixpanel') || skills.has('sql')) {
+    picked.push('data analytics sql');
+  }
   if (skills.has('react') || skills.has('next.js') || skills.has('vue') || skills.has('angular')) {
     picked.push('frontend react typescript');
   }
   if (skills.has('node.js') || skills.has('python') || skills.has('go') || skills.has('java')) {
     picked.push('backend api python node');
   }
-  if (skills.has('pytorch') || skills.has('tensorflow') || skills.has('llm') || skills.has('machine learning')) {
-    picked.push('ai machine learning llm');
-  }
   if (skills.has('react native') || skills.has('flutter') || skills.has('swift') || skills.has('kotlin')) {
     picked.push('mobile ios android flutter');
   }
-  if (skills.has('figma') || skills.has('product management')) {
-    picked.push('product design figma');
+  if (skills.has('sales') || skills.has('operations') || skills.has('business development') || skills.has('partnerships')) {
+    picked.push('operations strategy sales');
   }
   if (picked.length === 0) picked.push('full-stack software engineer');
-  else if (picked.length >= 2) picked.unshift('full-stack software engineer');
-  return [...new Set(picked)].slice(0, 3);
+  return [...new Set(picked)].slice(0, 4);
 }
 
 // 1. Free-Roaming Full-Viewport 3D Screen Pet w/ Drag, Throw Physics, Wall Bounces & Heart Petting!
@@ -479,10 +491,12 @@ class FloatingScreenPet {
   let jobs = FALLBACK_SNAPSHOT.slice();
   let currentStep = (profile && prefs.onboardingDone) ? 4 : 1;
   let feedView = 'priority'; // 'priority' | 'city' | 'applied'
+  let visibleLimit = 50;
   let runningApply = false;
   let stopRequested = false;
   let activeRunningJobId = null;
   let drawerOpen = false;
+  let locationSearchTimer = null;
 
   const quotaBadge = document.getElementById('quota-badge');
   const resetFlowBtn = document.getElementById('reset-flow-btn');
@@ -594,7 +608,7 @@ class FloatingScreenPet {
       mainApplyBtn.style.display = 'none';
       const stepHint = currentStep === 1
         ? (profile ? 'Resume ready · Tap Next' : 'Upload resume PDF')
-        : (currentStep === 2 ? `Location: ${prefs.location.split(',')[0]}` : 'Pick work mode & focus');
+        : (currentStep === 2 ? (prefs.location ? `Location: ${prefs.location.split(',')[0]}` : 'Pick location') : 'Pick work mode & focus');
       dockStatusText.textContent = `${stepHint} · ${q.freeRemaining}/5 free`;
       return;
     }
@@ -694,15 +708,28 @@ class FloatingScreenPet {
     }
     sum.style.display = 'block';
     nextWrap.style.display = 'flex';
-    document.getElementById('parsed-name').textContent = `${profile.name} (${profile.yearsExp || 2}+ yrs exp)`;
-    document.getElementById('parsed-headline').textContent = `${profile.headline || 'Ready to match'} · ${profile.email || 'Contact parsed'}`;
+    const expStr = profile.yearsExp ? `${profile.yearsExp}+ yrs exp` : 'Parsed';
+    document.getElementById('parsed-name').textContent = `${profile.name} (${expStr})`;
+    document.getElementById('parsed-headline').textContent = `${profile.headline || 'Ready to match'}${profile.email ? ` · ${profile.email}` : ''}`;
+    const eduEl = document.getElementById('parsed-edu');
+    if (eduEl) {
+      eduEl.style.display = profile.education ? 'block' : 'none';
+      eduEl.textContent = profile.education ? `Education: ${profile.education}` : '';
+    }
     const skillsBox = document.getElementById('parsed-skills');
     skillsBox.textContent = '';
-    for (const s of (profile.skills || []).slice(0, 10)) {
-      const sp = document.createElement('span');
-      sp.className = 'skill-chip';
-      sp.textContent = s;
-      skillsBox.appendChild(sp);
+    for (const s of (profile.skills || [])) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'skill-chip';
+      btn.title = 'Tap to remove skill';
+      btn.textContent = `${s} ×`;
+      btn.onclick = () => {
+        profile.skills = (profile.skills || []).filter((x) => x !== s);
+        safeSetJson(STORAGE_PROFILE_KEY, profile);
+        renderProfileStep();
+      };
+      skillsBox.appendChild(btn);
     }
   }
 
@@ -718,28 +745,80 @@ class FloatingScreenPet {
   }
 
   function updateLocationPreview() {
-    const locVal = document.getElementById('location-input').value.trim() || prefs.location;
-    prefs.location = locVal;
-    safeSetJson(STORAGE_PREFS_KEY, prefs);
+    const locVal = (document.getElementById('location-input').value || prefs.location || '').trim();
+    const previewEl = document.getElementById('location-preview');
+    if (!locVal) {
+      previewEl.textContent = `Enter your city/state or tap "Use My Current Location" (${jobs.length} live jobs loaded).`;
+      syncQuotaUi();
+      return;
+    }
+    const target = (prefs.geo && prefs.geo.label?.toLowerCase() === locVal.toLowerCase()) ? prefs.geo : locVal;
     let exactCount = 0;
-    let broadCount = 0;
+    let countryCount = 0;
+    let remoteCount = 0;
     for (const j of jobs) {
-      const geo = doesJobMatchLocation(j, locVal);
+      const geo = doesJobMatchLocation(j, target);
       if (geo.exact) exactCount++;
-      if (geo.exact || geo.country || geo.globalRemote) broadCount++;
+      else if (geo.country) countryCount++;
+      else if (geo.globalRemote) remoteCount++;
     }
     const cityLabel = locVal.split(',')[0].trim();
-    document.getElementById('location-preview').textContent = exactCount > 0
-      ? `${exactCount} live jobs in ${cityLabel} · ${broadCount} total w/ region & worldwide remote`
-      : `${broadCount} live regional & worldwide remote roles for "${locVal}"`;
-    document.querySelectorAll('#location-presets .choice-chip').forEach((b) => {
-      b.classList.toggle('selected', b.dataset.loc.toLowerCase() === locVal.toLowerCase());
-    });
+    const regionTotal = exactCount + countryCount + remoteCount;
+    previewEl.textContent = exactCount > 0
+      ? `${exactCount} direct jobs in ${cityLabel} · ${exactCount + countryCount} in ${prefs.geo?.country || 'region'} + ${remoteCount} worldwide remote`
+      : (countryCount > 0
+        ? `${countryCount} jobs across ${prefs.geo?.country || cityLabel} + ${remoteCount} worldwide remote (${regionTotal} total)`
+        : `${remoteCount} worldwide remote roles available for "${cityLabel}"`);
     syncQuotaUi();
   }
 
+  async function selectPlaceObject(place) {
+    if (!place) return;
+    const inp = document.getElementById('location-input');
+    const sugBox = document.getElementById('location-suggestions');
+    inp.value = place.label;
+    sugBox.classList.remove('open');
+    sugBox.textContent = '';
+
+    prefs.location = place.label;
+    prefs.geo = { ...place, stateCities: [] };
+    safeSetJson(STORAGE_PREFS_KEY, prefs);
+    updateLocationPreview();
+
+    if (place.country && place.state) {
+      document.getElementById('location-preview').textContent = `Resolving cities inside ${place.state}...`;
+      const stateCities = await fetchCitiesForState(place.country, place.state);
+      prefs.geo = { ...place, stateCities };
+      safeSetJson(STORAGE_PREFS_KEY, prefs);
+      updateLocationPreview();
+    }
+  }
+
+  function renderLocationSuggestions(places) {
+    const sugBox = document.getElementById('location-suggestions');
+    sugBox.textContent = '';
+    if (!places || !places.length) {
+      sugBox.classList.remove('open');
+      return;
+    }
+    for (const p of places) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'loc-option';
+      const sub = p.isState ? 'State / Region' : (p.country || 'Location');
+      btn.innerHTML = `<span>${p.label}</span><small>${sub}</small>`;
+      btn.onclick = () => {
+        selectPlaceObject(p);
+        pet.setMood('celebrate', `Targeting ${p.name || p.label}!`);
+      };
+      sugBox.appendChild(btn);
+    }
+    sugBox.classList.add('open');
+  }
+
   function renderLocationStep() {
-    document.getElementById('location-input').value = prefs.location || DEFAULT_PREFS.location;
+    document.getElementById('location-input').value = prefs.location || '';
+    document.getElementById('location-suggestions').classList.remove('open');
     updateLocationPreview();
   }
 
@@ -757,7 +836,7 @@ class FloatingScreenPet {
   function renderPriorityJobs() {
     document.getElementById('summary-title').textContent = `${profile?.name || 'Your'} Priority Matches`;
     const modeLabel = { any: 'Any Setup', remote: 'Remote Only', hybrid: 'Hybrid', onsite: 'On-site' }[prefs.workMode || 'any'];
-    document.getElementById('summary-meta').textContent = `${prefs.location} · ${modeLabel}`;
+    document.getElementById('summary-meta').textContent = `${prefs.location || 'Worldwide'} · ${modeLabel}`;
 
     const scored = getPriorityJobs();
     const appliedList = scored.filter((j) => Boolean(appliedMap[j.id]));
@@ -769,7 +848,7 @@ class FloatingScreenPet {
     document.querySelector('[data-view="applied"]').textContent = `Applied (${appliedList.length})`;
     document.getElementById('priority-heading').textContent = feedView === 'applied'
       ? `Applied Jobs (${appliedList.length})`
-      : (feedView === 'city' ? `In Your Region (${cityList.length})` : `Top ${Math.min(visible.length, 30)} Priority Matches`);
+      : (feedView === 'city' ? `In Your Region (${cityList.length})` : `Priority Matches (${visible.length})`);
 
     const listEl = document.getElementById('job-list');
     listEl.textContent = '';
@@ -785,7 +864,7 @@ class FloatingScreenPet {
       return;
     }
 
-    visible.slice(0, 30).forEach((job, idx) => {
+    visible.slice(0, visibleLimit).forEach((job, idx) => {
       const record = appliedMap[job.id];
       const isRunning = activeRunningJobId === job.id;
       const card = document.createElement('div');
@@ -844,6 +923,18 @@ class FloatingScreenPet {
       card.append(meta, title, loc, row);
       listEl.appendChild(card);
     });
+
+    if (visible.length > visibleLimit) {
+      const moreBtn = document.createElement('button');
+      moreBtn.className = 'btn-secondary';
+      moreBtn.style.cssText = 'width:100%;margin-top:4px;';
+      moreBtn.textContent = `Show More Jobs (${visible.length - visibleLimit} remaining)`;
+      moreBtn.onclick = () => {
+        visibleLimit += 50;
+        renderPriorityJobs();
+      };
+      listEl.appendChild(moreBtn);
+    }
   }
 
   function openInspector(job, packet) {
@@ -1033,19 +1124,87 @@ class FloatingScreenPet {
     await applyParsedProfile(txt, 'Pasted Resume');
     document.getElementById('paste-box').style.display = 'none';
   };
+  document.getElementById('add-skill-btn').onclick = () => {
+    if (!profile) return;
+    const inp = document.getElementById('add-skill-input');
+    const val = inp.value.trim();
+    if (!val) return;
+    if (!profile.skills.some((s) => s.toLowerCase() === val.toLowerCase())) {
+      profile.skills.push(val);
+      safeSetJson(STORAGE_PROFILE_KEY, profile);
+      renderProfileStep();
+    }
+    inp.value = '';
+  };
   document.getElementById('to-step-2-btn').onclick = () => goToStep(2);
 
-  // Step 2
-  document.getElementById('location-input').oninput = () => updateLocationPreview();
-  document.getElementById('location-presets').onclick = (e) => {
-    const chip = e.target.closest('[data-loc]');
-    if (!chip) return;
-    document.getElementById('location-input').value = chip.dataset.loc;
-    updateLocationPreview();
-    pet.setMood('celebrate', `Targeting ${chip.dataset.loc}!`);
+  // Step 2: Live Geolocation Permission + Real Place Autocomplete + State-City Resolution
+  const geoBtn = document.getElementById('geo-locate-btn');
+  geoBtn.onclick = () => {
+    if (!navigator.geolocation) {
+      pet.setMood('idle', 'Location permission unavailable — please type your city.');
+      return;
+    }
+    geoBtn.textContent = 'Locating via GPS...';
+    geoBtn.disabled = true;
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const place = await reverseGeocodeCoords(pos.coords.latitude, pos.coords.longitude);
+        geoBtn.textContent = '📍 Use My Current Location';
+        geoBtn.disabled = false;
+        if (place) {
+          await selectPlaceObject(place);
+          pet.setMood('celebrate', `Located ${place.city || place.label}!`);
+        }
+      },
+      () => {
+        geoBtn.textContent = '📍 Use My Current Location';
+        geoBtn.disabled = false;
+        pet.setMood('idle', 'Permission denied — type your city or state above!');
+      },
+      { enableHighAccuracy: false, timeout: 7000 }
+    );
   };
+
+  document.getElementById('location-input').oninput = (e) => {
+    const val = e.target.value;
+    prefs.location = val.trim();
+    prefs.geo = null;
+    safeSetJson(STORAGE_PREFS_KEY, prefs);
+    updateLocationPreview();
+
+    clearTimeout(locationSearchTimer);
+    const sugBox = document.getElementById('location-suggestions');
+    if (val.trim().length < 2) {
+      sugBox.classList.remove('open');
+      return;
+    }
+    locationSearchTimer = setTimeout(async () => {
+      const places = await searchPlacesAutocomplete(val);
+      renderLocationSuggestions(places);
+    }, 240);
+  };
+
   document.getElementById('back-to-1-btn').onclick = () => goToStep(1);
-  document.getElementById('to-step-3-btn').onclick = () => goToStep(3);
+  document.getElementById('to-step-3-btn').onclick = async () => {
+    const typed = document.getElementById('location-input').value.trim();
+    if (!typed) {
+      pet.setMood('idle', 'Please allow location or type your city/state!');
+      return;
+    }
+    // If user typed directly without tapping dropdown (e.g. typed "Tamil Nadu"), resolve via live Photon + state city index!
+    if (!prefs.geo || prefs.geo.label.toLowerCase() !== typed.toLowerCase()) {
+      const matches = await searchPlacesAutocomplete(typed);
+      if (matches[0]) {
+        await selectPlaceObject(matches[0]);
+      } else {
+        prefs.location = typed;
+        prefs.geo = { label: typed, city: typed, state: '', country: '', countryCode: '', stateCities: [] };
+        safeSetJson(STORAGE_PREFS_KEY, prefs);
+      }
+    }
+    goToStep(3);
+  };
 
   // Step 3
   document.getElementById('workmode-chips').onclick = (e) => {

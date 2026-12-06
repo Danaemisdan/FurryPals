@@ -1,15 +1,26 @@
 import { runLocalTextPrompt } from '../ai/ai-brain.js';
 
 const SKILL_BANK = [
-  'javascript', 'typescript', 'python', 'java', 'c++', 'go', 'rust', 'sql', 'ruby', 'php', 'swift', 'kotlin',
-  'react', 'next.js', 'vue', 'svelte', 'angular', 'react native', 'flutter',
-  'node.js', 'express', 'fastapi', 'django', 'spring boot', 'graphql', 'rest',
-  'html', 'css', 'tailwind', 'three.js', 'webgl',
-  'postgres', 'postgresql', 'mongodb', 'redis', 'mysql', 'firebase', 'supabase', 'dynamodb',
-  'aws', 'gcp', 'azure', 'docker', 'kubernetes', 'terraform', 'ci/cd', 'git', 'linux',
-  'pytorch', 'tensorflow', 'llm', 'rag', 'langchain', 'machine learning', 'nlp', 'data science', 'spark',
-  'figma', 'product management', 'analytics', 'amplitude', 'mixpanel', 'excel',
-  'seo', 'growth', 'marketing', 'sales', 'financial modeling', 'valuation', 'equity'
+  // Software & Web
+  'javascript', 'typescript', 'python', 'java', 'c++', 'c#', 'go', 'rust', 'sql', 'ruby', 'php', 'swift', 'kotlin',
+  'react', 'next.js', 'vue', 'svelte', 'angular', 'react native', 'flutter', 'node.js', 'express', 'fastapi', 'django',
+  'spring boot', 'graphql', 'rest api', 'html', 'css', 'tailwind', 'three.js', 'webgl', 'playwright', 'puppeteer',
+  // Data & Cloud
+  'postgres', 'postgresql', 'mongodb', 'redis', 'mysql', 'firebase', 'supabase', 'dynamodb', 'snowflake', 'bigquery',
+  'aws', 'gcp', 'azure', 'docker', 'kubernetes', 'terraform', 'ci/cd', 'git', 'linux', 'vercel',
+  // AI / LLM / Agents
+  'pytorch', 'tensorflow', 'llm', 'rag', 'langchain', 'langgraph', 'machine learning', 'deep learning', 'nlp',
+  'data science', 'spark', 'prompt engineering', 'generative ai', 'openai', 'claude', 'gemini', 'hugging face',
+  'fine-tuning', 'ai agents', 'computer vision', 'midjourney', 'elevenlabs', 'runway', 'n8n', 'zapier', 'make.com',
+  // Product, Design & Creative
+  'figma', 'canva', 'webflow', 'framer', 'photoshop', 'illustrator', 'premiere pro', 'after effects', 'video editing',
+  'product management', 'product strategy', 'ui/ux', 'wireframing', 'prototyping', 'user research', 'a/b testing',
+  // Growth, Marketing, Analytics & Business
+  'analytics', 'google analytics', 'amplitude', 'mixpanel', 'hubspot', 'salesforce', 'notion', 'airtable', 'excel',
+  'tableau', 'power bi', 'seo', 'sem', 'meta ads', 'google ads', 'performance marketing', 'growth', 'marketing',
+  'content marketing', 'copywriting', 'social media', 'community management', 'email marketing', 'cold email',
+  'lead generation', 'funnel optimization', 'cro', 'saas', 'b2b', 'b2c', 'sales', 'business development',
+  'partnerships', 'operations', 'shopify', 'stripe', 'financial modeling', 'valuation', 'equity', 'market research'
 ];
 
 const SKILL_ALIASES = {
@@ -22,75 +33,178 @@ const SKILL_ALIASES = {
   k8s: 'kubernetes',
   py: 'python',
   ml: 'machine learning',
-  ai: 'llm',
+  ai: 'generative ai',
+  genai: 'generative ai',
   vuejs: 'vue',
   'vue.js': 'vue',
-  gcp: 'gcp',
-  aws: 'aws',
-  ui: 'figma',
-  ux: 'figma'
+  ga4: 'google analytics',
+  ux: 'ui/ux'
 };
 
+const SECTION_HEADER_RE = /^(skills|technical skills|core competencies|competencies|tools|technologies|tech stack|expertise|experience|work experience|employment|projects|education|certifications|summary|profile|about)\b[:\s-]*$/i;
+
+function extractNamedSection(text = '', namesRe) {
+  const lines = String(text || '').split('\n');
+  let capturing = false;
+  const out = [];
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      if (capturing && out.length > 0) out.push('');
+      continue;
+    }
+    const cleanHead = line.replace(/[:\-–—]+$/, '').trim();
+    if (cleanHead.length < 36 && namesRe.test(cleanHead)) {
+      capturing = true;
+      continue;
+    }
+    if (capturing && cleanHead.length < 36 && SECTION_HEADER_RE.test(cleanHead)) {
+      break;
+    }
+    if (capturing) out.push(line);
+  }
+  return out.join('\n').trim();
+}
+
 export function extractExperienceYears(text = '') {
-  const explicit = [...String(text).matchAll(/\b(\d{1,2})\+?\s*(?:years?|yrs?)\b/gi)]
+  const expSection = extractNamedSection(text, /^(?:work\s+)?experience|employment|career history$/i) || String(text);
+  const explicit = [...expSection.matchAll(/\b(\d{1,2})\+?\s*(?:years?|yrs?)\b/gi)]
     .map((m) => parseInt(m[1], 10))
-    .filter((n) => n > 0 && n <= 35);
+    .filter((n) => n > 0 && n <= 30);
   if (explicit.length) return Math.max(...explicit);
 
-  const years = [...String(text).matchAll(/\b(20\d{2}|19\d{2})\b/g)]
+  // Exclude Education section so college/school start years don't inflate work experience
+  const noEdu = String(text).split(/\n(?:education|academic|qualifications)\b/i)[0] || expSection;
+  const workScope = expSection.length > 40 ? expSection : noEdu;
+  const rangeRe = /\b(20\d{2}|19\d{2})\s*(?:[-–—to]+)\s*(present|current|now|20\d{2}|19\d{2})\b/gi;
+  const spans = [];
+  const curYear = new Date().getFullYear();
+  for (const m of workScope.matchAll(rangeRe)) {
+    const start = parseInt(m[1], 10);
+    const end = /present|current|now/i.test(m[2]) ? curYear : parseInt(m[2], 10);
+    if (start >= 1995 && end >= start && end <= curYear + 1) {
+      spans.push(Math.max(1, end - start));
+    }
+  }
+  if (spans.length) {
+    const minStart = Math.min(...[...workScope.matchAll(rangeRe)].map((m) => parseInt(m[1], 10)));
+    const maxEnd = Math.max(...[...workScope.matchAll(rangeRe)].map((m) => (/present|current|now/i.test(m[2]) ? curYear : parseInt(m[2], 10))));
+    return Math.max(1, Math.min(25, maxEnd - minStart || spans.reduce((a, b) => a + b, 0)));
+  }
+
+  const years = [...workScope.matchAll(/\b(20\d{2})\b/g)]
     .map((m) => parseInt(m[1], 10))
-    .filter((y) => y >= 1995 && y <= new Date().getFullYear() + 1);
+    .filter((y) => y >= 2005 && y <= curYear + 1);
   if (years.length >= 2) {
     const span = Math.min(...years);
-    const maxY = /\bpresent|current|now\b/i.test(text) ? new Date().getFullYear() : Math.max(...years);
-    return Math.max(0, Math.min(25, maxY - span));
+    const maxY = /\bpresent|current|now\b/i.test(workScope) ? curYear : Math.max(...years);
+    return Math.max(1, Math.min(20, maxY - span));
   }
-  return 2;
+  return 1;
 }
 
 export function extractRoleTitles(text = '') {
   const roles = [];
-  const matches = String(text).match(/\b(?:senior|staff|lead|junior|associate)?\s*(?:software|frontend|front-end|backend|back-end|full[\s-]?stack|mobile|ios|android|ml|ai|data|product|devops|cloud|systems|ui\/ux)\s*(?:engineer|developer|architect|designer|manager|scientist|analyst|intern)\b/gi) || [];
+  const expText = extractNamedSection(text, /^(?:work\s+)?experience|employment|summary|profile$/i) || String(text);
+  const roleRe = /\b(?:senior|staff|lead|principal|junior|associate|founding|head of|vp of|chief)?\s*(?:software|frontend|front-end|backend|back-end|full[\s-]?stack|mobile|ios|android|ml|ai|prompt|nlp|data|product|growth|marketing|content|creative|devops|cloud|systems|ui\/ux|brand|social media|automation)?\s*(?:engineer|developer|architect|designer|manager|scientist|analyst|intern|strategist|lead|specialist|marketer|founder|creator|consultant|executive)\b/gi;
+  const matches = `${String(text).slice(0, 450)}\n${expText}`.match(roleRe) || [];
   for (const m of matches) {
     const clean = m.replace(/\s+/g, ' ').trim();
-    if (clean && !roles.some((r) => r.toLowerCase() === clean.toLowerCase())) roles.push(clean);
-    if (roles.length >= 4) break;
+    if (clean && clean.split(' ').length >= 2 && !roles.some((r) => r.toLowerCase() === clean.toLowerCase())) {
+      roles.push(clean);
+    }
+    if (roles.length >= 5) break;
   }
   return roles;
 }
 
 function extractLinks(text) {
-  const matches = text.match(/https?:\/\/[^\s)]+|(?:github\.com|linkedin\.com)\/[^\s)]+/gi) || [];
-  return [...new Set(matches.map((m) => m.replace(/[.,;]+$/, '')))].slice(0, 6);
+  const matches = text.match(/https?:\/\/[^\s)]+|(?:github\.com|linkedin\.com|x\.com|twitter\.com)\/[^\s)]+/gi) || [];
+  return [...new Set(matches.map((m) => m.replace(/[.,;]+$/, '')))].slice(0, 8);
+}
+
+function extractSectionSkills(rawText = '') {
+  const block = extractNamedSection(
+    rawText,
+    /^(?:technical\s+skills|core\s+competencies|skills\s*&?\s*tools|skills|tools|technologies|tech\s+stack|areas\s+of\s+expertise|expertise|proficiencies)$/i
+  );
+  if (!block) return [];
+
+  const tokens = [];
+  for (const line of block.split('\n')) {
+    const stripped = line.replace(/^[•\-*\u2022\s]+/, '').replace(/^[^:]{2,26}:\s*/, '').trim();
+    if (!stripped) continue;
+    const parts = stripped.split(/[,|•·;/]+/).map((p) => p.trim());
+    for (const part of parts) {
+      const clean = part.replace(/^and\s+/i, '').replace(/[.()]+$/, '').trim();
+      if (clean.length >= 2 && clean.length <= 34 && clean.split(/\s+/).length <= 4 && !/\d{4}/.test(clean)) {
+        tokens.push(clean);
+      }
+    }
+  }
+  return tokens;
 }
 
 function extractSkills(text) {
-  const lower = String(text || '').toLowerCase();
-  const found = new Set();
+  const raw = String(text || '');
+  const lower = raw.toLowerCase();
+  const seenLower = new Set();
+  const ordered = [];
+
+  const addSkill = (s) => {
+    const trimmed = String(s || '').trim();
+    const k = trimmed.toLowerCase();
+    if (!k || k.length < 2 || seenLower.has(k)) return;
+    seenLower.add(k);
+    ordered.push(trimmed);
+  };
+
+  // 1. Prioritize actual written skills from the candidate's Skills / Tools section!
+  for (const secSkill of extractSectionSkills(raw)) {
+    addSkill(secSkill);
+  }
+
+  // 2. Scan experience & summary for broad taxonomy terms
   for (const skill of SKILL_BANK) {
     const escaped = skill.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const re = new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i');
-    if (re.test(lower)) found.add(skill);
+    if (re.test(lower)) addSkill(skill);
   }
   for (const [alias, canonical] of Object.entries(SKILL_ALIASES)) {
     const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const re = new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i');
-    if (re.test(lower)) found.add(canonical);
+    if (re.test(lower)) addSkill(canonical);
   }
-  return [...found];
+  return ordered.slice(0, 32);
 }
 
 function guessName(text) {
-  const firstChunk = text.split(/[\n|•]/)[0]?.trim() || '';
-  const words = firstChunk.split(/\s+/).filter(Boolean).slice(0, 3);
-  if (words.length >= 1 && words.length <= 3 && !/@/.test(firstChunk) && firstChunk.length < 40) {
-    return words.join(' ');
+  const lines = String(text || '').split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  for (const line of lines.slice(0, 5)) {
+    const chunk = line.split(/[|•]/)[0]?.trim() || '';
+    const words = chunk.split(/\s+/).filter(Boolean);
+    if (words.length >= 1 && words.length <= 4 && !/@|http|\d{4}/.test(chunk) && chunk.length >= 3 && chunk.length <= 38) {
+      return chunk;
+    }
   }
-  return 'Job Seeker';
+  return 'Candidate';
+}
+
+function extractHeadline(rawText, name, roles) {
+  if (roles?.length) return roles[0];
+  const lines = String(rawText || '').split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  for (const line of lines.slice(1, 6)) {
+    if (line.length >= 8 && line.length <= 80 && line !== name && !/@|https?:|\+?\d[\d\s-]{6,}/.test(line)) {
+      return line;
+    }
+  }
+  const summary = extractNamedSection(rawText, /^(?:summary|profile|about)$/i);
+  if (summary) return summary.split(/[.!\n]/)[0].trim().slice(0, 90);
+  return 'Resume parsed & ready';
 }
 
 function extractSampleBullets(text) {
-  return text
+  return String(text || '')
     .split(/(?:\n|•|- |\* )/)
     .map((s) => s.trim())
     .filter((s) => s.length >= 28 && s.length <= 220)
@@ -98,21 +212,25 @@ function extractSampleBullets(text) {
 }
 
 export async function parseResumeToProfile(rawText) {
-  const email = (rawText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/) || [])[0] || '';
-  const phone = (rawText.match(/(?:\+?\d{1,3}[\s-]?)?\(?\d{3,5}\)?[\s-]?\d{3,5}[\s-]?\d{4}/) || [])[0] || '';
-  const links = extractLinks(rawText);
-  const skills = extractSkills(rawText);
-  const bullets = extractSampleBullets(rawText);
-  const name = guessName(rawText);
+  const text = String(rawText || '');
+  const email = (text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/) || [])[0] || '';
+  const phone = (text.match(/(?:\+?\d{1,3}[\s-]?)?\(?\d{3,5}\)?[\s-]?\d{3,5}[\s-]?\d{4}/) || [])[0] || '';
+  const links = extractLinks(text);
+  const skills = extractSkills(text);
+  const bullets = extractSampleBullets(text);
+  const name = guessName(text);
   const parts = name.split(/\s+/).filter(Boolean);
-  const yearsExp = extractExperienceYears(rawText);
-  const roles = extractRoleTitles(rawText);
+  const yearsExp = extractExperienceYears(text);
+  const roles = extractRoleTitles(text);
+  const headline = extractHeadline(text, name, roles);
+  const eduSection = extractNamedSection(text, /^(?:education|academic|qualifications)$/i);
+  const education = eduSection ? eduSection.split('\n')[0].trim().slice(0, 80) : '';
   const linkedin = links.find((l) => /linkedin\.com/i.test(l)) || '';
   const github = links.find((l) => /github\.com/i.test(l)) || '';
   const portfolio = links.find((l) => !/linkedin\.com|github\.com/i.test(l)) || github || '';
 
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     name,
     firstName: parts[0] || 'Candidate',
     lastName: parts.slice(1).join(' ') || 'Applicant',
@@ -124,10 +242,11 @@ export async function parseResumeToProfile(rawText) {
     portfolio,
     yearsExp,
     roles,
-    headline: roles[0] || (skills.length ? `Builder skilled in ${skills.slice(0, 4).join(', ')}` : 'Candidate Profile'),
+    headline,
+    education,
     skills,
     bullets,
-    rawText: rawText.slice(0, 12000),
+    rawText: text.slice(0, 12000),
     updatedAt: new Date().toISOString()
   };
 }

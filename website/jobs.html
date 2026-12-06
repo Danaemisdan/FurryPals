@@ -382,6 +382,62 @@
       border-color: #60a5fa;
       color: #ffffff;
     }
+    .loc-dropdown {
+      margin-top: 6px;
+      border-radius: 13px;
+      background: rgba(14, 17, 25, 0.96);
+      border: 1px solid var(--border-strong);
+      overflow: hidden;
+      display: none;
+    }
+    .loc-dropdown.open { display: block; }
+    .loc-option {
+      width: 100%;
+      background: none;
+      border: none;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      color: var(--text);
+      text-align: left;
+      padding: 11px 13px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .loc-option:last-child { border-bottom: none; }
+    .loc-option:hover { background: rgba(59, 130, 246, 0.16); }
+    .loc-option small { color: var(--muted); font-weight: 500; font-size: 11px; }
+    .skill-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 650;
+      padding: 4px 8px;
+      border-radius: 7px;
+      background: rgba(16, 185, 129, 0.16);
+      color: #34d399;
+      border: none;
+      cursor: pointer;
+    }
+    .skill-add-row {
+      display: flex;
+      gap: 6px;
+      margin-top: 9px;
+    }
+    .skill-add-row input {
+      flex: 1;
+      padding: 8px 11px;
+      font-size: 12px;
+      border-radius: 10px;
+      background: rgba(9, 11, 18, 0.72);
+      border: 1px solid var(--border);
+      color: var(--text);
+      outline: none;
+    }
     .field-label {
       font-size: 11px;
       font-weight: 700;
@@ -750,7 +806,12 @@
           <span class="status-tag">Parsed ✓</span>
         </div>
         <div id="parsed-headline" style="font-size:12px;color:var(--muted);margin-top:3px;"></div>
+        <div id="parsed-edu" style="font-size:11.5px;color:#cbd5e1;margin-top:3px;display:none;"></div>
         <div id="parsed-skills" class="skill-chips"></div>
+        <div class="skill-add-row">
+          <input id="add-skill-input" type="text" placeholder="Add skill missing from PDF (e.g. Meta Ads)..." />
+          <button id="add-skill-btn" class="mini-chip" type="button">+ Add</button>
+        </div>
       </div>
 
       <div class="nav-footer-row" id="step-1-next-wrap" style="display:none;">
@@ -758,24 +819,20 @@
       </div>
     </section>
 
-    <!-- STEP 2: Location -->
+    <!-- STEP 2: Real Location Permission + Maps Autocomplete (Zero Hardcoded Presets) -->
     <section id="step-2" class="wizard-card" style="display:none;">
       <div class="step-kicker">Step 2 of 4</div>
       <h1 class="step-heading">Where do you want to work?</h1>
-      <p class="step-sub">Type any city or pick a hub — we pull live ATS openings across global boards.</p>
+      <p class="step-sub">Allow device location or type any city, state, or country — we resolve regional hubs automatically.</p>
 
-      <input id="location-input" class="text-input" type="text" placeholder="Type city or country (e.g. Hyderabad, Bengaluru, Remote)..." />
-      <div class="chip-grid" id="location-presets">
-        <button class="choice-chip" data-loc="Hyderabad, India" type="button">Hyderabad, India</button>
-        <button class="choice-chip" data-loc="Bengaluru, India" type="button">Bengaluru, India</button>
-        <button class="choice-chip" data-loc="Mumbai / Delhi NCR" type="button">Mumbai / Delhi NCR</button>
-        <button class="choice-chip" data-loc="Remote / Worldwide" type="button">Remote / Worldwide</button>
-        <button class="choice-chip" data-loc="San Francisco / US" type="button">San Francisco / US</button>
-        <button class="choice-chip" data-loc="New York / US" type="button">New York / US</button>
-        <button class="choice-chip" data-loc="London / Europe" type="button">London / Europe</button>
-        <button class="choice-chip" data-loc="Singapore / APAC" type="button">Singapore / APAC</button>
-      </div>
-      <div id="location-preview" style="font-size:12px;color:#60a5fa;font-weight:600;margin-top:12px;"></div>
+      <button id="geo-locate-btn" class="btn-secondary" style="width:100%;margin-bottom:10px;" type="button">
+        <span>📍 Use My Current Location</span>
+      </button>
+
+      <input id="location-input" class="text-input" type="text" autocomplete="off" placeholder="Search city, state, or country (e.g. Tamil Nadu, London)..." />
+      <div id="location-suggestions" class="loc-dropdown"></div>
+
+      <div id="location-preview" style="font-size:12.5px;color:#60a5fa;font-weight:600;margin-top:12px;line-height:1.45;"></div>
 
       <div class="nav-footer-row">
         <button id="back-to-1-btn" class="btn-secondary" type="button">← Back</button>
@@ -802,11 +859,12 @@
         <button class="choice-chip" data-focus="full-stack software engineer" type="button">Full-Stack</button>
         <button class="choice-chip" data-focus="frontend react typescript" type="button">Frontend / React</button>
         <button class="choice-chip" data-focus="backend api python node" type="button">Backend / API</button>
-        <button class="choice-chip" data-focus="ai machine learning llm" type="button">AI / ML</button>
-        <button class="choice-chip" data-focus="mobile ios android flutter" type="button">Mobile App</button>
-        <button class="choice-chip" data-focus="devops cloud kubernetes" type="button">DevOps / Cloud</button>
-        <button class="choice-chip" data-focus="product design figma" type="button">Product / Design</button>
+        <button class="choice-chip" data-focus="ai machine learning llm prompt" type="button">AI / ML / LLM</button>
+        <button class="choice-chip" data-focus="growth marketing seo content" type="button">Growth / Marketing</button>
+        <button class="choice-chip" data-focus="product design figma manager" type="button">Product / Design</button>
         <button class="choice-chip" data-focus="data analytics sql" type="button">Data / Analytics</button>
+        <button class="choice-chip" data-focus="mobile ios android flutter" type="button">Mobile App</button>
+        <button class="choice-chip" data-focus="operations strategy sales" type="button">Ops / Business</button>
       </div>
 
       <div class="field-label">Extra keywords (optional)</div>

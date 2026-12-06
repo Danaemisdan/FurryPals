@@ -51,8 +51,10 @@ export const ASHBY_BOARDS = [
 ];
 
 export const SMARTRECRUITERS_BOARDS = [
-  { companyId: 'BoschGroup', company: 'Bosch' },
-  { companyId: 'Sutherland', company: 'Sutherland' }
+  { companyId: 'Freshworks', company: 'Freshworks', maxPages: 2 },
+  { companyId: 'NielsenIQ', company: 'NielsenIQ', maxPages: 1 },
+  { companyId: 'BoschGroup', company: 'Bosch', maxPages: 1 },
+  { companyId: 'Sutherland', company: 'Sutherland', maxPages: 1 }
 ];
 
 const FALLBACK_SNAPSHOT = [
@@ -252,30 +254,41 @@ async function fetchAshbyBoard(board) {
 }
 
 async function fetchSmartRecruitersBoard(board) {
-  const data = await fetchJson(`https://api.smartrecruiters.com/v1/companies/${board.companyId}/postings?limit=100`);
-  if (!Array.isArray(data?.content)) return [];
-  return data.content.map((j) => {
-    const city = j.location?.city || '';
-    const country = String(j.location?.country || '').toUpperCase();
-    const loc = [city, country === 'IN' ? 'India' : country].filter(Boolean).join(', ') || 'Global';
-    const title = String(j.name || 'Open Role').trim();
-    const dept = j.department?.label || '';
-    return {
-      id: `sr:${board.companyId}:${j.id}`,
-      source: 'smartrecruiters',
-      boardToken: board.companyId,
-      externalId: String(j.id),
-      company: board.company,
-      title,
-      location: loc,
-      remote: Boolean(j.location?.remote) || /remote|anywhere/i.test(loc),
-      applyUrl: `https://jobs.smartrecruiters.com/${board.companyId}/${j.id}`,
-      description: `${title} · ${dept} · ${loc}`,
-      tags: inferTagsFromTitle(title, dept),
-      updatedAt: j.releasedDate || '',
-      isLive: true
-    };
-  });
+  const pages = board.maxPages || 1;
+  const pageReqs = [];
+  for (let p = 0; p < pages; p++) {
+    pageReqs.push(fetchJson(`https://api.smartrecruiters.com/v1/companies/${board.companyId}/postings?limit=100&offset=${p * 100}`));
+  }
+  const results = await Promise.all(pageReqs);
+  const all = [];
+  for (const data of results) {
+    if (!Array.isArray(data?.content)) continue;
+    for (const j of data.content) {
+      const city = j.location?.city || '';
+      const region = j.location?.region || '';
+      const countryCode = String(j.location?.country || '').toUpperCase();
+      const countryLabel = countryCode === 'IN' ? 'India' : countryCode;
+      const loc = [city, region, countryLabel].filter(Boolean).join(', ') || 'Global';
+      const title = String(j.name || 'Open Role').trim();
+      const dept = j.department?.label || '';
+      all.push({
+        id: `sr:${board.companyId}:${j.id}`,
+        source: 'smartrecruiters',
+        boardToken: board.companyId,
+        externalId: String(j.id),
+        company: board.company,
+        title,
+        location: loc,
+        remote: Boolean(j.location?.remote) || /remote|anywhere/i.test(loc),
+        applyUrl: `https://jobs.smartrecruiters.com/${board.companyId}/${j.id}`,
+        description: `${title} · ${dept} · ${loc}`,
+        tags: inferTagsFromTitle(title, dept),
+        updatedAt: j.releasedDate || '',
+        isLive: true
+      });
+    }
+  }
+  return all;
 }
 
 async function fetchRemotiveJobs() {
@@ -374,42 +387,132 @@ export async function fetchLiveAtsJobs() {
 
 const NON_TECH_TITLE_RE = /\b(account executive|sales development|sdr|bdr|recruiter|talent acquisition|payroll|accountant|legal counsel|paralegal|office manager|executive assistant|customer support|support specialist|customer success|hr business|solutions consultant|account manager)\b/i;
 
-const INDIA_CITIES = ['india', 'hyderabad', 'bengaluru', 'bangalore', 'mumbai', 'pune', 'chennai', 'noida', 'gurgaon', 'gurugram', 'delhi', 'kolkata', 'ahmedabad'];
+function normalizeGeoStr(s = '') {
+  return String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+export async function searchPlacesAutocomplete(query = '') {
+  const q = String(query || '').trim();
+  if (q.length < 2) return [];
+  const data = await fetchJson(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6`, 3800);
+  if (!Array.isArray(data?.features)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const f of data.features) {
+    const p = f?.properties || {};
+    const name = p.name || p.city || p.state || p.country || '';
+    if (!name) continue;
+    const isState = p.type === 'state' || p.osm_value === 'state';
+    const city = isState ? '' : (p.city || (p.type === 'city' ? p.name : '') || '');
+    const state = isState ? p.name : (p.state || '');
+    const country = p.country || '';
+    const countryCode = String(p.countrycode || '').toUpperCase();
+    const parts = [...new Set([name, state && state !== name ? state : '', country && country !== name ? country : ''].filter(Boolean))];
+    const label = parts.join(', ');
+    if (seen.has(label.toLowerCase())) continue;
+    seen.add(label.toLowerCase());
+    out.push({ label, name, city, state, country, countryCode, isState });
+  }
+  return out;
+}
+
+export async function reverseGeocodeCoords(lat, lon) {
+  const data = await fetchJson(
+    `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&localityLanguage=en`,
+    4500
+  );
+  if (!data) return null;
+  const city = data.city || data.locality || '';
+  const state = data.principalSubdivision || '';
+  const country = data.countryName || '';
+  const countryCode = String(data.countryCode || '').toUpperCase();
+  const label = [city, state, country].filter(Boolean).join(', ') || 'Current Location';
+  return { label, name: city || state || country, city, state, country, countryCode, isState: false };
+}
+
+const stateCityCache = new Map();
+export async function fetchCitiesForState(country, state) {
+  if (!country || !state) return [];
+  const key = `${normalizeGeoStr(country)}::${normalizeGeoStr(state)}`;
+  if (stateCityCache.has(key)) return stateCityCache.get(key);
+  try {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = setTimeout(() => ctrl?.abort(), 4500);
+    const res = await fetch('https://countriesnow.space/api/v0.1/countries/state/cities', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ country, state }),
+      signal: ctrl?.signal
+    });
+    clearTimeout(timer);
+    if (!res.ok) return [];
+    const data = await res.json();
+    const cleaned = [...new Set((data?.data || [])
+      .map((c) => normalizeGeoStr(c))
+      .filter((c) => c.length >= 4))];
+    stateCityCache.set(key, cleaned);
+    return cleaned;
+  } catch (_) {
+    return [];
+  }
+}
 
 function detectCountryGroup(locStr = '') {
-  const s = String(locStr || '').toLowerCase();
-  if (INDIA_CITIES.some((c) => s.includes(c))) return 'in';
-  if (/\b(us|usa|u\.s\.|united states|san francisco|new york|nyc|seattle|austin|boston|chicago|los angeles|denver|atlanta|miami)\b/i.test(s) || /us-remote|remote in us|us only/i.test(s)) return 'us';
+  const s = normalizeGeoStr(locStr);
+  if (/\b(india|hyderabad|bengaluru|bangalore|mumbai|pune|chennai|noida|gurgaon|gurugram|delhi|kolkata|ahmedabad|tamil nadu|karnataka|telangana|maharashtra)\b/i.test(s)) return 'in';
+  if (/\b(us|usa|u\.s\.|united states|san francisco|new york|nyc|seattle|austin|boston|chicago|los angeles|denver|atlanta|miami|california|texas)\b/i.test(s) || /us-remote|remote in us|us only/i.test(s)) return 'us';
   if (/\b(uk|united kingdom|london|manchester|edinburgh|dublin|ireland|germany|berlin|munich|france|paris|amsterdam|netherlands|spain|poland|emea|europe)\b/i.test(s)) return 'eu';
-  if (/\b(canada|toronto|vancouver|montreal)\b/i.test(s)) return 'ca';
+  if (/\b(canada|toronto|vancouver|montreal|ontario)\b/i.test(s)) return 'ca';
   if (/\b(singapore|japan|tokyo|australia|sydney|melbourne|apac)\b/i.test(s)) return 'apac';
   return 'global';
 }
 
-export function doesJobMatchLocation(job, locationPref = '') {
-  const pref = String(locationPref || '').trim().toLowerCase();
-  if (!pref || pref.includes('anywhere') || pref.includes('worldwide')) return { exact: true, country: true, globalRemote: true };
+export function doesJobMatchLocation(job, locationOrGeo = '') {
+  const geo = (locationOrGeo && typeof locationOrGeo === 'object')
+    ? locationOrGeo
+    : { label: String(locationOrGeo || ''), stateCities: [] };
+  const pref = normalizeGeoStr(geo.label || '');
+  if (!pref || pref.includes('anywhere') || pref.includes('worldwide')) {
+    return { exact: true, country: true, globalRemote: true, foreignLocked: false };
+  }
 
-  const jobLoc = String(job.location || '').toLowerCase();
+  const jobLoc = normalizeGeoStr(job.location || '');
   const tokens = pref
     .split(/[\s,/|-]+/)
     .map((t) => t.trim())
-    .filter((t) => t.length >= 2 && !['any', 'anywhere', 'region', 'remote'].includes(t));
+    .filter((t) => t.length >= 2 && !['any', 'anywhere', 'region', 'remote', 'india', 'usa', 'uk'].includes(t));
 
-  // Treat Bengaluru and Bangalore interchangeably
   const expandedTokens = [...tokens];
+  if (geo.city) expandedTokens.push(normalizeGeoStr(geo.city));
   if (expandedTokens.includes('bengaluru')) expandedTokens.push('bangalore');
   if (expandedTokens.includes('bangalore')) expandedTokens.push('bengaluru');
   if (expandedTokens.includes('gurgaon')) expandedTokens.push('gurugram');
   if (expandedTokens.includes('gurugram')) expandedTokens.push('gurgaon');
 
-  const exactCityHit = expandedTokens.some((t) => jobLoc.includes(t));
-  const userGroup = detectCountryGroup(pref);
+  let exactCityHit = expandedTokens.some((t) => t.length >= 3 && jobLoc.includes(t));
+  if (!exactCityHit && Array.isArray(geo.stateCities) && geo.stateCities.length) {
+    // Extract job's primary city token(s) to check fast against state's real city list
+    const jobTokens = jobLoc.split(/[,/|()]+/).map((p) => p.trim()).filter((p) => p.length >= 4);
+    exactCityHit = jobTokens.some((jt) => geo.stateCities.includes(jt));
+  }
+
+  const cc = String(geo.countryCode || '').toUpperCase();
+  const userGroup = cc === 'IN' ? 'in'
+    : (cc === 'US' ? 'us' : (cc === 'CA' ? 'ca' : (/^(GB|IE|DE|FR|NL|ES|PL|IT|SE)$/.test(cc) ? 'eu' : detectCountryGroup(`${pref} ${geo.country || ''} ${geo.state || ''}`))));
   const jobGroup = detectCountryGroup(jobLoc);
   const sameCountry = userGroup !== 'global' && userGroup === jobGroup;
   const openGlobalRemote = Boolean(job.remote) && (/worldwide|anywhere|global|all regions/i.test(jobLoc) || jobGroup === 'global');
 
-  return { exact: exactCityHit, country: sameCountry, globalRemote: openGlobalRemote, foreignLocked: userGroup !== 'global' && jobGroup !== 'global' && userGroup !== jobGroup };
+  return {
+    exact: exactCityHit,
+    country: sameCountry,
+    globalRemote: openGlobalRemote,
+    foreignLocked: userGroup !== 'global' && jobGroup !== 'global' && userGroup !== jobGroup
+  };
 }
 
 export function scoreMobileJobPriority(job, profile, prefs = {}) {
@@ -429,7 +532,7 @@ export function scoreMobileJobPriority(job, profile, prefs = {}) {
   }
 
   // Geo-aware location scoring
-  const geo = doesJobMatchLocation(job, prefs.location || '');
+  const geo = doesJobMatchLocation(job, prefs.geo || prefs.location || '');
   if (geo.exact) {
     score += 32;
     reasons.push('Exact location');
@@ -490,16 +593,19 @@ export function scoreMobileJobPriority(job, profile, prefs = {}) {
     score += Math.min(10, bodyPrefHits * 5);
   }
 
-  // Penalize department mismatches
-  const resumeIsTech = (profile?.skills || []).some((s) =>
-    ['javascript', 'typescript', 'python', 'react', 'node.js', 'java', 'go', 'c++', 'sql', 'aws', 'docker', 'figma', 'pytorch', 'llm'].includes(s.toLowerCase())
+  // Penalize department mismatches only if candidate is strictly technical AND lacks marketing/growth/sales terms
+  const skillsLow = (profile?.skills || []).map((s) => s.toLowerCase());
+  const resumeHasBizOrGrowth = skillsLow.some((s) => /marketing|growth|sales|seo|copywriting|crm|hubspot|ads|partnerships|business/i.test(s));
+  const resumeIsPureTech = !resumeHasBizOrGrowth && skillsLow.some((s) =>
+    ['javascript', 'typescript', 'python', 'react', 'node.js', 'java', 'go', 'c++', 'sql', 'aws', 'docker', 'kubernetes'].includes(s)
   );
   const wantsBusinessRole = allPrefTerms.some((t) => /sales|support|growth|marketing|hr|recruit|finance/i.test(String(t)));
-  if (resumeIsTech && !wantsBusinessRole && NON_TECH_TITLE_RE.test(job.title || '')) {
+  if (resumeIsPureTech && !wantsBusinessRole && NON_TECH_TITLE_RE.test(job.title || '')) {
     score -= 52;
   }
 
-  const finalScore = Math.max(12, Math.min(99, Math.round(score)));
+  const maxCap = geo.exact ? 99 : (geo.country || geo.globalRemote ? 93 : 84);
+  const finalScore = Math.max(12, Math.min(maxCap, Math.round(score)));
   return {
     ...base,
     score: finalScore,
