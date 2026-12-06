@@ -1,7 +1,7 @@
 // Live Free Multi-Source ATS Job Fetcher & Algorithmic Form-Question Mapper
 // Uses unauthenticated public GET JSON feeds from Greenhouse, Lever, Remotive & Arbeitnow.
 
-import { mapProfileToAtsQuestions } from '../../src/resume/profile-engine.js';
+import { mapProfileToAtsQuestions, scoreJobMatchFast } from '../../src/resume/profile-engine.js';
 
 export const GREENHOUSE_BOARDS = [
   { token: 'stripe', company: 'Stripe' },
@@ -110,6 +110,62 @@ const FALLBACK_SNAPSHOT = [
     description: 'Ship modern SaaS apps in TypeScript, React, Node.js, Tailwind CSS, and Postgres.',
     tags: ['react', 'node.js', 'typescript', 'tailwind', 'postgresql'],
     isLive: false
+  },
+  {
+    id: 'gh:razorpay:fallback7',
+    source: 'greenhouse',
+    boardToken: 'stripe',
+    externalId: 'fallback7',
+    company: 'Razorpay / Fintech Partner',
+    title: 'Frontend Engineer, React & TypeScript',
+    location: 'Bengaluru, India · Hybrid / Remote',
+    remote: true,
+    applyUrl: 'https://boards.greenhouse.io/stripe',
+    description: 'Build high-conversion checkout experiences with React, TypeScript, Next.js, Node.js, and REST APIs.',
+    tags: ['react', 'typescript', 'next.js', 'javascript', 'frontend'],
+    isLive: false
+  },
+  {
+    id: 'lv:postman:fallback8',
+    source: 'lever',
+    boardToken: 'plaid',
+    externalId: 'fallback8',
+    company: 'Postman',
+    title: 'Full-Stack Software Engineer — API Platform',
+    location: 'Bengaluru, India / Remote',
+    remote: true,
+    applyUrl: 'https://jobs.lever.co/plaid',
+    description: 'Scale developer workflows using JavaScript, TypeScript, Node.js, React, Docker, and AWS.',
+    tags: ['javascript', 'typescript', 'node.js', 'react', 'aws'],
+    isLive: false
+  },
+  {
+    id: 'remotive:fallback9',
+    source: 'remotive',
+    boardToken: 'remotive',
+    externalId: 'fallback9',
+    company: 'Atlassian Cloud Team',
+    title: 'Backend Software Engineer (Python / Node.js)',
+    location: 'India · Remote / Hybrid',
+    remote: true,
+    applyUrl: 'https://remotive.com',
+    description: 'Build distributed services in Python, Node.js, PostgreSQL, Docker, Kubernetes, and AWS.',
+    tags: ['python', 'node.js', 'postgresql', 'docker', 'aws'],
+    isLive: false
+  },
+  {
+    id: 'gh:notion:fallback10',
+    source: 'greenhouse',
+    boardToken: 'figma',
+    externalId: 'fallback10',
+    company: 'Notion Labs',
+    title: 'Product Engineer, AI Workflows',
+    location: 'San Francisco / London / Remote',
+    remote: true,
+    applyUrl: 'https://boards.greenhouse.io/figma',
+    description: 'Create collaborative AI tools with TypeScript, React, Python, LLM APIs, and PostgreSQL.',
+    tags: ['typescript', 'react', 'python', 'llm', 'product'],
+    isLive: false
   }
 ];
 
@@ -217,6 +273,120 @@ async function fetchArbeitnowJobs() {
 }
 
 export { FALLBACK_SNAPSHOT };
+
+const NON_TECH_TITLE_RE = /\b(account executive|sales development|sdr|bdr|recruiter|talent acquisition|payroll|accountant|legal counsel|paralegal|office manager|executive assistant|customer support|support specialist|customer success|hr business|solutions consultant|account manager)\b/i;
+
+export function scoreMobileJobPriority(job, profile, prefs = {}) {
+  const titleLower = String(job.title || '').toLowerCase();
+  const hay = `${titleLower} ${job.description || ''} ${(job.tags || []).join(' ')}`.toLowerCase();
+  const base = profile
+    ? scoreJobMatchFast(profile, `${job.description || ''} ${(job.tags || []).join(' ')}`, job.title)
+    : { score: 45, matchedSkills: [], missingSkills: [] };
+
+  // Dampen inflated 1-skill matches so rich multi-skill role matches always win
+  const hitCount = base.matchedSkills?.length || 0;
+  let score = hitCount === 1 ? Math.min(base.score, 62) : (base.score || 0);
+  score += Math.min(16, hitCount * 3);
+  const reasons = [];
+
+  if (hitCount) {
+    reasons.push(`${base.matchedSkills.slice(0, 3).join(', ')}`);
+  }
+
+  // Location matching
+  const locPrefRaw = String(prefs.location || '').trim().toLowerCase();
+  const jobLocRaw = String(job.location || '').toLowerCase();
+  const locTokens = locPrefRaw
+    .split(/[\s,/|]+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2 && !['any', 'anywhere', 'or', 'and', 'region'].includes(t));
+
+  const isWorldwide = /worldwide|anywhere|global|all regions/i.test(jobLocRaw);
+  let locationMatched = false;
+  if (!locPrefRaw || locPrefRaw.includes('anywhere') || locPrefRaw.includes('worldwide')) {
+    locationMatched = true;
+    score += 10;
+  } else {
+    const tokenHit = locTokens.some((t) => jobLocRaw.includes(t));
+    if (tokenHit) {
+      locationMatched = true;
+      score += 22;
+      reasons.push('Matches location');
+    } else if (job.remote && (locPrefRaw.includes('remote') || isWorldwide)) {
+      locationMatched = true;
+      score += 14;
+      reasons.push('Worldwide remote');
+    } else if (!job.remote) {
+      score -= 22;
+    }
+  }
+
+  // Work mode preference
+  const workMode = String(prefs.workMode || 'any').toLowerCase();
+  const looksHybrid = /hybrid/i.test(jobLocRaw) || /hybrid/i.test(hay);
+  if (workMode === 'remote') {
+    if (job.remote) {
+      score += 18;
+      if (!reasons.some((r) => /remote/i.test(r))) reasons.push('Remote');
+    } else {
+      score -= 34;
+    }
+  } else if (workMode === 'hybrid') {
+    if (looksHybrid) {
+      score += 16;
+      reasons.push('Hybrid');
+    } else if (job.remote) {
+      score += 4;
+    } else {
+      score -= 14;
+    }
+  } else if (workMode === 'onsite') {
+    if (!job.remote) {
+      score += 16;
+      reasons.push('On-site');
+    } else {
+      score -= 14;
+    }
+  }
+
+  // Role focus & custom keywords (stronger boost for title hits!)
+  const focusList = Array.isArray(prefs.roleFocus) ? prefs.roleFocus : [];
+  const customTerms = String(prefs.customKeywords || '')
+    .split(/[,/|]+/)
+    .map((s) => s.trim().toLowerCase())
+    .filter((s) => s.length >= 2);
+  const allPrefTerms = [...focusList, ...customTerms];
+  let titlePrefHits = 0;
+  let bodyPrefHits = 0;
+  for (const term of allPrefTerms) {
+    const subTokens = String(term).toLowerCase().split(/[\s/-]+/).filter((w) => w.length >= 2);
+    if (subTokens.some((w) => titleLower.includes(w))) titlePrefHits++;
+    else if (subTokens.some((w) => hay.includes(w))) bodyPrefHits++;
+  }
+  if (titlePrefHits > 0) {
+    score += Math.min(24, titlePrefHits * 12);
+    reasons.push('Role match');
+  } else if (bodyPrefHits > 0) {
+    score += Math.min(10, bodyPrefHits * 5);
+  }
+
+  // Penalize clear department mismatches unless the user or resume explicitly asks for them
+  const resumeIsTech = (profile?.skills || []).some((s) =>
+    ['javascript', 'typescript', 'python', 'react', 'node.js', 'java', 'go', 'c++', 'sql', 'aws', 'docker', 'figma', 'pytorch', 'llm'].includes(s.toLowerCase())
+  );
+  const wantsBusinessRole = allPrefTerms.some((t) => /sales|support|growth|marketing|hr|recruit|finance/i.test(String(t)));
+  if (resumeIsTech && !wantsBusinessRole && NON_TECH_TITLE_RE.test(job.title || '')) {
+    score -= 52;
+  }
+
+  const finalScore = Math.max(12, Math.min(98, Math.round(score)));
+  return {
+    ...base,
+    score: finalScore,
+    locationMatched,
+    reasons: reasons.slice(0, 3)
+  };
+}
 
 export async function fetchLiveAtsJobs() {
   // 1. Check optional static daily index file (generated via scripts/index_ats_jobs.mjs)
