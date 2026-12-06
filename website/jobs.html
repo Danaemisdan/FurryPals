@@ -458,6 +458,8 @@
       border-radius: 999px;
       font-size: 11px;
       font-weight: 800;
+      white-space: nowrap;
+      flex-shrink: 0;
       background: rgba(16, 185, 129, 0.16);
       color: #34d399;
     }
@@ -669,9 +671,10 @@
 
       <input id="location-input" class="text-input" type="text" placeholder="Type city or country (e.g. Bengaluru, India, Remote)..." />
       <div class="chip-grid" id="location-presets">
-        <button class="choice-chip" data-loc="Remote / Worldwide" type="button">Remote / Worldwide</button>
-        <button class="choice-chip" data-loc="India / Bengaluru" type="button">India / Bengaluru</button>
+        <button class="choice-chip" data-loc="Hyderabad, India" type="button">Hyderabad, India</button>
+        <button class="choice-chip" data-loc="Bengaluru, India" type="button">Bengaluru, India</button>
         <button class="choice-chip" data-loc="Mumbai / Delhi NCR" type="button">Mumbai / Delhi NCR</button>
+        <button class="choice-chip" data-loc="Remote / Worldwide" type="button">Remote / Worldwide</button>
         <button class="choice-chip" data-loc="San Francisco / US" type="button">San Francisco / US</button>
         <button class="choice-chip" data-loc="New York / US" type="button">New York / US</button>
         <button class="choice-chip" data-loc="London / Europe" type="button">London / Europe</button>
@@ -737,6 +740,7 @@
         </div>
         <div class="species-strip" id="feed-view-tabs">
           <button class="mini-chip active" data-view="priority" type="button">Priority</button>
+          <button class="mini-chip" data-view="city" type="button">In City</button>
           <button class="mini-chip" data-view="applied" type="button">Applied (0)</button>
         </div>
       </div>

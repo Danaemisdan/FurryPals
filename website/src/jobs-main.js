@@ -12,6 +12,7 @@ import {
   fetchLiveAtsJobs,
   inspectAndPrepareAtsPayload,
   scoreMobileJobPriority,
+  doesJobMatchLocation,
   FALLBACK_SNAPSHOT
 } from './mobile-ats.js';
 
@@ -413,12 +414,17 @@ class FloatingScreenPet {
     const locVal = document.getElementById('location-input').value.trim() || prefs.location;
     prefs.location = locVal;
     safeSetJson(STORAGE_PREFS_KEY, prefs);
-    const previewCount = jobs.filter((j) => {
-      const tokens = locVal.toLowerCase().split(/[\s,/|]+/).filter((t) => t.length >= 2);
-      const jl = `${j.location} ${j.remote ? 'remote' : ''}`.toLowerCase();
-      return tokens.some((t) => jl.includes(t)) || /worldwide|anywhere/i.test(jl);
-    }).length;
-    document.getElementById('location-preview').textContent = `${Math.max(previewCount, 12)} live ATS jobs match "${locVal}"`;
+    let exactCount = 0;
+    let broadCount = 0;
+    for (const j of jobs) {
+      const geo = doesJobMatchLocation(j, locVal);
+      if (geo.exact) exactCount++;
+      if (geo.exact || geo.country || geo.globalRemote) broadCount++;
+    }
+    const cityLabel = locVal.split(',')[0].trim();
+    document.getElementById('location-preview').textContent = exactCount > 0
+      ? `${exactCount} live jobs in ${cityLabel} · ${broadCount} total w/ region & worldwide remote`
+      : `${broadCount} live regional & worldwide remote roles for "${locVal}"`;
     document.querySelectorAll('#location-presets .choice-chip').forEach((b) => {
       b.classList.toggle('selected', b.dataset.loc.toLowerCase() === locVal.toLowerCase());
     });
@@ -450,12 +456,15 @@ class FloatingScreenPet {
 
     const scored = getPriorityJobs();
     const appliedList = scored.filter((j) => Boolean(appliedMap[j.id]));
-    const visible = feedView === 'applied' ? appliedList : scored;
+    const cityList = scored.filter((j) => j.match?.exactCityMatch || j.match?.locationMatched);
+    const visible = feedView === 'applied' ? appliedList : (feedView === 'city' ? cityList : scored);
 
+    const cityBtn = document.querySelector('[data-view="city"]');
+    if (cityBtn) cityBtn.textContent = `Near You (${cityList.length})`;
     document.querySelector('[data-view="applied"]').textContent = `Applied (${appliedList.length})`;
     document.getElementById('priority-heading').textContent = feedView === 'applied'
       ? `Applied Jobs (${appliedList.length})`
-      : `Top ${Math.min(visible.length, 30)} Priority Matches`;
+      : (feedView === 'city' ? `In Your Region (${cityList.length})` : `Top ${Math.min(visible.length, 30)} Priority Matches`);
 
     const listEl = document.getElementById('job-list');
     listEl.textContent = '';
