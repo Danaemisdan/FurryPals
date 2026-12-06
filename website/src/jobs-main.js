@@ -19,6 +19,7 @@ import {
 } from './mobile-quota.js';
 import {
   fetchLiveAtsJobs,
+  fetchDynamicQueryJobs,
   getConfiguredWorkerUrl,
   dispatchResendEmailApply,
   inspectAndPrepareAtsPayload,
@@ -740,8 +741,9 @@ class FloatingScreenPet {
     } else if (currentStep === 4) {
       renderPriorityJobs();
       syncQuotaUi();
-      const q = summarizeMobileQuota(loadMobileQuota());
+      const q = summarizeMobileQuota(loadMobileQuota(profile?.email || ''));
       pet.setMood('celebrate', bubbleMsg || (q.canApply ? 'Ready! Tap Apply Now below.' : 'Trial used — tap below for ₹25 pack!'));
+      refreshDynamicStep4Jobs();
     }
     anchorPetForCurrentStep();
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -895,32 +897,46 @@ class FloatingScreenPet {
     pet.setMood('celebrate', `Parsed ${profile.skills.length} skills! Review form below.`);
   }
 
+  let lastDynamicQueryKey = '';
+  async function refreshDynamicStep4Jobs() {
+    const kw = (prefs.customKeywords || (profile?.skills || []).slice(0, 2).join(' ') || profile?.headline || 'engineer').trim();
+    const loc = (prefs.location || '').trim();
+    const queryKey = `${kw}::${loc}`;
+    if (queryKey === lastDynamicQueryKey) return;
+    lastDynamicQueryKey = queryKey;
+    const extra = await fetchDynamicQueryJobs({
+      query: kw,
+      location: loc,
+      country: prefs.geo?.country || ''
+    }).catch(() => []);
+    if (!extra.length) return;
+    const seen = new Set(jobs.map((j) => j.id));
+    let added = 0;
+    for (const job of extra) {
+      if (seen.has(job.id)) continue;
+      seen.add(job.id);
+      jobs.unshift(job);
+      added++;
+    }
+    if (added > 0 && currentStep === 4) {
+      const feedStatusEl = document.getElementById('feed-status');
+      if (feedStatusEl) feedStatusEl.textContent = `${jobs.length} live ATS & query jobs loaded`;
+      renderPriorityJobs();
+    }
+  }
+
   // Step 2: Live Location
   function updateLocationPreview() {
     const locVal = (document.getElementById('location-input').value || prefs.location || '').trim();
     const previewEl = document.getElementById('location-preview');
     if (!locVal) {
-      previewEl.textContent = `Enter your city/state or tap "Use My Current Location" (${jobs.length} live jobs loaded).`;
+      previewEl.textContent = 'Type any city, state, or country — or tap "Use My Current Location".';
       syncQuotaUi();
       return;
     }
-    const target = (prefs.geo && prefs.geo.label?.toLowerCase() === locVal.toLowerCase()) ? prefs.geo : locVal;
-    let exactCount = 0;
-    let countryCount = 0;
-    let remoteCount = 0;
-    for (const j of jobs) {
-      const geo = doesJobMatchLocation(j, target);
-      if (geo.exact) exactCount++;
-      else if (geo.country) countryCount++;
-      else if (geo.globalRemote) remoteCount++;
-    }
     const cityLabel = locVal.split(',')[0].trim();
-    const regionTotal = exactCount + countryCount + remoteCount;
-    previewEl.textContent = exactCount > 0
-      ? `${exactCount} direct jobs in ${cityLabel} · ${exactCount + countryCount} in ${prefs.geo?.country || 'region'} + ${remoteCount} worldwide remote`
-      : (countryCount > 0
-        ? `0 direct on-site in ${cityLabel} · ${countryCount} across ${prefs.geo?.country || 'India'} + ${remoteCount} worldwide remote (${regionTotal} total)`
-        : `${remoteCount} worldwide remote roles available for "${cityLabel}"`);
+    const regionLabel = prefs.geo?.country ? `${cityLabel}, ${prefs.geo.country}` : cityLabel;
+    previewEl.textContent = `Targeting ${regionLabel} — live matching & query searches run in Step 4 ✓`;
     syncQuotaUi();
   }
 
@@ -1406,7 +1422,7 @@ class FloatingScreenPet {
       item.div.classList.add('filling');
       item.valEl.style.color = '#0f172a';
       item.valEl.textContent = item.target;
-      await new Promise((r) => setTimeout(r, 145));
+      await new Promise((r) => setTimeout(r, 310));
       item.div.classList.remove('filling');
       item.div.classList.add('filled');
     }
@@ -1428,10 +1444,10 @@ class FloatingScreenPet {
       });
       if (mailRes.ok) {
         statusEl.style.color = '#059669';
-        statusEl.textContent = `Emailed ${packet.applyEmail} from apply@furrypals.xyz ✓`;
+        statusEl.textContent = `Emailed ${packet.applyEmail} (+ CC to your inbox) ✓`;
         pet.spawnHeart(2);
         pet.setMood('celebrate', `Sent real mail to ${job.company}! ✓`);
-        await new Promise((r) => setTimeout(r, 280));
+        await new Promise((r) => setTimeout(r, 720));
         return;
       }
     }
@@ -1459,10 +1475,12 @@ class FloatingScreenPet {
     }
 
     statusEl.style.color = '#059669';
-    statusEl.textContent = `Prepared #${indexNum} for ${job.company} (${packet.fieldCount} fields) ✓`;
+    statusEl.textContent = packet.applyEmail && !workerUrl
+      ? `Packet #${indexNum} ready — link Worker for auto-email or tap Open ↗`
+      : `Packet #${indexNum} ready for ${job.company} (${packet.fieldCount} fields) ✓`;
     pet.spawnHeart(2);
-    pet.setMood('celebrate', `Prepared packet for ${job.company}! ✓`);
-    await new Promise((r) => setTimeout(r, 280));
+    pet.setMood('celebrate', `Packet ready for ${job.company}! ✓`);
+    await new Promise((r) => setTimeout(r, 680));
   }
 
   async function runOneByOneAutoApply() {
@@ -1506,7 +1524,7 @@ class FloatingScreenPet {
       }
 
       batchCount++;
-      const packet = await inspectAndPrepareAtsPayload(job, profile, prefs);
+      const packet = await inspectAndPrepareAtsPayload(job, { ...(profile || {}), savedFileName: savedPdf?.fileName || '' }, prefs);
       if (stopRequested) break;
 
       await animateLiveFormFill(job, packet, batchCount, plannedTotal);

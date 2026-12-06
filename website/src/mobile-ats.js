@@ -427,6 +427,41 @@ export async function dispatchResendEmailApply({
   }
 }
 
+export async function fetchDynamicQueryJobs({ query = '', location = '', country = '', workerUrl = getConfiguredWorkerUrl() } = {}) {
+  const cleanQuery = String(query || '').trim().split(/\s+/).slice(0, 3).join(' ');
+  const tasks = [];
+  if (cleanQuery) {
+    tasks.push(
+      fetchJson(`https://remotive.com/api/remote-jobs?search=${encodeURIComponent(cleanQuery)}`, 4500)
+        .then((d) => Array.isArray(d?.jobs) ? d.jobs.slice(0, 35).map((j) => ({
+          id: `rem:${j.id}`,
+          source: 'remotive',
+          boardToken: 'remotive',
+          externalId: String(j.id),
+          company: String(j.company_name || 'Company').trim(),
+          title: String(j.title || 'Remote Role').trim(),
+          location: String(j.candidate_required_location || 'Worldwide / Remote').trim(),
+          remote: true,
+          applyUrl: j.url || 'https://remotive.com',
+          description: stripHtml(j.description || '').slice(0, 900),
+          tags: inferTagsFromTitle(j.title || '', j.category || ''),
+          updatedAt: j.publication_date || '',
+          isLive: true
+        })) : [])
+    );
+  }
+  if (workerUrl) {
+    tasks.push(fetchWorkerJobs({ query: cleanQuery, location, country, workerUrl }));
+  }
+  if (!tasks.length) return [];
+  const settled = await Promise.allSettled(tasks);
+  const out = [];
+  for (const s of settled) {
+    if (s.status === 'fulfilled' && Array.isArray(s.value)) out.push(...s.value);
+  }
+  return out;
+}
+
 export async function fetchLiveAtsJobs(options = {}) {
   const workerUrl = options.workerUrl || getConfiguredWorkerUrl();
   // Concurrent public API fetch across full Greenhouse + Lever + Ashby + SmartRecruiters + Remotive + Arbeitnow + Jobicy (+ Cloudflare Worker Adzuna cache when configured)

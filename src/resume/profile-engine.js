@@ -67,21 +67,21 @@ function extractNamedSection(text = '', namesRe) {
 }
 
 export function extractPhone(text = '') {
-  const s = String(text || '');
+  const s = String(text || '').replace(/[\u00A0\u2000-\u200B\u202F]/g, ' ');
   const telMatch = s.match(/tel:([+\d().\-\s]{8,22})/i);
   if (telMatch) return telMatch[1].trim();
 
   // Handle regular numbers AND spaced digits caused by design PDF letter-kerning
   const patterns = [
-    /(?:\+?\d{1,3}[\s.\-]?)?\(?\d{2,5}\)?[\s.\-]?\d{3,5}[\s.\-]?\d{3,5}/g,
-    /\+?\d(?:[\s.\-]?\d){9,14}/g
+    /(?:\+?\d{1,3}[\s.\-–—]?)?\(?\d{2,5}\)?[\s.\-–—]?\d{3,5}[\s.\-–—]?\d{3,5}/g,
+    /\+?\d(?:[\s.\-–—]?\d){9,14}/g
   ];
   for (const re of patterns) {
     const matches = s.match(re) || [];
     for (const raw of matches) {
       const digits = raw.replace(/\D/g, '');
       if (digits.length >= 10 && digits.length <= 15 && !/^(19|20)\d{2}(19|20)\d{2}/.test(digits)) {
-        return raw.replace(/\s+/g, ' ').trim();
+        return raw.replace(/[\s]+/g, ' ').trim();
       }
     }
   }
@@ -107,6 +107,36 @@ function parseDateRangeMonths(str = '') {
   };
 }
 
+function isNoiseResumeLine(l = '') {
+  const clean = String(l || '').trim();
+  if (!clean || clean.length < 3) return true;
+  if (/^(.)\1{2,}$/i.test(clean.replace(/\s+/g, ''))) return true; // Canva glyph runs like "llll", "iiii"
+  if (!/[a-z]{2,}/i.test(clean)) return true;
+  if (/^(?:work\s+experience|professional\s+experience|experience|employment|education|skills|languages|projects|certifications|summary|profile|contact)$/i.test(clean)) return true;
+  return false;
+}
+
+function isLocationOnlyLine(l = '') {
+  const clean = String(l || '').trim();
+  if (!clean || clean.length > 52) return false;
+  if (/\b(engineer|developer|manager|lead|director|founder|designer|analyst|strategist|specialist|consultant|architect|intern|head|vp|officer|coordinator|associate)\b/i.test(clean)) {
+    return false;
+  }
+  // e.g. "Hyderabad, Telangana", "Bengaluru, India", "Melbourne, Victoria, Australia", "Remote"
+  return (/^[A-Za-z\s.'-]+,\s*[A-Za-z\s.'-]+(?:,\s*[A-Za-z\s.'-]+)?$/.test(clean) && clean.split(/\s+/).length <= 5)
+    || /^(?:remote|hybrid|on-?site)$/i.test(clean);
+}
+
+function isSentenceOrBulletLine(l = '') {
+  const clean = String(l || '').trim();
+  if (!clean) return true;
+  if (/^[•\-*\u2022]/.test(clean)) return true;
+  if (/[.!?]$/.test(clean) && !/\b(inc|ltd|llc|corp|pvt)\.?$/i.test(clean)) return true;
+  if (clean.split(/\s+/).length > 7 && !/\s+(?:at|@|\||—)\s+/i.test(clean)) return true;
+  if (/^(?:built|managed|setting|developed|led|designed|created|collaborated|worked|spearheaded|responsible|driving|helping|maintaining)\b/i.test(clean)) return true;
+  return false;
+}
+
 export function extractWorkExperience(text = '') {
   let expBlock = extractNamedSection(text, /^(?:work\s+|professional\s+)?experience|employment|career history|internships$/i);
   if (!expBlock) {
@@ -115,6 +145,8 @@ export function extractWorkExperience(text = '') {
   }
   const lines = expBlock.split('\n').map((l) => l.trim()).filter(Boolean);
   const entries = [];
+  const seenKeys = new Set();
+  const usedHeaderIndices = new Set();
   let current = null;
 
   for (let i = 0; i < lines.length; i++) {
@@ -126,20 +158,47 @@ export function extractWorkExperience(text = '') {
     const range = parseDateRangeMonths(line);
     if (range) {
       const strippedLine = line.replace(range.raw, '').replace(/[|•\-–—,]+/g, ' ').replace(/\s+/g, ' ').trim();
-      let title = strippedLine;
+      let title = (!isNoiseResumeLine(strippedLine) && !isLocationOnlyLine(strippedLine) && !isSentenceOrBulletLine(strippedLine) && !parseDateRangeMonths(strippedLine))
+        ? strippedLine
+        : '';
       let company = '';
-      if (!title && i > 0 && !lines[i - 1].startsWith('-') && !lines[i - 1].startsWith('•')) {
-        title = lines[i - 1];
+
+      if (!title) {
+        for (let k = i - 1; k >= Math.max(0, i - 3); k--) {
+          const cand = lines[k];
+          if (usedHeaderIndices.has(k) || isNoiseResumeLine(cand) || isLocationOnlyLine(cand) || isSentenceOrBulletLine(cand) || parseDateRangeMonths(cand)) continue;
+          if (cand.length <= 62) {
+            title = cand;
+            usedHeaderIndices.add(k);
+            break;
+          }
+        }
       }
-      if (/\s+at\s+|\s+@\s+/i.test(title)) {
-        const parts = title.split(/\s+(?:at|@)\s+/i);
+      if (!title) continue;
+
+      if (/\s+at\s+|\s+@\s+|\s*\|\s*|\s+—\s+/i.test(title)) {
+        const parts = title.split(/\s+(?:at|@|\||—)\s+/i);
         title = parts[0].trim();
         company = parts[1]?.trim() || '';
-      } else if (!company && i + 1 < lines.length && lines[i + 1].length < 48 && !/^[•\-*]/.test(lines[i + 1]) && !parseDateRangeMonths(lines[i + 1])) {
-        company = lines[i + 1];
       }
+      if (!company) {
+        for (let k = i + 1; k <= Math.min(lines.length - 1, i + 2); k++) {
+          const nxt = lines[k];
+          if (isNoiseResumeLine(nxt) || isSentenceOrBulletLine(nxt) || parseDateRangeMonths(nxt) || /\s+(?:at|@|\|)\s+/i.test(nxt)) continue;
+          if (nxt.length < 48 && !isLocationOnlyLine(nxt)) {
+            company = nxt;
+            usedHeaderIndices.add(k);
+            break;
+          }
+        }
+      }
+
+      const dedupeKey = `${title.toLowerCase()}::${range.raw.toLowerCase()}`;
+      if (seenKeys.has(dedupeKey)) continue;
+      seenKeys.add(dedupeKey);
+
       current = {
-        role: title || 'Role',
+        role: title,
         company: company || '',
         duration: range.raw,
         months: range.months,
@@ -148,9 +207,9 @@ export function extractWorkExperience(text = '') {
       entries.push(current);
       continue;
     }
-    if (current && (/^[•\-*\u2022]/.test(line) || line.length > 36)) {
+    if (current && !isNoiseResumeLine(line) && !isLocationOnlyLine(line) && (/^[•\-*\u2022]/.test(line) || line.length > 36)) {
       const cleanBullet = line.replace(/^[•\-*\u2022\s]+/, '').trim();
-      if (cleanBullet && cleanBullet !== current.company && current.bullets.length < 4) {
+      if (cleanBullet && cleanBullet !== current.company && cleanBullet !== current.role && current.bullets.length < 4) {
         current.bullets.push(cleanBullet);
       }
     }
@@ -528,21 +587,30 @@ export function mapProfileToAtsQuestions(profile = {}, questions = [], prefs = {
     else if (/\bfull\s*name\b|^name$/i.test(low)) answer = p.name || 'Candidate Applicant';
     else if (/\bemail\b/.test(low)) answer = p.email || prefs.email || '';
     else if (/\bphone|mobile\b/.test(low)) answer = p.phone || prefs.phone || '';
+    else if (/\bresume|cv\b/.test(low)) answer = p.savedFileName || 'Attached Resume PDF ✓';
     else if (/\blinkedin\b/.test(low)) answer = p.linkedin || prefs.linkedin || '';
     else if (/\bgithub|gitlab\b/.test(low)) answer = p.github || prefs.github || '';
-    else if (/\bportfolio|website|personal\s+site|url\b/.test(low)) answer = p.portfolio || p.github || '';
+    else if (/\bportfolio|website|personal\s+site|url\b/.test(low)) answer = p.portfolio || p.github || p.linkedin || '';
     else if (/\byears?\s+of\s+experience|how\s+many\s+years\b/.test(low)) answer = String(p.yearsExp ?? prefs.yearsExp ?? 2);
-    else if (/\blocation|city|where\s+are\s+you\s+based|country\b/.test(low)) answer = prefs.location || 'Remote / Open to relocate';
-    else if (/\bnotice\s*period|when\s+can\s+you\s+start|availability\b/.test(low)) answer = prefs.noticePeriod || 'Immediate / 2 weeks';
-    else if (/\bauthori[sz]ed|legally\s+permitted|eligible\s+to\s+work\b/.test(low)) answer = prefs.workAuth || 'Yes';
+    else if (/\bauthori[sz]ed|legally\s+permitted|eligible\s+to\s+work|right\s+to\s+work\b/.test(low)) answer = prefs.workAuth || 'Yes';
     else if (/\bsponsor|visa\b/.test(low)) answer = prefs.visaSponsorship || 'No';
+    else if (/\bpreviously\s+worked|former\s+employee|government\s+official|sanctions|export\s+controls|conflict\s+of\s+interest|following\s+applies\b/.test(low)) {
+      const noneOpt = values.find((v) => /\bnone\b/i.test(String(v.label || v)));
+      const noOpt = values.find((v) => /^no\b/i.test(String(v.label || v)));
+      answer = String((noneOpt || noOpt)?.label || 'No / None of the above');
+    }
+    else if (/\bhow\s+did\s+you\s+hear|where\s+did\s+you\s+hear\b/.test(low)) answer = 'Company Careers Page / FurryPals';
+    else if (/\b(location|city|where\s+are\s+you\s+(located|based)|current\s+country|country\s+of\s+residence)\b/.test(low)) answer = prefs.location || 'Remote / Open to relocate';
+    else if (/\bnotice\s*period|when\s+can\s+you\s+start|availability\b/.test(low)) answer = prefs.noticePeriod || 'Immediate / 2 weeks';
     else if (/\bsalary|compensation|ctc|expected\b/.test(low)) answer = prefs.expectedComp || 'Competitive / Market';
     else if (/\bwhy\b|\bcover\s+letter\b|\btell\s+us\b|\badditional\b/.test(low)) {
       answer = `Excited to contribute hands-on experience in ${(p.skills || []).slice(0, 4).join(', ') || 'product engineering'}.`;
     } else if (Array.isArray(values) && values.length > 0) {
       const noOpt = values.find((v) => /^no\b/i.test(String(v.label || v)));
       const yesOpt = values.find((v) => /^yes\b/i.test(String(v.label || v)));
-      answer = String(((/\bvisa|sponsor|relocat|conflict|former\b/.test(low) ? noOpt : yesOpt) || values[0]).value ?? (values[0].label || values[0]));
+      const noneOpt = values.find((v) => /\bnone\b/i.test(String(v.label || v)));
+      const chosen = (/\bvisa|sponsor|relocat|conflict|former|worked\s+for|sanctions|export\b/.test(low) ? (noneOpt || noOpt) : yesOpt) || values[0];
+      answer = String(chosen?.label ?? chosen?.text ?? chosen?.value ?? 'Yes');
     } else {
       answer = 'Yes';
     }

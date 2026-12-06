@@ -138,7 +138,15 @@ export default {
     // 3. Real Application Email via Resend (Sent from your domain apply@furrypals.xyz, Reply-To candidate's inbox!)
     if (request.method === 'POST' && path === '/api/apply-email') {
       const body = await request.json().catch(() => ({}));
-      const { toEmail, candidateName, candidateEmail, jobTitle, company, coverPitch, resumeFileName, resumeBase64 } = body;
+      const toEmail = body.toEmail;
+      const candidateName = body.candidateName || 'Candidate';
+      const candidateEmail = body.candidateEmail;
+      const jobTitle = body.jobTitle;
+      const company = body.company || '';
+      const coverText = body.coverNote || body.coverPitch || '';
+      const pdfFileName = body.resumePdf?.fileName || body.resumeFileName || 'Resume.pdf';
+      const pdfRawB64 = body.resumePdf?.base64 || body.resumeBase64 || '';
+
       if (!env.RESEND_API_KEY) {
         return jsonResp({ error: 'RESEND_API_KEY not set on Worker' }, 501, env);
       }
@@ -147,16 +155,17 @@ export default {
       }
 
       const emailPayload = {
-        from: `${candidateName || 'Candidate'} via FurryPals <${env.MAIL_FROM || 'apply@furrypals.xyz'}>`,
+        from: `${candidateName} via FurryPals <${env.MAIL_FROM || 'apply@furrypals.xyz'}>`,
         to: [toEmail],
+        cc: body.ccCandidate !== false && candidateEmail !== toEmail ? [candidateEmail] : undefined,
         reply_to: candidateEmail,
-        subject: `Application: ${jobTitle}${company ? ` — ${candidateName || ''}` : ''}`,
-        text: `${coverPitch || ''}\n\nCandidate Email: ${candidateEmail}`
+        subject: `Application: ${jobTitle}${company ? ` — ${candidateName}` : ''}`,
+        text: `${coverText}\n\nCandidate Email: ${candidateEmail}${body.candidatePhone ? `\nPhone: ${body.candidatePhone}` : ''}`
       };
 
-      if (resumeBase64) {
-        const cleanB64 = String(resumeBase64).replace(/^data:application\/pdf;base64,/, '');
-        emailPayload.attachments = [{ filename: resumeFileName || 'Resume.pdf', content: cleanB64 }];
+      if (pdfRawB64) {
+        const cleanB64 = String(pdfRawB64).replace(/^data:application\/pdf;base64,/, '');
+        emailPayload.attachments = [{ filename: pdfFileName, content: cleanB64 }];
       }
 
       const sendRes = await fetch('https://api.resend.com/emails', {

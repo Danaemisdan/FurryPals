@@ -121058,19 +121058,19 @@ Links: ${annotationLinks.join(" ")}`;
     return out.join("\n").trim();
   }
   function extractPhone(text = "") {
-    const s = String(text || "");
+    const s = String(text || "").replace(/[\u00A0\u2000-\u200B\u202F]/g, " ");
     const telMatch = s.match(/tel:([+\d().\-\s]{8,22})/i);
     if (telMatch) return telMatch[1].trim();
     const patterns = [
-      /(?:\+?\d{1,3}[\s.\-]?)?\(?\d{2,5}\)?[\s.\-]?\d{3,5}[\s.\-]?\d{3,5}/g,
-      /\+?\d(?:[\s.\-]?\d){9,14}/g
+      /(?:\+?\d{1,3}[\s.\-–—]?)?\(?\d{2,5}\)?[\s.\-–—]?\d{3,5}[\s.\-–—]?\d{3,5}/g,
+      /\+?\d(?:[\s.\-–—]?\d){9,14}/g
     ];
     for (const re of patterns) {
       const matches = s.match(re) || [];
       for (const raw of matches) {
         const digits = raw.replace(/\D/g, "");
         if (digits.length >= 10 && digits.length <= 15 && !/^(19|20)\d{2}(19|20)\d{2}/.test(digits)) {
-          return raw.replace(/\s+/g, " ").trim();
+          return raw.replace(/[\s]+/g, " ").trim();
         }
       }
     }
@@ -121093,6 +121093,31 @@ Links: ${annotationLinks.join(" ")}`;
       months: Math.max(1, (eYear - sYear) * 12 + (eMonth - sMonth) + 1)
     };
   }
+  function isNoiseResumeLine(l = "") {
+    const clean = String(l || "").trim();
+    if (!clean || clean.length < 3) return true;
+    if (/^(.)\1{2,}$/i.test(clean.replace(/\s+/g, ""))) return true;
+    if (!/[a-z]{2,}/i.test(clean)) return true;
+    if (/^(?:work\s+experience|professional\s+experience|experience|employment|education|skills|languages|projects|certifications|summary|profile|contact)$/i.test(clean)) return true;
+    return false;
+  }
+  function isLocationOnlyLine(l = "") {
+    const clean = String(l || "").trim();
+    if (!clean || clean.length > 52) return false;
+    if (/\b(engineer|developer|manager|lead|director|founder|designer|analyst|strategist|specialist|consultant|architect|intern|head|vp|officer|coordinator|associate)\b/i.test(clean)) {
+      return false;
+    }
+    return /^[A-Za-z\s.'-]+,\s*[A-Za-z\s.'-]+(?:,\s*[A-Za-z\s.'-]+)?$/.test(clean) && clean.split(/\s+/).length <= 5 || /^(?:remote|hybrid|on-?site)$/i.test(clean);
+  }
+  function isSentenceOrBulletLine(l = "") {
+    const clean = String(l || "").trim();
+    if (!clean) return true;
+    if (/^[•\-*\u2022]/.test(clean)) return true;
+    if (/[.!?]$/.test(clean) && !/\b(inc|ltd|llc|corp|pvt)\.?$/i.test(clean)) return true;
+    if (clean.split(/\s+/).length > 7 && !/\s+(?:at|@|\||—)\s+/i.test(clean)) return true;
+    if (/^(?:built|managed|setting|developed|led|designed|created|collaborated|worked|spearheaded|responsible|driving|helping|maintaining)\b/i.test(clean)) return true;
+    return false;
+  }
   function extractWorkExperience(text = "") {
     let expBlock = extractNamedSection(text, /^(?:work\s+|professional\s+)?experience|employment|career history|internships$/i);
     if (!expBlock) {
@@ -121100,6 +121125,8 @@ Links: ${annotationLinks.join(" ")}`;
     }
     const lines = expBlock.split("\n").map((l) => l.trim()).filter(Boolean);
     const entries = [];
+    const seenKeys = /* @__PURE__ */ new Set();
+    const usedHeaderIndices = /* @__PURE__ */ new Set();
     let current = null;
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
@@ -121110,20 +121137,41 @@ Links: ${annotationLinks.join(" ")}`;
       const range = parseDateRangeMonths(line);
       if (range) {
         const strippedLine = line.replace(range.raw, "").replace(/[|•\-–—,]+/g, " ").replace(/\s+/g, " ").trim();
-        let title = strippedLine;
+        let title = !isNoiseResumeLine(strippedLine) && !isLocationOnlyLine(strippedLine) && !isSentenceOrBulletLine(strippedLine) && !parseDateRangeMonths(strippedLine) ? strippedLine : "";
         let company = "";
-        if (!title && i > 0 && !lines[i - 1].startsWith("-") && !lines[i - 1].startsWith("\u2022")) {
-          title = lines[i - 1];
+        if (!title) {
+          for (let k = i - 1; k >= Math.max(0, i - 3); k--) {
+            const cand = lines[k];
+            if (usedHeaderIndices.has(k) || isNoiseResumeLine(cand) || isLocationOnlyLine(cand) || isSentenceOrBulletLine(cand) || parseDateRangeMonths(cand)) continue;
+            if (cand.length <= 62) {
+              title = cand;
+              usedHeaderIndices.add(k);
+              break;
+            }
+          }
         }
-        if (/\s+at\s+|\s+@\s+/i.test(title)) {
-          const parts = title.split(/\s+(?:at|@)\s+/i);
+        if (!title) continue;
+        if (/\s+at\s+|\s+@\s+|\s*\|\s*|\s+—\s+/i.test(title)) {
+          const parts = title.split(/\s+(?:at|@|\||—)\s+/i);
           title = parts[0].trim();
           company = parts[1]?.trim() || "";
-        } else if (!company && i + 1 < lines.length && lines[i + 1].length < 48 && !/^[•\-*]/.test(lines[i + 1]) && !parseDateRangeMonths(lines[i + 1])) {
-          company = lines[i + 1];
         }
+        if (!company) {
+          for (let k = i + 1; k <= Math.min(lines.length - 1, i + 2); k++) {
+            const nxt = lines[k];
+            if (isNoiseResumeLine(nxt) || isSentenceOrBulletLine(nxt) || parseDateRangeMonths(nxt) || /\s+(?:at|@|\|)\s+/i.test(nxt)) continue;
+            if (nxt.length < 48 && !isLocationOnlyLine(nxt)) {
+              company = nxt;
+              usedHeaderIndices.add(k);
+              break;
+            }
+          }
+        }
+        const dedupeKey = `${title.toLowerCase()}::${range.raw.toLowerCase()}`;
+        if (seenKeys.has(dedupeKey)) continue;
+        seenKeys.add(dedupeKey);
         current = {
-          role: title || "Role",
+          role: title,
           company: company || "",
           duration: range.raw,
           months: range.months,
@@ -121132,9 +121180,9 @@ Links: ${annotationLinks.join(" ")}`;
         entries.push(current);
         continue;
       }
-      if (current && (/^[•\-*\u2022]/.test(line) || line.length > 36)) {
+      if (current && !isNoiseResumeLine(line) && !isLocationOnlyLine(line) && (/^[•\-*\u2022]/.test(line) || line.length > 36)) {
         const cleanBullet = line.replace(/^[•\-*\u2022\s]+/, "").trim();
-        if (cleanBullet && cleanBullet !== current.company && current.bullets.length < 4) {
+        if (cleanBullet && cleanBullet !== current.company && cleanBullet !== current.role && current.bullets.length < 4) {
           current.bullets.push(cleanBullet);
         }
       }
@@ -121490,21 +121538,29 @@ ${xrefOffset}
       else if (/\bfull\s*name\b|^name$/i.test(low)) answer = p.name || "Candidate Applicant";
       else if (/\bemail\b/.test(low)) answer = p.email || prefs.email || "";
       else if (/\bphone|mobile\b/.test(low)) answer = p.phone || prefs.phone || "";
+      else if (/\bresume|cv\b/.test(low)) answer = p.savedFileName || "Attached Resume PDF \u2713";
       else if (/\blinkedin\b/.test(low)) answer = p.linkedin || prefs.linkedin || "";
       else if (/\bgithub|gitlab\b/.test(low)) answer = p.github || prefs.github || "";
-      else if (/\bportfolio|website|personal\s+site|url\b/.test(low)) answer = p.portfolio || p.github || "";
+      else if (/\bportfolio|website|personal\s+site|url\b/.test(low)) answer = p.portfolio || p.github || p.linkedin || "";
       else if (/\byears?\s+of\s+experience|how\s+many\s+years\b/.test(low)) answer = String(p.yearsExp ?? prefs.yearsExp ?? 2);
-      else if (/\blocation|city|where\s+are\s+you\s+based|country\b/.test(low)) answer = prefs.location || "Remote / Open to relocate";
-      else if (/\bnotice\s*period|when\s+can\s+you\s+start|availability\b/.test(low)) answer = prefs.noticePeriod || "Immediate / 2 weeks";
-      else if (/\bauthori[sz]ed|legally\s+permitted|eligible\s+to\s+work\b/.test(low)) answer = prefs.workAuth || "Yes";
+      else if (/\bauthori[sz]ed|legally\s+permitted|eligible\s+to\s+work|right\s+to\s+work\b/.test(low)) answer = prefs.workAuth || "Yes";
       else if (/\bsponsor|visa\b/.test(low)) answer = prefs.visaSponsorship || "No";
+      else if (/\bpreviously\s+worked|former\s+employee|government\s+official|sanctions|export\s+controls|conflict\s+of\s+interest|following\s+applies\b/.test(low)) {
+        const noneOpt = values.find((v) => /\bnone\b/i.test(String(v.label || v)));
+        const noOpt = values.find((v) => /^no\b/i.test(String(v.label || v)));
+        answer = String((noneOpt || noOpt)?.label || "No / None of the above");
+      } else if (/\bhow\s+did\s+you\s+hear|where\s+did\s+you\s+hear\b/.test(low)) answer = "Company Careers Page / FurryPals";
+      else if (/\b(location|city|where\s+are\s+you\s+(located|based)|current\s+country|country\s+of\s+residence)\b/.test(low)) answer = prefs.location || "Remote / Open to relocate";
+      else if (/\bnotice\s*period|when\s+can\s+you\s+start|availability\b/.test(low)) answer = prefs.noticePeriod || "Immediate / 2 weeks";
       else if (/\bsalary|compensation|ctc|expected\b/.test(low)) answer = prefs.expectedComp || "Competitive / Market";
       else if (/\bwhy\b|\bcover\s+letter\b|\btell\s+us\b|\badditional\b/.test(low)) {
         answer = `Excited to contribute hands-on experience in ${(p.skills || []).slice(0, 4).join(", ") || "product engineering"}.`;
       } else if (Array.isArray(values) && values.length > 0) {
         const noOpt = values.find((v) => /^no\b/i.test(String(v.label || v)));
         const yesOpt = values.find((v) => /^yes\b/i.test(String(v.label || v)));
-        answer = String(((/\bvisa|sponsor|relocat|conflict|former\b/.test(low) ? noOpt : yesOpt) || values[0]).value ?? (values[0].label || values[0]));
+        const noneOpt = values.find((v) => /\bnone\b/i.test(String(v.label || v)));
+        const chosen = (/\bvisa|sponsor|relocat|conflict|former|worked\s+for|sanctions|export\b/.test(low) ? noneOpt || noOpt : yesOpt) || values[0];
+        answer = String(chosen?.label ?? chosen?.text ?? chosen?.value ?? "Yes");
       } else {
         answer = "Yes";
       }
@@ -122108,6 +122164,39 @@ ${xrefOffset}
     } finally {
       if (timer) clearTimeout(timer);
     }
+  }
+  async function fetchDynamicQueryJobs({ query = "", location = "", country = "", workerUrl = getConfiguredWorkerUrl() } = {}) {
+    const cleanQuery = String(query || "").trim().split(/\s+/).slice(0, 3).join(" ");
+    const tasks = [];
+    if (cleanQuery) {
+      tasks.push(
+        fetchJson(`https://remotive.com/api/remote-jobs?search=${encodeURIComponent(cleanQuery)}`, 4500).then((d) => Array.isArray(d?.jobs) ? d.jobs.slice(0, 35).map((j) => ({
+          id: `rem:${j.id}`,
+          source: "remotive",
+          boardToken: "remotive",
+          externalId: String(j.id),
+          company: String(j.company_name || "Company").trim(),
+          title: String(j.title || "Remote Role").trim(),
+          location: String(j.candidate_required_location || "Worldwide / Remote").trim(),
+          remote: true,
+          applyUrl: j.url || "https://remotive.com",
+          description: stripHtml(j.description || "").slice(0, 900),
+          tags: inferTagsFromTitle(j.title || "", j.category || ""),
+          updatedAt: j.publication_date || "",
+          isLive: true
+        })) : [])
+      );
+    }
+    if (workerUrl) {
+      tasks.push(fetchWorkerJobs({ query: cleanQuery, location, country, workerUrl }));
+    }
+    if (!tasks.length) return [];
+    const settled = await Promise.allSettled(tasks);
+    const out = [];
+    for (const s of settled) {
+      if (s.status === "fulfilled" && Array.isArray(s.value)) out.push(...s.value);
+    }
+    return out;
   }
   async function fetchLiveAtsJobs(options = {}) {
     const workerUrl = options.workerUrl || getConfiguredWorkerUrl();
@@ -123054,8 +123143,9 @@ ${xrefOffset}
       } else if (currentStep === 4) {
         renderPriorityJobs();
         syncQuotaUi();
-        const q = summarizeMobileQuota(loadMobileQuota());
+        const q = summarizeMobileQuota(loadMobileQuota(profile?.email || ""));
         pet.setMood("celebrate", bubbleMsg || (q.canApply ? "Ready! Tap Apply Now below." : "Trial used \u2014 tap below for \u20B925 pack!"));
+        refreshDynamicStep4Jobs();
       }
       anchorPetForCurrentStep();
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -123198,27 +123288,44 @@ ${xrefOffset}
       syncQuotaUi();
       pet.setMood("celebrate", `Parsed ${profile.skills.length} skills! Review form below.`);
     }
+    let lastDynamicQueryKey = "";
+    async function refreshDynamicStep4Jobs() {
+      const kw = (prefs.customKeywords || (profile?.skills || []).slice(0, 2).join(" ") || profile?.headline || "engineer").trim();
+      const loc = (prefs.location || "").trim();
+      const queryKey = `${kw}::${loc}`;
+      if (queryKey === lastDynamicQueryKey) return;
+      lastDynamicQueryKey = queryKey;
+      const extra = await fetchDynamicQueryJobs({
+        query: kw,
+        location: loc,
+        country: prefs.geo?.country || ""
+      }).catch(() => []);
+      if (!extra.length) return;
+      const seen = new Set(jobs.map((j) => j.id));
+      let added = 0;
+      for (const job of extra) {
+        if (seen.has(job.id)) continue;
+        seen.add(job.id);
+        jobs.unshift(job);
+        added++;
+      }
+      if (added > 0 && currentStep === 4) {
+        const feedStatusEl = document.getElementById("feed-status");
+        if (feedStatusEl) feedStatusEl.textContent = `${jobs.length} live ATS & query jobs loaded`;
+        renderPriorityJobs();
+      }
+    }
     function updateLocationPreview() {
       const locVal = (document.getElementById("location-input").value || prefs.location || "").trim();
       const previewEl = document.getElementById("location-preview");
       if (!locVal) {
-        previewEl.textContent = `Enter your city/state or tap "Use My Current Location" (${jobs.length} live jobs loaded).`;
+        previewEl.textContent = 'Type any city, state, or country \u2014 or tap "Use My Current Location".';
         syncQuotaUi();
         return;
       }
-      const target = prefs.geo && prefs.geo.label?.toLowerCase() === locVal.toLowerCase() ? prefs.geo : locVal;
-      let exactCount = 0;
-      let countryCount = 0;
-      let remoteCount = 0;
-      for (const j of jobs) {
-        const geo = doesJobMatchLocation(j, target);
-        if (geo.exact) exactCount++;
-        else if (geo.country) countryCount++;
-        else if (geo.globalRemote) remoteCount++;
-      }
       const cityLabel = locVal.split(",")[0].trim();
-      const regionTotal = exactCount + countryCount + remoteCount;
-      previewEl.textContent = exactCount > 0 ? `${exactCount} direct jobs in ${cityLabel} \xB7 ${exactCount + countryCount} in ${prefs.geo?.country || "region"} + ${remoteCount} worldwide remote` : countryCount > 0 ? `0 direct on-site in ${cityLabel} \xB7 ${countryCount} across ${prefs.geo?.country || "India"} + ${remoteCount} worldwide remote (${regionTotal} total)` : `${remoteCount} worldwide remote roles available for "${cityLabel}"`;
+      const regionLabel = prefs.geo?.country ? `${cityLabel}, ${prefs.geo.country}` : cityLabel;
+      previewEl.textContent = `Targeting ${regionLabel} \u2014 live matching & query searches run in Step 4 \u2713`;
       syncQuotaUi();
     }
     async function selectPlaceObject(place) {
@@ -123654,7 +123761,7 @@ ${xrefOffset}
         item.div.classList.add("filling");
         item.valEl.style.color = "#0f172a";
         item.valEl.textContent = item.target;
-        await new Promise((r) => setTimeout(r, 145));
+        await new Promise((r) => setTimeout(r, 310));
         item.div.classList.remove("filling");
         item.div.classList.add("filled");
       }
@@ -123675,10 +123782,10 @@ ${xrefOffset}
         });
         if (mailRes.ok) {
           statusEl.style.color = "#059669";
-          statusEl.textContent = `Emailed ${packet.applyEmail} from apply@furrypals.xyz \u2713`;
+          statusEl.textContent = `Emailed ${packet.applyEmail} (+ CC to your inbox) \u2713`;
           pet.spawnHeart(2);
           pet.setMood("celebrate", `Sent real mail to ${job.company}! \u2713`);
-          await new Promise((r) => setTimeout(r, 280));
+          await new Promise((r) => setTimeout(r, 720));
           return;
         }
       }
@@ -123704,10 +123811,10 @@ ${xrefOffset}
         }
       }
       statusEl.style.color = "#059669";
-      statusEl.textContent = `Prepared #${indexNum} for ${job.company} (${packet.fieldCount} fields) \u2713`;
+      statusEl.textContent = packet.applyEmail && !workerUrl ? `Packet #${indexNum} ready \u2014 link Worker for auto-email or tap Open \u2197` : `Packet #${indexNum} ready for ${job.company} (${packet.fieldCount} fields) \u2713`;
       pet.spawnHeart(2);
-      pet.setMood("celebrate", `Prepared packet for ${job.company}! \u2713`);
-      await new Promise((r) => setTimeout(r, 280));
+      pet.setMood("celebrate", `Packet ready for ${job.company}! \u2713`);
+      await new Promise((r) => setTimeout(r, 680));
     }
     async function runOneByOneAutoApply() {
       setDrawerOpen(false);
@@ -123741,7 +123848,7 @@ ${xrefOffset}
           break;
         }
         batchCount++;
-        const packet = await inspectAndPrepareAtsPayload(job, profile, prefs);
+        const packet = await inspectAndPrepareAtsPayload(job, { ...profile || {}, savedFileName: savedPdf?.fileName || "" }, prefs);
         if (stopRequested) break;
         await animateLiveFormFill(job, packet, batchCount, plannedTotal);
         if (stopRequested) break;
