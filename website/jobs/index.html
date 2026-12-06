@@ -795,8 +795,8 @@
       display: none;
       align-items: flex-end;
       justify-content: center;
-      z-index: 80;
-      padding: 14px;
+      z-index: 92;
+      padding: 14px 14px max(18px, env(safe-area-inset-bottom));
     }
     .modal-bg.open { display: flex; }
     .modal-sheet {
@@ -833,6 +833,60 @@
     .live-field-row.filled {
       border-color: rgba(16, 185, 129, 0.38);
       background: #f0fdf4;
+    }
+    .copy-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 8px 0 10px;
+      padding: 8px;
+      border-radius: 12px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+    }
+    .copy-pill {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: #ffffff;
+      color: var(--text);
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 6px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: transform 100ms ease, background 120ms ease, border-color 120ms ease;
+    }
+    .copy-pill:active { transform: scale(0.96); }
+    .copy-pill.copied {
+      background: #ecfdf5;
+      border-color: #10b981;
+      color: #047857;
+    }
+    .live-iframe-box {
+      display: none;
+      margin: 8px 0 10px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      background: #ffffff;
+    }
+    .live-iframe-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 10px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      background: #f1f5f9;
+      border-bottom: 1px solid var(--border);
+    }
+    .live-iframe-box iframe {
+      display: block;
+      width: 100%;
+      height: 320px;
+      border: 0;
+      background: #ffffff;
     }
     .row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .kv-row { padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 12px; }
@@ -1149,6 +1203,25 @@
         <div id="live-apply-loc" style="font-size:12px;color:var(--muted);margin-top:2px;">Location</div>
       </div>
 
+      <div id="live-copy-bar" class="copy-bar" aria-label="1-tap form copy helpers">
+        <button class="copy-pill" data-copy-field="name" type="button">📋 Name</button>
+        <button class="copy-pill" data-copy-field="email" type="button">📧 Email</button>
+        <button class="copy-pill" data-copy-field="phone" type="button">📱 Phone</button>
+        <button class="copy-pill" data-copy-field="linkedin" type="button">🔗 LinkedIn</button>
+        <button class="copy-pill" data-copy-field="pitch" type="button">💬 Pitch</button>
+        <button class="copy-pill" id="live-save-pdf-btn" type="button">📄 Save PDF</button>
+      </div>
+
+      <div id="live-apply-iframe-wrap" class="live-iframe-box">
+        <div class="live-iframe-bar">
+          <span id="live-iframe-host">🌐 Live ATS Portal Inside FurryPals</span>
+          <a id="live-iframe-popout" href="#" target="_blank" rel="noopener noreferrer" style="color:var(--blue);text-decoration:none;">Full Tab ↗</a>
+        </div>
+        <iframe id="live-apply-iframe" title="Live ATS Portal" sandbox="allow-forms allow-scripts allow-same-origin allow-popups allow-top-navigation-by-user-activation"></iframe>
+      </div>
+
+      <div id="live-apply-blocked-note" style="display:none;margin:6px 0 10px;padding:8px 11px;border-radius:12px;background:#f8fafc;border:1px solid var(--border);font-size:11.5px;color:var(--muted);line-height:1.4;"></div>
+
       <div id="live-apply-human-banner" style="display:none;margin:8px 0 10px;padding:10px 12px;border-radius:14px;background:#fff7ed;border:1.5px solid #fdba74;color:#9a3412;">
         <div style="font-size:12.5px;font-weight:800;margin-bottom:4px;" id="live-apply-human-title">🐾 Quick human check needed!</div>
         <div style="font-size:12px;line-height:1.4;margin-bottom:8px;" id="live-apply-human-msg">Ooh, quick human check! Tap the verification box on the form for me pls ♥</div>
@@ -1157,9 +1230,13 @@
 
       <div id="live-apply-fields"></div>
 
-      <div id="live-apply-footer" style="margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+      <div id="live-apply-footer" style="margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
         <span id="live-apply-status" style="font-size:12px;font-weight:700;color:var(--muted);">Mapping ATS fields...</span>
-        <a id="live-apply-ext-link" class="mini-chip" href="#" target="_blank" rel="noopener noreferrer">Official Form ↗</a>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button id="live-apply-pause-btn" class="mini-chip" type="button" style="display:none;">Pause on Form</button>
+          <button id="live-apply-mark-btn" class="mini-chip" type="button" style="display:none;background:#059669;color:#fff;border-color:#059669;">Mark Applied ✓</button>
+          <a id="live-apply-ext-link" class="mini-chip" href="#" target="_blank" rel="noopener noreferrer">Official Form ↗</a>
+        </div>
       </div>
     </div>
   </div>

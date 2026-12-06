@@ -712,6 +712,17 @@ export function scoreMobileJobPriority(job, profile, prefs = {}) {
   };
 }
 
+export function canEmbedInIframe(applyUrl = '') {
+  try {
+    const host = new URL(applyUrl).hostname.toLowerCase();
+    // Verified live HEAD headers: job-boards.greenhouse.io and jobs.lever.co return no X-Frame-Options/CSP block.
+    // boards.greenhouse.io, jobs.ashbyhq.com, jobs.smartrecruiters.com, and workday return SAMEORIGIN/DENY.
+    return host === 'job-boards.greenhouse.io' || host.endsWith('.job-boards.greenhouse.io') || host === 'jobs.lever.co';
+  } catch {
+    return false;
+  }
+}
+
 export function buildPrefilledApplyUrl(job, profile = {}) {
   try {
     const u = new URL(job.applyUrl);

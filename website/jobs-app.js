@@ -122347,6 +122347,14 @@ ${xrefOffset}
       reasons: reasons.slice(0, 3)
     };
   }
+  function canEmbedInIframe(applyUrl = "") {
+    try {
+      const host = new URL(applyUrl).hostname.toLowerCase();
+      return host === "job-boards.greenhouse.io" || host.endsWith(".job-boards.greenhouse.io") || host === "jobs.lever.co";
+    } catch {
+      return false;
+    }
+  }
   function buildPrefilledApplyUrl(job, profile = {}) {
     try {
       const u = new URL(job.applyUrl);
@@ -123315,13 +123323,21 @@ ${xrefOffset}
         const queuedHint = document.createElement("span");
         queuedHint.style.cssText = "font-size:11.5px;color:var(--muted);font-weight:600;";
         queuedHint.textContent = idx < 5 ? "Queued for free trial" : "Ready in queue";
+        const actionsWrap = document.createElement("div");
+        actionsWrap.style.cssText = "display:flex;gap:5px;align-items:center;";
+        const liveBtn = document.createElement("button");
+        liveBtn.className = "mini-chip";
+        liveBtn.type = "button";
+        liveBtn.textContent = canEmbedInIframe(job.applyUrl) ? "\u{1F310} Live Form" : "\u{1F4CB} Form Helper";
+        liveBtn.onclick = () => openInteractivePortalForJob(job, idx);
         const jdLink = document.createElement("a");
         jdLink.className = "mini-chip";
-        jdLink.href = job.applyUrl;
+        jdLink.href = buildPrefilledApplyUrl(job, profile);
         jdLink.target = "_blank";
         jdLink.rel = "noopener noreferrer";
-        jdLink.textContent = "View JD \u2197";
-        row.append(queuedHint, jdLink);
+        jdLink.textContent = "Open \u2197";
+        actionsWrap.append(liveBtn, jdLink);
+        row.append(queuedHint, actionsWrap);
       }
       card.append(topPart, row);
       return card;
@@ -123412,7 +123428,155 @@ ${xrefOffset}
     const liveHumanBanner = document.getElementById("live-apply-human-banner");
     const liveHumanMsg = document.getElementById("live-apply-human-msg");
     const liveHumanDoneBtn = document.getElementById("live-apply-human-done-btn");
+    const liveIframeWrap = document.getElementById("live-apply-iframe-wrap");
+    const liveIframe = document.getElementById("live-apply-iframe");
+    const liveIframeHost = document.getElementById("live-iframe-host");
+    const liveIframePopout = document.getElementById("live-iframe-popout");
+    const liveBlockedNote = document.getElementById("live-apply-blocked-note");
+    const livePauseBtn = document.getElementById("live-apply-pause-btn");
+    const liveMarkBtn = document.getElementById("live-apply-mark-btn");
+    const liveSavePdfBtn = document.getElementById("live-save-pdf-btn");
     let pendingHumanResolve = null;
+    let keepLiveModalOpenOnPause = false;
+    function triggerSavedPdfDownload() {
+      if (!savedPdf?.dataUrl) {
+        pet.setMood("idle", "Upload or generate your PDF in Step 1 first!");
+        return false;
+      }
+      const a = document.createElement("a");
+      a.href = savedPdf.dataUrl;
+      a.download = savedPdf.fileName || "Resume.pdf";
+      a.click();
+      pet.setMood("celebrate", `Saved ${savedPdf.fileName || "Resume.pdf"} to device! \u2665`);
+      return true;
+    }
+    async function copyTextToClipboard(text) {
+      const val = String(text || "").trim();
+      if (!val) return false;
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(val);
+          return true;
+        }
+      } catch (_) {
+      }
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = val;
+        ta.style.cssText = "position:fixed;left:0;top:0;width:2px;height:2px;opacity:0.01;";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        ta.setSelectionRange(0, val.length);
+        const ok = document.execCommand("copy");
+        ta.remove();
+        return ok;
+      } catch (_) {
+        return false;
+      }
+    }
+    function setupLiveCopyBar(packet) {
+      const fieldValues = {
+        name: profile?.name || "",
+        email: profile?.email || "",
+        phone: profile?.phone || "",
+        linkedin: profile?.linkedin || "",
+        pitch: packet?.coverPitch || ""
+      };
+      document.querySelectorAll("#live-copy-bar [data-copy-field]").forEach((btn) => {
+        btn.classList.remove("copied");
+        const key = btn.dataset.copyField;
+        btn.style.display = fieldValues[key] ? "inline-flex" : "none";
+        btn.onclick = async () => {
+          const val = fieldValues[key];
+          const ok = await copyTextToClipboard(val);
+          if (ok) {
+            btn.classList.add("copied");
+            pet.setMood("idle", `Copied ${key}! Paste it right into the form \u2665`);
+            setTimeout(() => btn.classList.remove("copied"), 1400);
+          } else {
+            pet.setMood("idle", `${key}: ${val}`);
+          }
+        };
+      });
+      if (liveSavePdfBtn) {
+        liveSavePdfBtn.style.display = savedPdf?.dataUrl ? "inline-flex" : "none";
+        liveSavePdfBtn.onclick = () => triggerSavedPdfDownload();
+      }
+    }
+    function configureLivePortalFrame(job, prefilledUrl) {
+      if (!liveIframeWrap || !liveIframe) return;
+      if (canEmbedInIframe(prefilledUrl)) {
+        let hostLabel = job.source || "ATS";
+        try {
+          hostLabel = new URL(prefilledUrl).hostname;
+        } catch {
+        }
+        if (liveIframeHost) liveIframeHost.textContent = `\u{1F310} Live on ${hostLabel}`;
+        if (liveIframePopout) liveIframePopout.href = prefilledUrl;
+        if (liveIframe.getAttribute("data-loaded-url") !== prefilledUrl) {
+          liveIframe.src = prefilledUrl;
+          liveIframe.setAttribute("data-loaded-url", prefilledUrl);
+        }
+        liveIframeWrap.style.display = "block";
+        if (liveBlockedNote) liveBlockedNote.style.display = "none";
+      } else {
+        liveIframeWrap.style.display = "none";
+        liveIframe.src = "about:blank";
+        liveIframe.removeAttribute("data-loaded-url");
+        if (liveBlockedNote) {
+          liveBlockedNote.style.display = "block";
+          liveBlockedNote.innerHTML = `\u{1F512} <strong>${job.company}</strong> (${job.source}) blocks embedded iframes (<code>X-Frame-Options</code>). Use your <strong>1-Tap Copy Pills</strong> above and tap <strong>Official Form \u2197</strong> below to apply on their site!`;
+        }
+      }
+    }
+    async function openInteractivePortalForJob(job, idx) {
+      if (runningApply) return;
+      const packet = await inspectAndPrepareAtsPayload(job, profile, prefs);
+      const prefilledUrl = buildPrefilledApplyUrl(job, profile);
+      if (liveHumanBanner) liveHumanBanner.style.display = "none";
+      document.getElementById("live-apply-step").textContent = canEmbedInIframe(prefilledUrl) ? "\u{1F310} Live Portal Viewer" : "\u{1F4CB} Guided Form Helper";
+      document.getElementById("live-apply-company").textContent = `${job.company} \xB7 ${job.source}`;
+      document.getElementById("live-apply-match").textContent = `${job.match.score}% Match`;
+      document.getElementById("live-apply-role").textContent = job.title;
+      document.getElementById("live-apply-loc").textContent = job.location;
+      document.getElementById("live-apply-ext-link").href = prefilledUrl;
+      setupLiveCopyBar(packet);
+      configureLivePortalFrame(job, prefilledUrl);
+      const fieldsContainer = document.getElementById("live-apply-fields");
+      fieldsContainer.textContent = "";
+      const statusEl = document.getElementById("live-apply-status");
+      statusEl.style.color = "#2563eb";
+      statusEl.textContent = canEmbedInIframe(prefilledUrl) ? "Use 1-Tap Copy pills above to fill & submit right in this viewer." : "Use 1-Tap Copy pills above, then finish cleanly on Official Form \u2197.";
+      if (livePauseBtn) livePauseBtn.style.display = "none";
+      if (liveMarkBtn) {
+        liveMarkBtn.style.display = "inline-flex";
+        liveMarkBtn.onclick = () => {
+          const credit = consumeMobileCredit(profile?.email || "");
+          if (!credit.allowed) {
+            liveApplyModal.classList.remove("open");
+            paywallModal.classList.add("open");
+            return;
+          }
+          appliedMap[job.id] = {
+            status: "submitted_form",
+            at: (/* @__PURE__ */ new Date()).toISOString(),
+            fieldCount: packet.fieldCount,
+            packet
+          };
+          safeSetJson(STORAGE_APPLIED_KEY, appliedMap);
+          updateSingleCardInPlace(job, idx);
+          syncQuotaUi();
+          liveApplyModal.classList.remove("open");
+          if (liveIframe) liveIframe.src = "about:blank";
+          pet.spawnHeart(2);
+          pet.setMood("celebrate", `Marked ${job.company} applied! \u2713`);
+        };
+      }
+      liveApplyModal.classList.add("open");
+      anchorPetForCurrentStep();
+      pet.setMood("idle", canEmbedInIframe(prefilledUrl) ? `Live ${job.company} form open! Tap Copy pills above to paste \u2665` : `Tap Copy pills above, then open ${job.company}'s form \u2665`);
+    }
     function showCuteHumanPause(message) {
       const cuteText = message || "Ooh, quick human check! Tap this box for me pls \u2665";
       if (liveHumanMsg) liveHumanMsg.textContent = cuteText;
@@ -123448,6 +123612,19 @@ ${xrefOffset}
       document.getElementById("live-apply-loc").textContent = job.location;
       const prefilledUrl = buildPrefilledApplyUrl(job, profile);
       document.getElementById("live-apply-ext-link").href = prefilledUrl;
+      setupLiveCopyBar(packet);
+      configureLivePortalFrame(job, prefilledUrl);
+      if (liveMarkBtn) liveMarkBtn.style.display = "none";
+      if (livePauseBtn) {
+        livePauseBtn.style.display = "inline-flex";
+        livePauseBtn.onclick = () => {
+          keepLiveModalOpenOnPause = true;
+          stopRequested = true;
+          livePauseBtn.style.display = "none";
+          if (liveMarkBtn) liveMarkBtn.style.display = "inline-flex";
+          pet.setMood("idle", "Paused here! Use Copy pills above & hit Mark Applied \u2713");
+        };
+      }
       const statusEl = document.getElementById("live-apply-status");
       statusEl.style.color = "#2563eb";
       statusEl.textContent = `Inspecting ${job.company} ATS fields...`;
@@ -123585,7 +123762,11 @@ ${xrefOffset}
           break;
         }
       }
-      liveApplyModal.classList.remove("open");
+      if (!keepLiveModalOpenOnPause) {
+        liveApplyModal.classList.remove("open");
+        if (liveIframe) liveIframe.src = "about:blank";
+      }
+      keepLiveModalOpenOnPause = false;
       runningApply = false;
       stopRequested = false;
       syncQuotaUi();
@@ -123613,8 +123794,10 @@ ${xrefOffset}
     document.getElementById("drawer-pet-action").onclick = () => pet.petMe();
     document.getElementById("drawer-flip-action").onclick = () => pet.flipTrick();
     document.getElementById("live-apply-stop-btn").onclick = () => {
+      keepLiveModalOpenOnPause = false;
       stopRequested = true;
       liveApplyModal.classList.remove("open");
+      if (liveIframe) liveIframe.src = "about:blank";
     };
     const pdfInput = document.getElementById("pdf-upload");
     const uploadZone = document.getElementById("upload-zone");
@@ -123721,11 +123904,7 @@ ${bEdu}` : ""
       renderProfileStep();
     };
     document.getElementById("download-pdf-btn").onclick = () => {
-      if (!savedPdf?.dataUrl) return;
-      const a = document.createElement("a");
-      a.href = savedPdf.dataUrl;
-      a.download = savedPdf.fileName || "Resume.pdf";
-      a.click();
+      triggerSavedPdfDownload();
     };
     document.getElementById("clear-resume-btn").onclick = () => {
       profile = null;
