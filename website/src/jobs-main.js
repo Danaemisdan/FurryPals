@@ -9,7 +9,7 @@ import {
   PERSONALITY_LINES
 } from '../../src/config.js';
 import { extractPdfWithPreviews } from '../../src/resume/pdf-parser.js';
-import { parseResumeToProfile } from '../../src/resume/profile-engine.js';
+import { parseResumeToProfile, buildResumePdfBlob } from '../../src/resume/profile-engine.js';
 import {
   loadMobileQuota,
   summarizeMobileQuota,
@@ -69,22 +69,6 @@ function readFileAsDataUrl(file) {
       resolve('');
     }
   });
-}
-
-function createDemoResumeText() {
-  return [
-    'Alex Rivera',
-    'alex.rivera@example.com | +91 98765 43210',
-    'https://linkedin.com/in/alexrivera https://github.com/alexrivera',
-    'Senior Full-Stack Software Engineer (4+ years)',
-    'Experience',
-    'Senior Software Engineer | 2022 - Present',
-    '- Built real-time web apps serving 120k+ users and automated ATS workflows.',
-    'Skills',
-    'TypeScript, JavaScript, React, Next.js, Node.js, Python, PostgreSQL, AWS, Docker, GraphQL, Tailwind CSS',
-    'Education',
-    'B.Tech Computer Science | 2018 - 2022'
-  ].join('\n');
 }
 
 function suggestFocusFromProfile(profile) {
@@ -558,6 +542,7 @@ class FloatingScreenPet {
   const dockQuotaBtn = document.getElementById('dock-quota-btn');
   const liveApplyModal = document.getElementById('live-apply-modal');
   const liveApplySheet = document.getElementById('live-apply-sheet');
+  const builderModal = document.getElementById('builder-modal');
   const paywallModal = document.getElementById('paywall-modal');
   const inspectorModal = document.getElementById('inspector-modal');
   const inspectorTitle = document.getElementById('inspector-title');
@@ -798,21 +783,47 @@ class FloatingScreenPet {
     nextWrap.style.display = 'flex';
 
     const pdfBadge = document.getElementById('saved-resume-badge');
+    const dlBtn = document.getElementById('download-pdf-btn');
     if (savedPdf?.fileName) {
       pdfBadge.style.display = 'inline-flex';
       pdfBadge.textContent = `📎 ${savedPdf.fileName} (${savedPdf.sizeKb} KB) · Saved for Forms ✓`;
+      dlBtn.style.display = savedPdf.dataUrl ? 'inline-flex' : 'none';
     } else {
       pdfBadge.style.display = 'inline-flex';
-      pdfBadge.textContent = '📄 Text Profile Saved · Attach PDF anytime';
+      pdfBadge.textContent = '📄 Profile Saved · Attach or Build PDF';
+      dlBtn.style.display = 'none';
     }
 
     document.getElementById('edit-name').value = profile.name || '';
     document.getElementById('edit-phone').value = profile.phone || '';
     document.getElementById('edit-email').value = profile.email || '';
-    document.getElementById('edit-years').value = String(profile.yearsExp ?? 2);
+    document.getElementById('edit-years').value = String(profile.yearsExp ?? 1);
     document.getElementById('edit-headline').value = profile.headline || '';
     document.getElementById('edit-link').value = profile.linkedin || profile.portfolio || profile.github || '';
     document.getElementById('edit-edu').value = profile.education || '';
+
+    const expWrap = document.getElementById('parsed-exp-wrap');
+    const expList = document.getElementById('parsed-exp-list');
+    if (expWrap && expList && Array.isArray(profile.experienceList) && profile.experienceList.length) {
+      expWrap.style.display = 'block';
+      expList.textContent = '';
+      for (const e of profile.experienceList) {
+        const div = document.createElement('div');
+        div.className = 'exp-entry-card';
+        div.innerHTML = `<strong></strong> <span style="color:var(--muted);"></span>`;
+        div.querySelector('strong').textContent = e.role || 'Role';
+        div.querySelector('span').textContent = `${e.company ? `· ${e.company} ` : ''}${e.duration ? `(${e.duration})` : ''}`;
+        if (e.bullets?.[0]) {
+          const p = document.createElement('div');
+          p.style.cssText = 'color:#475569;font-size:11.5px;margin-top:3px;';
+          p.textContent = e.bullets[0];
+          div.appendChild(p);
+        }
+        expList.appendChild(div);
+      }
+    } else if (expWrap) {
+      expWrap.style.display = 'none';
+    }
 
     const skillsBox = document.getElementById('parsed-skills');
     skillsBox.textContent = '';
@@ -1284,23 +1295,117 @@ class FloatingScreenPet {
   // Step 1
   const pdfInput = document.getElementById('pdf-upload');
   const uploadZone = document.getElementById('upload-zone');
+  const scanCard = document.getElementById('pdf-scan-card');
+  const scanThumb = document.getElementById('pdf-scan-thumb');
+  const scanTitle = document.getElementById('pdf-scan-title');
+  const scanSub = document.getElementById('pdf-scan-sub');
+
   uploadZone.onclick = () => pdfInput.click();
   uploadZone.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') pdfInput.click(); };
   pdfInput.onchange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    scanCard.classList.add('active');
+    scanTitle.textContent = `Pet reading ${file.name}...`;
+    scanSub.textContent = 'Reconstructing columns, clickable links & dates...';
+    pet.anchorToElement(scanCard, 0.86, 2);
     pet.setMood('walk', `Reading ${file.name}...`);
     try {
-      const parsed = await extractPdfWithPreviews(file, 0);
+      const parsed = await extractPdfWithPreviews(file, 1);
+      if (parsed.previewPages?.[0]) scanThumb.src = parsed.previewPages[0];
+      scanTitle.textContent = `Read ${parsed.pageCount} page(s) · Extracting experience...`;
+      scanSub.textContent = `${parsed.annotationLinks?.length || 0} hyperlink(s) & sections found`;
+      await new Promise((r) => setTimeout(r, 520));
       await applyParsedProfile(parsed.text || '', file.name, file);
     } catch (_) {
-      pet.setMood('idle', 'Could not read PDF — try Sample Resume or Paste Text!');
+      pet.setMood('idle', 'Could not read PDF — try Build Resume or Paste Text!');
+    } finally {
+      scanCard.classList.remove('active');
+      anchorPetForCurrentStep();
     }
     pdfInput.value = '';
   };
 
-  document.getElementById('demo-cv-btn').onclick = async () => {
-    await applyParsedProfile(createDemoResumeText(), 'Sample Resume', null);
+  document.getElementById('open-builder-btn').onclick = () => {
+    if (profile) {
+      document.getElementById('bld-name').value = profile.name || '';
+      document.getElementById('bld-phone').value = profile.phone || '';
+      document.getElementById('bld-email').value = profile.email || '';
+      document.getElementById('bld-years').value = String(profile.yearsExp ?? 2);
+      document.getElementById('bld-role').value = profile.headline || '';
+      document.getElementById('bld-edu').value = profile.education || '';
+      document.getElementById('bld-skills').value = (profile.skills || []).slice(0, 10).join(', ');
+    }
+    builderModal.classList.add('open');
+  };
+  document.getElementById('close-builder-btn').onclick = () => builderModal.classList.remove('open');
+  document.getElementById('builder-fill-sample-btn').onclick = () => {
+    document.getElementById('bld-name').value = 'Alex Rivera';
+    document.getElementById('bld-phone').value = '+91 98765 43210';
+    document.getElementById('bld-email').value = 'alex.rivera@example.com';
+    document.getElementById('bld-years').value = '4';
+    document.getElementById('bld-role').value = 'Senior Full-Stack Product Engineer';
+    document.getElementById('bld-company').value = 'FurryLabs (2022 - Present)';
+    document.getElementById('bld-edu').value = 'B.Tech Computer Science, 2021';
+    document.getElementById('bld-skills').value = 'TypeScript, React, Next.js, Node.js, Python, PostgreSQL, AWS, Figma';
+    document.getElementById('bld-summary').value = 'Built real-time web products serving 120k+ users and automated ATS workflows.';
+  };
+  document.getElementById('generate-cv-btn').onclick = async () => {
+    const bName = document.getElementById('bld-name').value.trim() || 'Candidate';
+    const bPhone = document.getElementById('bld-phone').value.trim();
+    const bEmail = document.getElementById('bld-email').value.trim();
+    const bYears = parseInt(document.getElementById('bld-years').value, 10) || 2;
+    const bRole = document.getElementById('bld-role').value.trim() || 'Product Builder';
+    const bComp = document.getElementById('bld-company').value.trim();
+    const bEdu = document.getElementById('bld-edu').value.trim();
+    const bSkills = document.getElementById('bld-skills').value.split(/[,|]+/).map((s) => s.trim()).filter(Boolean);
+    const bSum = document.getElementById('bld-summary').value.trim();
+
+    if (!bEmail || !bSkills.length) {
+      pet.setMood('idle', 'Add at least Email & Skills to build PDF!');
+      return;
+    }
+
+    const builtProfile = {
+      name: bName,
+      email: bEmail,
+      phone: bPhone,
+      headline: bRole,
+      education: bEdu,
+      skills: bSkills,
+      summary: bSum,
+      experienceList: bComp ? [{ role: bRole, company: bComp, duration: '', bullets: bSum ? [bSum] : [] }] : []
+    };
+    const pdfBlob = buildResumePdfBlob(builtProfile);
+    const pdfFileName = `${bName.replace(/[^a-z0-9]+/gi, '_')}_Resume.pdf`;
+    const pdfFile = new File([pdfBlob], pdfFileName, { type: 'application/pdf' });
+
+    const textDump = [
+      bName,
+      [bEmail, bPhone].filter(Boolean).join(' | '),
+      bRole,
+      bSum,
+      'Experience',
+      bComp ? `${bRole} at ${bComp}` : `${bRole} (${bYears} years)`,
+      bSum ? `- ${bSum}` : '',
+      'Skills',
+      bSkills.join(', '),
+      bEdu ? `Education\n${bEdu}` : ''
+    ].filter(Boolean).join('\n');
+
+    builderModal.classList.remove('open');
+    await applyParsedProfile(textDump, pdfFileName, pdfFile);
+    profile.yearsExp = bYears;
+    safeSetJson(STORAGE_PROFILE_KEY, profile);
+    renderProfileStep();
+  };
+
+  document.getElementById('download-pdf-btn').onclick = () => {
+    if (!savedPdf?.dataUrl) return;
+    const a = document.createElement('a');
+    a.href = savedPdf.dataUrl;
+    a.download = savedPdf.fileName || 'Resume.pdf';
+    a.click();
   };
   document.getElementById('toggle-paste-btn').onclick = () => {
     const box = document.getElementById('paste-box');

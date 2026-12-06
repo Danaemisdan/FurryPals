@@ -120732,22 +120732,90 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
 
   // src/resume/pdf-parser.js
   globalThis.pdfjsWorker = pdf_worker_exports;
-  function extractPageLines(items) {
-    let out = "";
-    let lastY = null;
-    for (const item of items || []) {
-      const str = item.str || "";
-      if (!str) continue;
-      const y = item.transform?.[5];
-      if (lastY !== null && typeof y === "number" && Math.abs(y - lastY) > 4) {
-        out += "\n";
-      } else if (out && !out.endsWith(" ") && !out.endsWith("\n") && !str.startsWith(" ")) {
-        out += " ";
+  function joinLineSegments(spans) {
+    if (!spans.length) return "";
+    let text = spans[0].str;
+    for (let i = 1; i < spans.length; i++) {
+      const prev = spans[i - 1];
+      const cur = spans[i];
+      const prevEnd = prev.x + prev.w;
+      const gap = cur.x - prevEnd;
+      const avgChar = Math.max(2.5, (prev.h || 10) * 0.24);
+      if (gap > avgChar && !text.endsWith(" ") && !cur.str.startsWith(" ")) {
+        text += " ";
       }
-      out += str;
-      if (typeof y === "number") lastY = y;
+      text += cur.str;
     }
-    return out.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+    return text.replace(/[ \t]+/g, " ").trim();
+  }
+  function splitRowSegments(rowSpans, pageWidth) {
+    const sorted = [...rowSpans].sort((a, b) => a.x - b.x);
+    const gutterThreshold = Math.max(36, pageWidth * 0.065);
+    const groups = [[sorted[0]]];
+    for (let i = 1; i < sorted.length; i++) {
+      const prev = sorted[i - 1];
+      const cur = sorted[i];
+      const gap = cur.x - (prev.x + prev.w);
+      if (gap > gutterThreshold) {
+        groups.push([cur]);
+      } else {
+        groups[groups.length - 1].push(cur);
+      }
+    }
+    return groups.map((grp) => ({
+      xMin: grp[0].x,
+      xMax: grp[grp.length - 1].x + grp[grp.length - 1].w,
+      y: grp[0].y,
+      h: grp[0].h,
+      text: joinLineSegments(grp)
+    })).filter((g) => g.text);
+  }
+  function extractPageLines(items, pageWidth = 600, pageHeight = 800) {
+    const cleanItems = [];
+    for (const item of items || []) {
+      const str = String(item.str || "");
+      if (!str.trim()) continue;
+      const x = Number(item.transform?.[4] ?? 0);
+      const y = Number(item.transform?.[5] ?? 0);
+      const w = Number(item.width ?? 0);
+      const h = Math.abs(Number(item.transform?.[3] ?? item.transform?.[0] ?? 10)) || 10;
+      cleanItems.push({ str, x, y, w, h });
+    }
+    if (!cleanItems.length) return "";
+    cleanItems.sort((a, b) => b.y - a.y || a.x - b.x);
+    const rows = [];
+    for (const it of cleanItems) {
+      const lastRow = rows[rows.length - 1];
+      if (lastRow && Math.abs(lastRow[0].y - it.y) <= Math.max(4.5, it.h * 0.45)) {
+        lastRow.push(it);
+      } else {
+        rows.push([it]);
+      }
+    }
+    const segmentedRows = rows.map((r) => splitRowSegments(r, pageWidth));
+    const twoColRows = segmentedRows.filter((segs) => segs.length >= 2);
+    if (twoColRows.length >= 3) {
+      const splitMidpoints = twoColRows.map((segs) => (segs[0].xMax + segs[1].xMin) / 2);
+      splitMidpoints.sort((a, b) => a - b);
+      const gutterX = splitMidpoints[Math.floor(splitMidpoints.length / 2)];
+      const headerFloorY = pageHeight * 0.8;
+      const topBanner = [];
+      const leftCol = [];
+      const rightCol = [];
+      for (const segs of segmentedRows) {
+        if (segs.length === 1 && segs[0].y >= headerFloorY && segs[0].xMax - segs[0].xMin > pageWidth * 0.42) {
+          topBanner.push(segs[0].text);
+          continue;
+        }
+        for (const seg of segs) {
+          const center = (seg.xMin + seg.xMax) / 2;
+          if (center < gutterX) leftCol.push(seg.text);
+          else rightCol.push(seg.text);
+        }
+      }
+      return [...topBanner, "", ...leftCol, "", ...rightCol].join("\n").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+    }
+    return segmentedRows.map((segs) => segs.map((s) => s.text).join(" ")).join("\n").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
   }
   async function extractPdfWithPreviews(file, maxPreviewPages = 6) {
     const buffer = await file.arrayBuffer();
@@ -120759,15 +120827,24 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     const pdf = await loadingTask.promise;
     const pagesText = [];
     const previewPages = [];
+    const annotationLinks = [];
     const previewLimit = Math.min(pdf.numPages, maxPreviewPages);
     for (let i = 1; i <= pdf.numPages; i++) {
       const page = await pdf.getPage(i);
+      const baseVp = page.getViewport({ scale: 1 });
       const content = await page.getTextContent();
-      pagesText.push(extractPageLines(content.items));
+      pagesText.push(extractPageLines(content.items, baseVp.width, baseVp.height));
+      try {
+        const anns = await page.getAnnotations();
+        for (const a of anns || []) {
+          const href = String(a?.url || a?.unsafeUrl || "").trim();
+          if (href && !annotationLinks.includes(href)) annotationLinks.push(href);
+        }
+      } catch (_) {
+      }
       if (i <= previewLimit && typeof document !== "undefined") {
-        const baseVp = page.getViewport({ scale: 1 });
-        const targetWidth = Math.min(1120, Math.max(820, Math.round((window.innerWidth || 1280) * 0.85)));
-        const scale = Math.min(2.2, Math.max(1, targetWidth / Math.max(1, baseVp.width)));
+        const targetWidth = Math.min(1120, Math.max(720, Math.round((window.innerWidth || 1280) * 0.85)));
+        const scale = Math.min(2, Math.max(0.85, targetWidth / Math.max(1, baseVp.width)));
         const viewport = page.getViewport({ scale });
         const canvas = document.createElement("canvas");
         canvas.width = Math.round(viewport.width);
@@ -120777,15 +120854,21 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
           ctx.fillStyle = "#ffffff";
           ctx.fillRect(0, 0, canvas.width, canvas.height);
           await page.render({ canvasContext: ctx, viewport }).promise;
-          previewPages.push(canvas.toDataURL("image/png"));
+          previewPages.push(canvas.toDataURL("image/jpeg", 0.82));
         }
       }
+    }
+    let combinedText = pagesText.join("\n\n").trim();
+    if (annotationLinks.length) {
+      combinedText += `
+Links: ${annotationLinks.join(" ")}`;
     }
     return {
       pageCount: pdf.numPages,
       pagesText,
       previewPages,
-      text: pagesText.join("\n\n").trim()
+      annotationLinks,
+      text: combinedText
     };
   }
 
@@ -120950,7 +121033,7 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     ga4: "google analytics",
     ux: "ui/ux"
   };
-  var SECTION_HEADER_RE = /^(skills|technical skills|core competencies|competencies|tools|technologies|tech stack|expertise|experience|work experience|employment|projects|education|certifications|summary|profile|about|languages|spoken languages|awards|honors|achievements|interests|hobbies|publications|references|volunteer|extracurricular)\b[:\s-]*$/i;
+  var SECTION_HEADER_RE = /^(skills|technical skills|core competencies|competencies|tools|technologies|tech stack|areas of expertise|expertise|experience|work experience|professional experience|employment|career history|internships|projects|education|academic background|qualifications|certifications|summary|professional summary|profile|about|about me|languages|spoken languages|awards|honors|achievements|interests|hobbies|publications|references|volunteer|links|contact)\b[:\s-]*$/i;
   function extractNamedSection(text = "", namesRe) {
     const lines = String(text || "").split("\n");
     let capturing = false;
@@ -120961,12 +121044,12 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
         if (capturing && out.length > 0) out.push("");
         continue;
       }
-      const cleanHead = line.replace(/[:\-–—]+$/, "").trim();
-      if (cleanHead.length < 38 && namesRe.test(cleanHead)) {
+      const cleanHead = line.replace(/[:\-–—•]+$/, "").trim();
+      if (cleanHead.length < 40 && namesRe.test(cleanHead)) {
         capturing = true;
         continue;
       }
-      if (capturing && cleanHead.length < 38 && SECTION_HEADER_RE.test(cleanHead)) {
+      if (capturing && cleanHead.length < 40 && SECTION_HEADER_RE.test(cleanHead)) {
         break;
       }
       if (capturing) out.push(line);
@@ -120974,51 +121057,107 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     return out.join("\n").trim();
   }
   function extractPhone(text = "") {
-    const candidates = String(text || "").match(/(?:\+?\d{1,3}[\s.\-]?)?(?:\(?\d{2,5}\)?[\s.\-]?){2,4}\d{2,5}/g) || [];
-    for (const raw of candidates) {
-      const digits = raw.replace(/\D/g, "");
-      if (digits.length >= 10 && digits.length <= 15 && !/^(19|20)\d{2}(19|20)\d{2}/.test(digits)) {
-        return raw.trim();
+    const s = String(text || "");
+    const telMatch = s.match(/tel:([+\d().\-\s]{8,22})/i);
+    if (telMatch) return telMatch[1].trim();
+    const patterns = [
+      /(?:\+?\d{1,3}[\s.\-]?)?\(?\d{2,5}\)?[\s.\-]?\d{3,5}[\s.\-]?\d{3,5}/g,
+      /\+?\d(?:[\s.\-]?\d){9,14}/g
+    ];
+    for (const re of patterns) {
+      const matches = s.match(re) || [];
+      for (const raw of matches) {
+        const digits = raw.replace(/\D/g, "");
+        if (digits.length >= 10 && digits.length <= 15 && !/^(19|20)\d{2}(19|20)\d{2}/.test(digits)) {
+          return raw.replace(/\s+/g, " ").trim();
+        }
       }
     }
     return "";
   }
-  function extractExperienceYears(text = "") {
-    const expSection = extractNamedSection(text, /^(?:work\s+)?experience|employment|career history$/i);
-    const scanTarget = expSection || (String(text).split(/\n(?:education|academic|qualifications)\b/i)[0] || String(text));
-    const explicit = [...scanTarget.matchAll(/\b(\d{1,2})\+?\s*(?:years?|yrs?)\b/gi)].map((m) => parseInt(m[1], 10)).filter((n) => n > 0 && n <= 30);
-    if (explicit.length) return Math.max(...explicit);
-    const workScope = expSection || scanTarget;
-    const rangeRe = /\b(20\d{2}|19\d{2})\s*(?:[-–—to]+)\s*(present|current|now|20\d{2}|19\d{2})\b/gi;
-    const spans = [];
+  var MONTH_MAP = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, sept: 8, oct: 9, nov: 10, dec: 11 };
+  function parseDateRangeMonths(str = "") {
     const curYear = (/* @__PURE__ */ new Date()).getFullYear();
-    let minStart = curYear;
-    let maxEnd = 0;
-    for (const m of workScope.matchAll(rangeRe)) {
-      const start = parseInt(m[1], 10);
-      const end = /present|current|now/i.test(m[2]) ? curYear : parseInt(m[2], 10);
-      if (start >= 1995 && end >= start && end <= curYear + 1) {
-        spans.push(Math.max(1, end - start));
-        if (start < minStart) minStart = start;
-        if (end > maxEnd) maxEnd = end;
+    const curMonth = (/* @__PURE__ */ new Date()).getMonth();
+    const m = String(str).match(/\b(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+)?(20\d{2}|19\d{2})\s*(?:[-–—to]+)\s*(?:(present|current|now)|(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+)?(20\d{2}|19\d{2}))\b/i);
+    if (!m) return null;
+    const sYear = parseInt(m[2], 10);
+    const sMonth = m[1] ? MONTH_MAP[m[1].toLowerCase()] ?? 0 : 0;
+    const isNow = Boolean(m[3]);
+    const eYear = isNow ? curYear : parseInt(m[5], 10);
+    const eMonth = isNow ? curMonth : m[4] ? MONTH_MAP[m[4].toLowerCase()] ?? 11 : 11;
+    if (sYear < 1995 || eYear < sYear || eYear > curYear + 1) return null;
+    return {
+      raw: m[0].trim(),
+      months: Math.max(1, (eYear - sYear) * 12 + (eMonth - sMonth) + 1)
+    };
+  }
+  function extractWorkExperience(text = "") {
+    let expBlock = extractNamedSection(text, /^(?:work\s+|professional\s+)?experience|employment|career history|internships$/i);
+    if (!expBlock) {
+      expBlock = String(text || "").split(/\n(?:education|academic background|qualifications)\b/i)[0] || "";
+    }
+    const lines = expBlock.split("\n").map((l) => l.trim()).filter(Boolean);
+    const entries = [];
+    let current = null;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (/^(b\.?tech|b\.?e\.?|b\.?sc|m\.?tech|mba|bachelor|master|university|college|high school|cgpa|gpa)/i.test(line)) {
+        continue;
+      }
+      const range = parseDateRangeMonths(line);
+      if (range) {
+        const strippedLine = line.replace(range.raw, "").replace(/[|•\-–—,]+/g, " ").replace(/\s+/g, " ").trim();
+        let title = strippedLine;
+        let company = "";
+        if (!title && i > 0 && !lines[i - 1].startsWith("-") && !lines[i - 1].startsWith("\u2022")) {
+          title = lines[i - 1];
+        }
+        if (/\s+at\s+|\s+@\s+/i.test(title)) {
+          const parts = title.split(/\s+(?:at|@)\s+/i);
+          title = parts[0].trim();
+          company = parts[1]?.trim() || "";
+        } else if (!company && i + 1 < lines.length && lines[i + 1].length < 48 && !/^[•\-*]/.test(lines[i + 1]) && !parseDateRangeMonths(lines[i + 1])) {
+          company = lines[i + 1];
+        }
+        current = {
+          role: title || "Role",
+          company: company || "",
+          duration: range.raw,
+          months: range.months,
+          bullets: []
+        };
+        entries.push(current);
+        continue;
+      }
+      if (current && (/^[•\-*\u2022]/.test(line) || line.length > 36)) {
+        const cleanBullet = line.replace(/^[•\-*\u2022\s]+/, "").trim();
+        if (cleanBullet && cleanBullet !== current.company && current.bullets.length < 4) {
+          current.bullets.push(cleanBullet);
+        }
       }
     }
-    if (spans.length && maxEnd >= minStart) {
-      return Math.max(1, Math.min(25, maxEnd - minStart));
+    return entries.slice(0, 6);
+  }
+  function extractExperienceYears(text = "", workEntries = null) {
+    const expSection = extractNamedSection(text, /^(?:work\s+|professional\s+)?experience|employment|career history$/i);
+    const entries = Array.isArray(workEntries) ? workEntries : extractWorkExperience(text);
+    if (entries.length > 0) {
+      const totalMonths = entries.reduce((sum, e) => sum + (e.months || 0), 0);
+      return Math.max(1, Math.min(25, Math.round(totalMonths / 12) || 1));
     }
     if (expSection) {
-      const years = [...expSection.matchAll(/\b(20\d{2})\b/g)].map((m) => parseInt(m[1], 10)).filter((y) => y >= 2010 && y <= curYear + 1);
-      if (years.length >= 2) {
-        const span = Math.min(...years);
-        const top = /\bpresent|current|now\b/i.test(expSection) ? curYear : Math.max(...years);
-        return Math.max(1, Math.min(20, top - span));
-      }
+      const explicit = [...expSection.matchAll(/\b(\d{1,2})\+?\s*(?:years?|yrs?)\b/gi)].map((m) => parseInt(m[1], 10)).filter((n) => n > 0 && n <= 30);
+      if (explicit.length) return Math.max(...explicit);
     }
-    return 2;
+    const headTarget = String(text || "").slice(0, 700);
+    const headExp = [...headTarget.matchAll(/\b(\d{1,2})\+?\s*(?:years?|yrs?)\s+(?:of\s+)?experience\b/gi)].map((m) => parseInt(m[1], 10)).filter((n) => n > 0 && n <= 30);
+    if (headExp.length) return Math.max(...headExp);
+    return 1;
   }
   function extractRoleTitles(text = "") {
     const roles = [];
-    const expText = extractNamedSection(text, /^(?:work\s+)?experience|employment|summary|profile$/i) || String(text);
+    const expText = extractNamedSection(text, /^(?:work\s+|professional\s+)?experience|employment|summary|profile$/i) || String(text);
     const roleRe = /\b(?:senior|staff|lead|principal|junior|associate|founding|head of|vp of|chief)?\s*(?:software|frontend|front-end|backend|back-end|full[\s-]?stack|mobile|ios|android|ml|ai|prompt|nlp|data|product|growth|marketing|content|creative|devops|cloud|systems|ui\/ux|brand|social media|automation)?\s*(?:engineer|developer|architect|designer|manager|scientist|analyst|intern|strategist|lead|specialist|marketer|founder|creator|consultant|executive)\b/gi;
     const matches = `${String(text).slice(0, 450)}
 ${expText}`.match(roleRe) || [];
@@ -121032,8 +121171,8 @@ ${expText}`.match(roleRe) || [];
     return roles;
   }
   function extractLinks(text) {
-    const matches = text.match(/https?:\/\/[^\s)]+|(?:github\.com|linkedin\.com|x\.com|twitter\.com)\/[^\s)]+/gi) || [];
-    return [...new Set(matches.map((m) => m.replace(/[.,;]+$/, "")))].slice(0, 8);
+    const matches = text.match(/https?:\/\/[^\s)]+|(?:github\.com|linkedin\.com|x\.com|twitter\.com|behance\.net|dribbble\.com)\/[^\s)]+/gi) || [];
+    return [...new Set(matches.map((m) => m.replace(/[.,;]+$/, "")))].slice(0, 10);
   }
   var KNOWN_LANG_SET = /* @__PURE__ */ new Set([
     "english",
@@ -121057,10 +121196,31 @@ ${expText}`.match(roleRe) || [];
     "arabic",
     "korean"
   ]);
-  function splitSkillTextSafely(line = "") {
-    const cleanLine = line.replace(/^[•\-*\u2022\s]+/, "").replace(/^[^:]{2,28}:\s*/, "").replace(/\([^)]*\)/g, (grp) => grp.replace(/,/g, " \xB7 ")).trim();
-    if (!cleanLine) return [];
-    return cleanLine.split(/[,|;]+/).map((p) => p.replace(/\([^)]*$/, "").replace(/^[^(]*\)/, "").replace(/^and\s+/i, "").replace(/[.]+$/, "").trim()).filter((p) => p.length >= 2 && p.length <= 42 && p.split(/\s+/).length <= 5 && !/\d{4}|^languages?$/i.test(p));
+  function splitSkillTextSafely(block = "") {
+    const rawLines = String(block || "").split("\n").map((l) => l.trim()).filter(Boolean);
+    const unwrappedLines = [];
+    for (const l of rawLines) {
+      const cleanLine = l.replace(/^[•\-*\u2022\s]+/, "").trim();
+      if (!cleanLine) continue;
+      const prev = unwrappedLines[unwrappedLines.length - 1];
+      if (prev && (/^[a-z(]/.test(cleanLine) || /^and\s+/i.test(cleanLine) || /[,\-&]$/.test(prev)) && !/^[^:]{2,26}:/.test(cleanLine)) {
+        unwrappedLines[unwrappedLines.length - 1] = prev.endsWith("-") ? `${prev}${cleanLine}` : `${prev} ${cleanLine}`;
+      } else {
+        unwrappedLines.push(cleanLine);
+      }
+    }
+    const out = [];
+    for (const line of unwrappedLines) {
+      const normalized = line.replace(/^[^:]{2,30}:\s*/, "").replace(/\([^)]*\)/g, (grp) => grp.replace(/,/g, " \xB7 ")).trim();
+      if (!normalized) continue;
+      for (const part of normalized.split(/[,|;]+/)) {
+        const clean = part.replace(/^and\s+/i, "").replace(/\([^)]*$/, "").replace(/^[^(]*\)/, "").replace(/[.]+$/, "").trim();
+        if (clean.length >= 2 && clean.length <= 48 && clean.split(/\s+/).length <= 6 && !/\d{4}|^languages?$/i.test(clean)) {
+          out.push(clean);
+        }
+      }
+    }
+    return out;
   }
   function extractSectionSkills(rawText = "") {
     const block = extractNamedSection(
@@ -121068,13 +121228,7 @@ ${expText}`.match(roleRe) || [];
       /^(?:technical\s+skills|core\s+competencies|skills\s*&?\s*tools|skills|tools|technologies|tech\s+stack|areas\s+of\s+expertise|expertise|proficiencies)$/i
     );
     if (!block) return [];
-    const tokens = [];
-    for (const line of block.split("\n")) {
-      for (const part of splitSkillTextSafely(line)) {
-        if (!KNOWN_LANG_SET.has(part.toLowerCase())) tokens.push(part);
-      }
-    }
-    return tokens;
+    return splitSkillTextSafely(block).filter((part) => !KNOWN_LANG_SET.has(part.toLowerCase()));
   }
   function extractLanguages(rawText = "") {
     const block = extractNamedSection(rawText, /^(?:spoken\s+)?languages$/i);
@@ -121083,7 +121237,7 @@ ${expText}`.match(roleRe) || [];
       for (const line of block.split("\n")) {
         for (const p of line.split(/[,|•·;/]+/)) {
           const w = p.trim();
-          if (w.length >= 3 && w.length <= 24) found.add(w);
+          if (w.length >= 3 && w.length <= 24 && !/^languages?$/i.test(w)) found.add(w);
         }
       }
     }
@@ -121131,7 +121285,10 @@ ${expText}`.match(roleRe) || [];
     }
     return "Candidate";
   }
-  function extractHeadline(rawText, name, roles) {
+  function extractHeadline(rawText, name, roles, workEntries) {
+    if (workEntries?.length && workEntries[0]?.role) {
+      return workEntries[0].company ? `${workEntries[0].role} \xB7 ${workEntries[0].company}` : workEntries[0].role;
+    }
     if (roles?.length) return roles[0];
     const lines = String(rawText || "").split(/\n+/).map((l) => l.trim()).filter(Boolean);
     for (const line of lines.slice(1, 6)) {
@@ -121139,7 +121296,7 @@ ${expText}`.match(roleRe) || [];
         return line;
       }
     }
-    const summary = extractNamedSection(rawText, /^(?:summary|profile|about)$/i);
+    const summary = extractNamedSection(rawText, /^(?:summary|professional\s+summary|profile|about)$/i);
     if (summary) return summary.split(/[.!\n]/)[0].trim().slice(0, 90);
     return "Resume parsed & ready";
   }
@@ -121148,24 +121305,26 @@ ${expText}`.match(roleRe) || [];
   }
   async function parseResumeToProfile(rawText) {
     const text = String(rawText || "");
-    const email = (text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/) || [])[0] || "";
+    const mailtoMatch = text.match(/mailto:([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/i);
+    const email = (mailtoMatch ? mailtoMatch[1] : "") || (text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/) || [])[0] || "";
     const phone = extractPhone(text);
     const links = extractLinks(text);
     const skills = extractSkills(text);
     const languages = extractLanguages(text);
+    const experienceList = extractWorkExperience(text);
     const bullets = extractSampleBullets(text);
     const name = guessName(text);
     const parts = name.split(/\s+/).filter(Boolean);
-    const yearsExp = extractExperienceYears(text);
+    const yearsExp = extractExperienceYears(text, experienceList);
     const roles = extractRoleTitles(text);
-    const headline = extractHeadline(text, name, roles);
-    const eduSection = extractNamedSection(text, /^(?:education|academic|qualifications)$/i);
+    const headline = extractHeadline(text, name, roles, experienceList);
+    const eduSection = extractNamedSection(text, /^(?:education|academic background|qualifications)$/i);
     const education = eduSection ? eduSection.split("\n")[0].trim().slice(0, 90) : "";
     const linkedin = links.find((l) => /linkedin\.com/i.test(l)) || "";
     const github = links.find((l) => /github\.com/i.test(l)) || "";
     const portfolio = links.find((l) => !/linkedin\.com|github\.com/i.test(l)) || github || "";
     return {
-      schemaVersion: 4,
+      schemaVersion: 5,
       name,
       firstName: parts[0] || "Candidate",
       lastName: parts.slice(1).join(" ") || "Applicant",
@@ -121180,11 +121339,112 @@ ${expText}`.match(roleRe) || [];
       headline,
       education,
       languages,
+      experienceList,
       skills,
       bullets,
       rawText: text.slice(0, 12e3),
       updatedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
+  }
+  function buildResumePdfBlob(p = {}) {
+    const wrapLines = (str = "", maxChars = 76) => {
+      const words = String(str || "").replace(/[^\x20-\x7E]/g, " ").split(/\s+/).filter(Boolean);
+      const out = [];
+      let cur = "";
+      for (const w of words) {
+        if ((cur + " " + w).trim().length > maxChars) {
+          if (cur) out.push(cur.trim());
+          cur = w;
+        } else {
+          cur = `${cur} ${w}`.trim();
+        }
+      }
+      if (cur) out.push(cur.trim());
+      return out;
+    };
+    const escapePdf = (s) => String(s || "").replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+    const lines = [];
+    lines.push({ size: 18, bold: true, text: p.name || "Candidate Resume" });
+    lines.push({ size: 11, bold: false, text: [p.headline, p.email, p.phone].filter(Boolean).join("  |  ") });
+    if (p.linkedin || p.portfolio) {
+      lines.push({ size: 10, bold: false, text: [p.linkedin, p.portfolio].filter(Boolean).join("  |  ") });
+    }
+    lines.push({ size: 10, text: "" });
+    if (p.summary) {
+      lines.push({ size: 12, bold: true, text: "SUMMARY" });
+      for (const wl of wrapLines(p.summary, 84)) lines.push({ size: 10.5, text: wl });
+      lines.push({ size: 10, text: "" });
+    }
+    if (Array.isArray(p.skills) && p.skills.length) {
+      lines.push({ size: 12, bold: true, text: "SKILLS" });
+      for (const wl of wrapLines(p.skills.join(", "), 84)) lines.push({ size: 10.5, text: wl });
+      lines.push({ size: 10, text: "" });
+    }
+    if (Array.isArray(p.experienceList) && p.experienceList.length) {
+      lines.push({ size: 12, bold: true, text: "EXPERIENCE" });
+      for (const exp of p.experienceList) {
+        lines.push({ size: 11, bold: true, text: `${exp.role || ""}${exp.company ? ` \u2014 ${exp.company}` : ""}${exp.duration ? ` (${exp.duration})` : ""}` });
+        for (const b of exp.bullets || []) {
+          for (const wl of wrapLines(`- ${b}`, 82)) lines.push({ size: 10, text: wl });
+        }
+      }
+      lines.push({ size: 10, text: "" });
+    }
+    if (p.education) {
+      lines.push({ size: 12, bold: true, text: "EDUCATION" });
+      for (const wl of wrapLines(p.education, 84)) lines.push({ size: 10.5, text: wl });
+    }
+    let stream = "BT\n";
+    let y = 745;
+    for (const row of lines) {
+      if (y < 52) break;
+      if (!row.text) {
+        y -= 10;
+        continue;
+      }
+      const fontRef = row.bold ? "/F2" : "/F1";
+      stream += `${fontRef} ${row.size || 10.5} Tf
+1 0 0 1 48 ${y} Tm
+(${escapePdf(row.text)}) Tj
+`;
+      y -= Math.round((row.size || 10.5) * 1.42);
+    }
+    stream += "ET";
+    const objects = [
+      "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+      "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+      "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>\nendobj\n",
+      `4 0 obj
+<< /Length ${stream.length} >>
+stream
+${stream}
+endstream
+endobj
+`,
+      "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+      "6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n"
+    ];
+    let pdf = "%PDF-1.4\n";
+    const offsets = [];
+    for (const obj of objects) {
+      offsets.push(pdf.length);
+      pdf += obj;
+    }
+    const xrefOffset = pdf.length;
+    pdf += `xref
+0 ${objects.length + 1}
+0000000000 65535 f 
+`;
+    for (const off of offsets) {
+      pdf += `${String(off).padStart(10, "0")} 00000 n 
+`;
+    }
+    pdf += `trailer
+<< /Size ${objects.length + 1} /Root 1 0 R >>
+startxref
+${xrefOffset}
+%%EOF`;
+    return new Blob([pdf], { type: "application/pdf" });
   }
   function scoreJobMatchFast(profile, jdText = "", jobTitle = "") {
     const combined = `${jobTitle} ${jdText}`.trim();
@@ -121984,21 +122244,6 @@ ${expText}`.match(roleRe) || [];
       }
     });
   }
-  function createDemoResumeText() {
-    return [
-      "Alex Rivera",
-      "alex.rivera@example.com | +91 98765 43210",
-      "https://linkedin.com/in/alexrivera https://github.com/alexrivera",
-      "Senior Full-Stack Software Engineer (4+ years)",
-      "Experience",
-      "Senior Software Engineer | 2022 - Present",
-      "- Built real-time web apps serving 120k+ users and automated ATS workflows.",
-      "Skills",
-      "TypeScript, JavaScript, React, Next.js, Node.js, Python, PostgreSQL, AWS, Docker, GraphQL, Tailwind CSS",
-      "Education",
-      "B.Tech Computer Science | 2018 - 2022"
-    ].join("\n");
-  }
   function suggestFocusFromProfile(profile) {
     const skills = new Set((profile?.skills || []).map((s) => s.toLowerCase()));
     const picked = [];
@@ -122427,6 +122672,7 @@ ${expText}`.match(roleRe) || [];
     const dockQuotaBtn = document.getElementById("dock-quota-btn");
     const liveApplyModal = document.getElementById("live-apply-modal");
     const liveApplySheet = document.getElementById("live-apply-sheet");
+    const builderModal = document.getElementById("builder-modal");
     const paywallModal = document.getElementById("paywall-modal");
     const inspectorModal = document.getElementById("inspector-modal");
     const inspectorTitle = document.getElementById("inspector-title");
@@ -122640,20 +122886,45 @@ ${expText}`.match(roleRe) || [];
       sum.style.display = "block";
       nextWrap.style.display = "flex";
       const pdfBadge = document.getElementById("saved-resume-badge");
+      const dlBtn = document.getElementById("download-pdf-btn");
       if (savedPdf?.fileName) {
         pdfBadge.style.display = "inline-flex";
         pdfBadge.textContent = `\u{1F4CE} ${savedPdf.fileName} (${savedPdf.sizeKb} KB) \xB7 Saved for Forms \u2713`;
+        dlBtn.style.display = savedPdf.dataUrl ? "inline-flex" : "none";
       } else {
         pdfBadge.style.display = "inline-flex";
-        pdfBadge.textContent = "\u{1F4C4} Text Profile Saved \xB7 Attach PDF anytime";
+        pdfBadge.textContent = "\u{1F4C4} Profile Saved \xB7 Attach or Build PDF";
+        dlBtn.style.display = "none";
       }
       document.getElementById("edit-name").value = profile.name || "";
       document.getElementById("edit-phone").value = profile.phone || "";
       document.getElementById("edit-email").value = profile.email || "";
-      document.getElementById("edit-years").value = String(profile.yearsExp ?? 2);
+      document.getElementById("edit-years").value = String(profile.yearsExp ?? 1);
       document.getElementById("edit-headline").value = profile.headline || "";
       document.getElementById("edit-link").value = profile.linkedin || profile.portfolio || profile.github || "";
       document.getElementById("edit-edu").value = profile.education || "";
+      const expWrap = document.getElementById("parsed-exp-wrap");
+      const expList = document.getElementById("parsed-exp-list");
+      if (expWrap && expList && Array.isArray(profile.experienceList) && profile.experienceList.length) {
+        expWrap.style.display = "block";
+        expList.textContent = "";
+        for (const e of profile.experienceList) {
+          const div = document.createElement("div");
+          div.className = "exp-entry-card";
+          div.innerHTML = `<strong></strong> <span style="color:var(--muted);"></span>`;
+          div.querySelector("strong").textContent = e.role || "Role";
+          div.querySelector("span").textContent = `${e.company ? `\xB7 ${e.company} ` : ""}${e.duration ? `(${e.duration})` : ""}`;
+          if (e.bullets?.[0]) {
+            const p = document.createElement("div");
+            p.style.cssText = "color:#475569;font-size:11.5px;margin-top:3px;";
+            p.textContent = e.bullets[0];
+            div.appendChild(p);
+          }
+          expList.appendChild(div);
+        }
+      } else if (expWrap) {
+        expWrap.style.display = "none";
+      }
       const skillsBox = document.getElementById("parsed-skills");
       skillsBox.textContent = "";
       for (const s of profile.skills || []) {
@@ -123060,6 +123331,10 @@ ${expText}`.match(roleRe) || [];
     };
     const pdfInput = document.getElementById("pdf-upload");
     const uploadZone = document.getElementById("upload-zone");
+    const scanCard = document.getElementById("pdf-scan-card");
+    const scanThumb = document.getElementById("pdf-scan-thumb");
+    const scanTitle = document.getElementById("pdf-scan-title");
+    const scanSub = document.getElementById("pdf-scan-sub");
     uploadZone.onclick = () => pdfInput.click();
     uploadZone.onkeydown = (e) => {
       if (e.key === "Enter" || e.key === " ") pdfInput.click();
@@ -123067,17 +123342,102 @@ ${expText}`.match(roleRe) || [];
     pdfInput.onchange = async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
+      scanCard.classList.add("active");
+      scanTitle.textContent = `Pet reading ${file.name}...`;
+      scanSub.textContent = "Reconstructing columns, clickable links & dates...";
+      pet.anchorToElement(scanCard, 0.86, 2);
       pet.setMood("walk", `Reading ${file.name}...`);
       try {
-        const parsed = await extractPdfWithPreviews(file, 0);
+        const parsed = await extractPdfWithPreviews(file, 1);
+        if (parsed.previewPages?.[0]) scanThumb.src = parsed.previewPages[0];
+        scanTitle.textContent = `Read ${parsed.pageCount} page(s) \xB7 Extracting experience...`;
+        scanSub.textContent = `${parsed.annotationLinks?.length || 0} hyperlink(s) & sections found`;
+        await new Promise((r) => setTimeout(r, 520));
         await applyParsedProfile(parsed.text || "", file.name, file);
       } catch (_) {
-        pet.setMood("idle", "Could not read PDF \u2014 try Sample Resume or Paste Text!");
+        pet.setMood("idle", "Could not read PDF \u2014 try Build Resume or Paste Text!");
+      } finally {
+        scanCard.classList.remove("active");
+        anchorPetForCurrentStep();
       }
       pdfInput.value = "";
     };
-    document.getElementById("demo-cv-btn").onclick = async () => {
-      await applyParsedProfile(createDemoResumeText(), "Sample Resume", null);
+    document.getElementById("open-builder-btn").onclick = () => {
+      if (profile) {
+        document.getElementById("bld-name").value = profile.name || "";
+        document.getElementById("bld-phone").value = profile.phone || "";
+        document.getElementById("bld-email").value = profile.email || "";
+        document.getElementById("bld-years").value = String(profile.yearsExp ?? 2);
+        document.getElementById("bld-role").value = profile.headline || "";
+        document.getElementById("bld-edu").value = profile.education || "";
+        document.getElementById("bld-skills").value = (profile.skills || []).slice(0, 10).join(", ");
+      }
+      builderModal.classList.add("open");
+    };
+    document.getElementById("close-builder-btn").onclick = () => builderModal.classList.remove("open");
+    document.getElementById("builder-fill-sample-btn").onclick = () => {
+      document.getElementById("bld-name").value = "Alex Rivera";
+      document.getElementById("bld-phone").value = "+91 98765 43210";
+      document.getElementById("bld-email").value = "alex.rivera@example.com";
+      document.getElementById("bld-years").value = "4";
+      document.getElementById("bld-role").value = "Senior Full-Stack Product Engineer";
+      document.getElementById("bld-company").value = "FurryLabs (2022 - Present)";
+      document.getElementById("bld-edu").value = "B.Tech Computer Science, 2021";
+      document.getElementById("bld-skills").value = "TypeScript, React, Next.js, Node.js, Python, PostgreSQL, AWS, Figma";
+      document.getElementById("bld-summary").value = "Built real-time web products serving 120k+ users and automated ATS workflows.";
+    };
+    document.getElementById("generate-cv-btn").onclick = async () => {
+      const bName = document.getElementById("bld-name").value.trim() || "Candidate";
+      const bPhone = document.getElementById("bld-phone").value.trim();
+      const bEmail = document.getElementById("bld-email").value.trim();
+      const bYears = parseInt(document.getElementById("bld-years").value, 10) || 2;
+      const bRole = document.getElementById("bld-role").value.trim() || "Product Builder";
+      const bComp = document.getElementById("bld-company").value.trim();
+      const bEdu = document.getElementById("bld-edu").value.trim();
+      const bSkills = document.getElementById("bld-skills").value.split(/[,|]+/).map((s) => s.trim()).filter(Boolean);
+      const bSum = document.getElementById("bld-summary").value.trim();
+      if (!bEmail || !bSkills.length) {
+        pet.setMood("idle", "Add at least Email & Skills to build PDF!");
+        return;
+      }
+      const builtProfile = {
+        name: bName,
+        email: bEmail,
+        phone: bPhone,
+        headline: bRole,
+        education: bEdu,
+        skills: bSkills,
+        summary: bSum,
+        experienceList: bComp ? [{ role: bRole, company: bComp, duration: "", bullets: bSum ? [bSum] : [] }] : []
+      };
+      const pdfBlob = buildResumePdfBlob(builtProfile);
+      const pdfFileName = `${bName.replace(/[^a-z0-9]+/gi, "_")}_Resume.pdf`;
+      const pdfFile = new File([pdfBlob], pdfFileName, { type: "application/pdf" });
+      const textDump = [
+        bName,
+        [bEmail, bPhone].filter(Boolean).join(" | "),
+        bRole,
+        bSum,
+        "Experience",
+        bComp ? `${bRole} at ${bComp}` : `${bRole} (${bYears} years)`,
+        bSum ? `- ${bSum}` : "",
+        "Skills",
+        bSkills.join(", "),
+        bEdu ? `Education
+${bEdu}` : ""
+      ].filter(Boolean).join("\n");
+      builderModal.classList.remove("open");
+      await applyParsedProfile(textDump, pdfFileName, pdfFile);
+      profile.yearsExp = bYears;
+      safeSetJson(STORAGE_PROFILE_KEY, profile);
+      renderProfileStep();
+    };
+    document.getElementById("download-pdf-btn").onclick = () => {
+      if (!savedPdf?.dataUrl) return;
+      const a = document.createElement("a");
+      a.href = savedPdf.dataUrl;
+      a.download = savedPdf.fileName || "Resume.pdf";
+      a.click();
     };
     document.getElementById("toggle-paste-btn").onclick = () => {
       const box = document.getElementById("paste-box");

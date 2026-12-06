@@ -41,7 +41,7 @@ const SKILL_ALIASES = {
   ux: 'ui/ux'
 };
 
-const SECTION_HEADER_RE = /^(skills|technical skills|core competencies|competencies|tools|technologies|tech stack|expertise|experience|work experience|employment|projects|education|certifications|summary|profile|about|languages|spoken languages|awards|honors|achievements|interests|hobbies|publications|references|volunteer|extracurricular)\b[:\s-]*$/i;
+const SECTION_HEADER_RE = /^(skills|technical skills|core competencies|competencies|tools|technologies|tech stack|areas of expertise|expertise|experience|work experience|professional experience|employment|career history|internships|projects|education|academic background|qualifications|certifications|summary|professional summary|profile|about|about me|languages|spoken languages|awards|honors|achievements|interests|hobbies|publications|references|volunteer|links|contact)\b[:\s-]*$/i;
 
 function extractNamedSection(text = '', namesRe) {
   const lines = String(text || '').split('\n');
@@ -53,12 +53,12 @@ function extractNamedSection(text = '', namesRe) {
       if (capturing && out.length > 0) out.push('');
       continue;
     }
-    const cleanHead = line.replace(/[:\-–—]+$/, '').trim();
-    if (cleanHead.length < 38 && namesRe.test(cleanHead)) {
+    const cleanHead = line.replace(/[:\-–—•]+$/, '').trim();
+    if (cleanHead.length < 40 && namesRe.test(cleanHead)) {
       capturing = true;
       continue;
     }
-    if (capturing && cleanHead.length < 38 && SECTION_HEADER_RE.test(cleanHead)) {
+    if (capturing && cleanHead.length < 40 && SECTION_HEADER_RE.test(cleanHead)) {
       break;
     }
     if (capturing) out.push(line);
@@ -67,62 +67,124 @@ function extractNamedSection(text = '', namesRe) {
 }
 
 export function extractPhone(text = '') {
-  const candidates = String(text || '').match(/(?:\+?\d{1,3}[\s.\-]?)?(?:\(?\d{2,5}\)?[\s.\-]?){2,4}\d{2,5}/g) || [];
-  for (const raw of candidates) {
-    const digits = raw.replace(/\D/g, '');
-    if (digits.length >= 10 && digits.length <= 15 && !/^(19|20)\d{2}(19|20)\d{2}/.test(digits)) {
-      return raw.trim();
+  const s = String(text || '');
+  const telMatch = s.match(/tel:([+\d().\-\s]{8,22})/i);
+  if (telMatch) return telMatch[1].trim();
+
+  // Handle regular numbers AND spaced digits caused by design PDF letter-kerning
+  const patterns = [
+    /(?:\+?\d{1,3}[\s.\-]?)?\(?\d{2,5}\)?[\s.\-]?\d{3,5}[\s.\-]?\d{3,5}/g,
+    /\+?\d(?:[\s.\-]?\d){9,14}/g
+  ];
+  for (const re of patterns) {
+    const matches = s.match(re) || [];
+    for (const raw of matches) {
+      const digits = raw.replace(/\D/g, '');
+      if (digits.length >= 10 && digits.length <= 15 && !/^(19|20)\d{2}(19|20)\d{2}/.test(digits)) {
+        return raw.replace(/\s+/g, ' ').trim();
+      }
     }
   }
   return '';
 }
 
-export function extractExperienceYears(text = '') {
-  const expSection = extractNamedSection(text, /^(?:work\s+)?experience|employment|career history$/i);
-  const scanTarget = expSection || (String(text).split(/\n(?:education|academic|qualifications)\b/i)[0] || String(text));
+const MONTH_MAP = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, sept: 8, oct: 9, nov: 10, dec: 11 };
 
-  const explicit = [...scanTarget.matchAll(/\b(\d{1,2})\+?\s*(?:years?|yrs?)\b/gi)]
+function parseDateRangeMonths(str = '') {
+  const curYear = new Date().getFullYear();
+  const curMonth = new Date().getMonth();
+  const m = String(str).match(/\b(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+)?(20\d{2}|19\d{2})\s*(?:[-–—to]+)\s*(?:(present|current|now)|(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+)?(20\d{2}|19\d{2}))\b/i);
+  if (!m) return null;
+  const sYear = parseInt(m[2], 10);
+  const sMonth = m[1] ? (MONTH_MAP[m[1].toLowerCase()] ?? 0) : 0;
+  const isNow = Boolean(m[3]);
+  const eYear = isNow ? curYear : parseInt(m[5], 10);
+  const eMonth = isNow ? curMonth : (m[4] ? (MONTH_MAP[m[4].toLowerCase()] ?? 11) : 11);
+  if (sYear < 1995 || eYear < sYear || eYear > curYear + 1) return null;
+  return {
+    raw: m[0].trim(),
+    months: Math.max(1, (eYear - sYear) * 12 + (eMonth - sMonth) + 1)
+  };
+}
+
+export function extractWorkExperience(text = '') {
+  let expBlock = extractNamedSection(text, /^(?:work\s+|professional\s+)?experience|employment|career history|internships$/i);
+  if (!expBlock) {
+    // Fallback: take text BEFORE Education block cleanly
+    expBlock = String(text || '').split(/\n(?:education|academic background|qualifications)\b/i)[0] || '';
+  }
+  const lines = expBlock.split('\n').map((l) => l.trim()).filter(Boolean);
+  const entries = [];
+  let current = null;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^(b\.?tech|b\.?e\.?|b\.?sc|m\.?tech|mba|bachelor|master|university|college|high school|cgpa|gpa)/i.test(line)) {
+      continue;
+    }
+    const range = parseDateRangeMonths(line);
+    if (range) {
+      const strippedLine = line.replace(range.raw, '').replace(/[|•\-–—,]+/g, ' ').replace(/\s+/g, ' ').trim();
+      let title = strippedLine;
+      let company = '';
+      if (!title && i > 0 && !lines[i - 1].startsWith('-') && !lines[i - 1].startsWith('•')) {
+        title = lines[i - 1];
+      }
+      if (/\s+at\s+|\s+@\s+/i.test(title)) {
+        const parts = title.split(/\s+(?:at|@)\s+/i);
+        title = parts[0].trim();
+        company = parts[1]?.trim() || '';
+      } else if (!company && i + 1 < lines.length && lines[i + 1].length < 48 && !/^[•\-*]/.test(lines[i + 1]) && !parseDateRangeMonths(lines[i + 1])) {
+        company = lines[i + 1];
+      }
+      current = {
+        role: title || 'Role',
+        company: company || '',
+        duration: range.raw,
+        months: range.months,
+        bullets: []
+      };
+      entries.push(current);
+      continue;
+    }
+    if (current && (/^[•\-*\u2022]/.test(line) || line.length > 36)) {
+      const cleanBullet = line.replace(/^[•\-*\u2022\s]+/, '').trim();
+      if (cleanBullet && cleanBullet !== current.company && current.bullets.length < 4) {
+        current.bullets.push(cleanBullet);
+      }
+    }
+  }
+  return entries.slice(0, 6);
+}
+
+export function extractExperienceYears(text = '', workEntries = null) {
+  const expSection = extractNamedSection(text, /^(?:work\s+|professional\s+)?experience|employment|career history$/i);
+  const entries = Array.isArray(workEntries) ? workEntries : extractWorkExperience(text);
+
+  if (entries.length > 0) {
+    const totalMonths = entries.reduce((sum, e) => sum + (e.months || 0), 0);
+    return Math.max(1, Math.min(25, Math.round(totalMonths / 12) || 1));
+  }
+
+  if (expSection) {
+    const explicit = [...expSection.matchAll(/\b(\d{1,2})\+?\s*(?:years?|yrs?)\b/gi)]
+      .map((m) => parseInt(m[1], 10))
+      .filter((n) => n > 0 && n <= 30);
+    if (explicit.length) return Math.max(...explicit);
+  }
+
+  const headTarget = String(text || '').slice(0, 700);
+  const headExp = [...headTarget.matchAll(/\b(\d{1,2})\+?\s*(?:years?|yrs?)\s+(?:of\s+)?experience\b/gi)]
     .map((m) => parseInt(m[1], 10))
     .filter((n) => n > 0 && n <= 30);
-  if (explicit.length) return Math.max(...explicit);
+  if (headExp.length) return Math.max(...headExp);
 
-  // Strip education lines cleanly before scanning work date ranges
-  const workScope = expSection || scanTarget;
-  const rangeRe = /\b(20\d{2}|19\d{2})\s*(?:[-–—to]+)\s*(present|current|now|20\d{2}|19\d{2})\b/gi;
-  const spans = [];
-  const curYear = new Date().getFullYear();
-  let minStart = curYear;
-  let maxEnd = 0;
-  for (const m of workScope.matchAll(rangeRe)) {
-    const start = parseInt(m[1], 10);
-    const end = /present|current|now/i.test(m[2]) ? curYear : parseInt(m[2], 10);
-    if (start >= 1995 && end >= start && end <= curYear + 1) {
-      spans.push(Math.max(1, end - start));
-      if (start < minStart) minStart = start;
-      if (end > maxEnd) maxEnd = end;
-    }
-  }
-  if (spans.length && maxEnd >= minStart) {
-    return Math.max(1, Math.min(25, maxEnd - minStart));
-  }
-
-  // Only inspect explicit Experience section standalone years so graduation years never leak in
-  if (expSection) {
-    const years = [...expSection.matchAll(/\b(20\d{2})\b/g)]
-      .map((m) => parseInt(m[1], 10))
-      .filter((y) => y >= 2010 && y <= curYear + 1);
-    if (years.length >= 2) {
-      const span = Math.min(...years);
-      const top = /\bpresent|current|now\b/i.test(expSection) ? curYear : Math.max(...years);
-      return Math.max(1, Math.min(20, top - span));
-    }
-  }
-  return 2;
+  return 1;
 }
 
 export function extractRoleTitles(text = '') {
   const roles = [];
-  const expText = extractNamedSection(text, /^(?:work\s+)?experience|employment|summary|profile$/i) || String(text);
+  const expText = extractNamedSection(text, /^(?:work\s+|professional\s+)?experience|employment|summary|profile$/i) || String(text);
   const roleRe = /\b(?:senior|staff|lead|principal|junior|associate|founding|head of|vp of|chief)?\s*(?:software|frontend|front-end|backend|back-end|full[\s-]?stack|mobile|ios|android|ml|ai|prompt|nlp|data|product|growth|marketing|content|creative|devops|cloud|systems|ui\/ux|brand|social media|automation)?\s*(?:engineer|developer|architect|designer|manager|scientist|analyst|intern|strategist|lead|specialist|marketer|founder|creator|consultant|executive)\b/gi;
   const matches = `${String(text).slice(0, 450)}\n${expText}`.match(roleRe) || [];
   for (const m of matches) {
@@ -136,8 +198,8 @@ export function extractRoleTitles(text = '') {
 }
 
 function extractLinks(text) {
-  const matches = text.match(/https?:\/\/[^\s)]+|(?:github\.com|linkedin\.com|x\.com|twitter\.com)\/[^\s)]+/gi) || [];
-  return [...new Set(matches.map((m) => m.replace(/[.,;]+$/, '')))].slice(0, 8);
+  const matches = text.match(/https?:\/\/[^\s)]+|(?:github\.com|linkedin\.com|x\.com|twitter\.com|behance\.net|dribbble\.com)\/[^\s)]+/gi) || [];
+  return [...new Set(matches.map((m) => m.replace(/[.,;]+$/, '')))].slice(0, 10);
 }
 
 const KNOWN_LANG_SET = new Set([
@@ -145,18 +207,48 @@ const KNOWN_LANG_SET = new Set([
   'gujarati', 'punjabi', 'urdu', 'spanish', 'portuguese', 'french', 'german', 'japanese', 'mandarin', 'chinese', 'arabic', 'korean'
 ]);
 
-function splitSkillTextSafely(line = '') {
-  // Replace parenthetical sublists like "Multimodal agent design (voice, text, vision)" cleanly without tearing open parens
-  const cleanLine = line
-    .replace(/^[•\-*\u2022\s]+/, '')
-    .replace(/^[^:]{2,28}:\s*/, '')
-    .replace(/\([^)]*\)/g, (grp) => grp.replace(/,/g, ' · '))
-    .trim();
-  if (!cleanLine) return [];
-  return cleanLine
-    .split(/[,|;]+/)
-    .map((p) => p.replace(/\([^)]*$/, '').replace(/^[^(]*\)/, '').replace(/^and\s+/i, '').replace(/[.]+$/, '').trim())
-    .filter((p) => p.length >= 2 && p.length <= 42 && p.split(/\s+/).length <= 5 && !/\d{4}|^languages?$/i.test(p));
+function splitSkillTextSafely(block = '') {
+  // Unwrap soft line breaks inside narrow PDF columns BEFORE splitting comma lists!
+  const rawLines = String(block || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const unwrappedLines = [];
+  for (const l of rawLines) {
+    const cleanLine = l.replace(/^[•\-*\u2022\s]+/, '').trim();
+    if (!cleanLine) continue;
+    const prev = unwrappedLines[unwrappedLines.length - 1];
+    // Continuation if line starts lowercase / "and " / closing paren OR previous ended with "-" / "," / "and"
+    if (
+      prev
+      && (/^[a-z(]/.test(cleanLine) || /^and\s+/i.test(cleanLine) || /[,\-&]$/.test(prev))
+      && !/^[^:]{2,26}:/.test(cleanLine)
+    ) {
+      unwrappedLines[unwrappedLines.length - 1] = prev.endsWith('-')
+        ? `${prev}${cleanLine}`
+        : `${prev} ${cleanLine}`;
+    } else {
+      unwrappedLines.push(cleanLine);
+    }
+  }
+
+  const out = [];
+  for (const line of unwrappedLines) {
+    const normalized = line
+      .replace(/^[^:]{2,30}:\s*/, '')
+      .replace(/\([^)]*\)/g, (grp) => grp.replace(/,/g, ' · '))
+      .trim();
+    if (!normalized) continue;
+    for (const part of normalized.split(/[,|;]+/)) {
+      const clean = part
+        .replace(/^and\s+/i, '')
+        .replace(/\([^)]*$/, '')
+        .replace(/^[^(]*\)/, '')
+        .replace(/[.]+$/, '')
+        .trim();
+      if (clean.length >= 2 && clean.length <= 48 && clean.split(/\s+/).length <= 6 && !/\d{4}|^languages?$/i.test(clean)) {
+        out.push(clean);
+      }
+    }
+  }
+  return out;
 }
 
 function extractSectionSkills(rawText = '') {
@@ -165,13 +257,7 @@ function extractSectionSkills(rawText = '') {
     /^(?:technical\s+skills|core\s+competencies|skills\s*&?\s*tools|skills|tools|technologies|tech\s+stack|areas\s+of\s+expertise|expertise|proficiencies)$/i
   );
   if (!block) return [];
-  const tokens = [];
-  for (const line of block.split('\n')) {
-    for (const part of splitSkillTextSafely(line)) {
-      if (!KNOWN_LANG_SET.has(part.toLowerCase())) tokens.push(part);
-    }
-  }
-  return tokens;
+  return splitSkillTextSafely(block).filter((part) => !KNOWN_LANG_SET.has(part.toLowerCase()));
 }
 
 function extractLanguages(rawText = '') {
@@ -181,7 +267,7 @@ function extractLanguages(rawText = '') {
     for (const line of block.split('\n')) {
       for (const p of line.split(/[,|•·;/]+/)) {
         const w = p.trim();
-        if (w.length >= 3 && w.length <= 24) found.add(w);
+        if (w.length >= 3 && w.length <= 24 && !/^languages?$/i.test(w)) found.add(w);
       }
     }
   }
@@ -234,7 +320,10 @@ function guessName(text) {
   return 'Candidate';
 }
 
-function extractHeadline(rawText, name, roles) {
+function extractHeadline(rawText, name, roles, workEntries) {
+  if (workEntries?.length && workEntries[0]?.role) {
+    return workEntries[0].company ? `${workEntries[0].role} · ${workEntries[0].company}` : workEntries[0].role;
+  }
   if (roles?.length) return roles[0];
   const lines = String(rawText || '').split(/\n+/).map((l) => l.trim()).filter(Boolean);
   for (const line of lines.slice(1, 6)) {
@@ -242,7 +331,7 @@ function extractHeadline(rawText, name, roles) {
       return line;
     }
   }
-  const summary = extractNamedSection(rawText, /^(?:summary|profile|about)$/i);
+  const summary = extractNamedSection(rawText, /^(?:summary|professional\s+summary|profile|about)$/i);
   if (summary) return summary.split(/[.!\n]/)[0].trim().slice(0, 90);
   return 'Resume parsed & ready';
 }
@@ -257,25 +346,27 @@ function extractSampleBullets(text) {
 
 export async function parseResumeToProfile(rawText) {
   const text = String(rawText || '');
-  const email = (text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/) || [])[0] || '';
+  const mailtoMatch = text.match(/mailto:([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/i);
+  const email = (mailtoMatch ? mailtoMatch[1] : '') || (text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/) || [])[0] || '';
   const phone = extractPhone(text);
   const links = extractLinks(text);
   const skills = extractSkills(text);
   const languages = extractLanguages(text);
+  const experienceList = extractWorkExperience(text);
   const bullets = extractSampleBullets(text);
   const name = guessName(text);
   const parts = name.split(/\s+/).filter(Boolean);
-  const yearsExp = extractExperienceYears(text);
+  const yearsExp = extractExperienceYears(text, experienceList);
   const roles = extractRoleTitles(text);
-  const headline = extractHeadline(text, name, roles);
-  const eduSection = extractNamedSection(text, /^(?:education|academic|qualifications)$/i);
+  const headline = extractHeadline(text, name, roles, experienceList);
+  const eduSection = extractNamedSection(text, /^(?:education|academic background|qualifications)$/i);
   const education = eduSection ? eduSection.split('\n')[0].trim().slice(0, 90) : '';
   const linkedin = links.find((l) => /linkedin\.com/i.test(l)) || '';
   const github = links.find((l) => /github\.com/i.test(l)) || '';
   const portfolio = links.find((l) => !/linkedin\.com|github\.com/i.test(l)) || github || '';
 
   return {
-    schemaVersion: 4,
+    schemaVersion: 5,
     name,
     firstName: parts[0] || 'Candidate',
     lastName: parts.slice(1).join(' ') || 'Applicant',
@@ -290,11 +381,102 @@ export async function parseResumeToProfile(rawText) {
     headline,
     education,
     languages,
+    experienceList,
     skills,
     bullets,
     rawText: text.slice(0, 12000),
     updatedAt: new Date().toISOString()
   };
+}
+
+// Pure Zero-Dependency Client-Side PDF 1.4 Generator for Users Without a Resume!
+export function buildResumePdfBlob(p = {}) {
+  const wrapLines = (str = '', maxChars = 76) => {
+    const words = String(str || '').replace(/[^\x20-\x7E]/g, ' ').split(/\s+/).filter(Boolean);
+    const out = [];
+    let cur = '';
+    for (const w of words) {
+      if ((cur + ' ' + w).trim().length > maxChars) {
+        if (cur) out.push(cur.trim());
+        cur = w;
+      } else {
+        cur = `${cur} ${w}`.trim();
+      }
+    }
+    if (cur) out.push(cur.trim());
+    return out;
+  };
+
+  const escapePdf = (s) => String(s || '').replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+  const lines = [];
+  lines.push({ size: 18, bold: true, text: p.name || 'Candidate Resume' });
+  lines.push({ size: 11, bold: false, text: [p.headline, p.email, p.phone].filter(Boolean).join('  |  ') });
+  if (p.linkedin || p.portfolio) {
+    lines.push({ size: 10, bold: false, text: [p.linkedin, p.portfolio].filter(Boolean).join('  |  ') });
+  }
+  lines.push({ size: 10, text: '' });
+
+  if (p.summary) {
+    lines.push({ size: 12, bold: true, text: 'SUMMARY' });
+    for (const wl of wrapLines(p.summary, 84)) lines.push({ size: 10.5, text: wl });
+    lines.push({ size: 10, text: '' });
+  }
+
+  if (Array.isArray(p.skills) && p.skills.length) {
+    lines.push({ size: 12, bold: true, text: 'SKILLS' });
+    for (const wl of wrapLines(p.skills.join(', '), 84)) lines.push({ size: 10.5, text: wl });
+    lines.push({ size: 10, text: '' });
+  }
+
+  if (Array.isArray(p.experienceList) && p.experienceList.length) {
+    lines.push({ size: 12, bold: true, text: 'EXPERIENCE' });
+    for (const exp of p.experienceList) {
+      lines.push({ size: 11, bold: true, text: `${exp.role || ''}${exp.company ? ` — ${exp.company}` : ''}${exp.duration ? ` (${exp.duration})` : ''}` });
+      for (const b of (exp.bullets || [])) {
+        for (const wl of wrapLines(`- ${b}`, 82)) lines.push({ size: 10, text: wl });
+      }
+    }
+    lines.push({ size: 10, text: '' });
+  }
+
+  if (p.education) {
+    lines.push({ size: 12, bold: true, text: 'EDUCATION' });
+    for (const wl of wrapLines(p.education, 84)) lines.push({ size: 10.5, text: wl });
+  }
+
+  let stream = 'BT\n';
+  let y = 745;
+  for (const row of lines) {
+    if (y < 52) break;
+    if (!row.text) { y -= 10; continue; }
+    const fontRef = row.bold ? '/F2' : '/F1';
+    stream += `${fontRef} ${row.size || 10.5} Tf\n1 0 0 1 48 ${y} Tm\n(${escapePdf(row.text)}) Tj\n`;
+    y -= Math.round((row.size || 10.5) * 1.42);
+  }
+  stream += 'ET';
+
+  const objects = [
+    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>\nendobj\n',
+    `4 0 obj\n<< /Length ${stream.length} >>\nstream\n${stream}\nendstream\nendobj\n`,
+    '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+    '6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n'
+  ];
+
+  let pdf = '%PDF-1.4\n';
+  const offsets = [];
+  for (const obj of objects) {
+    offsets.push(pdf.length);
+    pdf += obj;
+  }
+  const xrefOffset = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const off of offsets) {
+    pdf += `${String(off).padStart(10, '0')} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
+  return new Blob([pdf], { type: 'application/pdf' });
 }
 
 export function scoreJobMatchFast(profile, jdText = '', jobTitle = '') {

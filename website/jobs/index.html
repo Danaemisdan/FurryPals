@@ -443,6 +443,49 @@
       color: var(--text);
       outline: none;
     }
+    .pdf-scan-card {
+      margin-top: 12px;
+      border-radius: 16px;
+      border: 1px solid rgba(37, 99, 235, 0.28);
+      background: #eff6ff;
+      padding: 12px;
+      display: none;
+      align-items: center;
+      gap: 12px;
+    }
+    .pdf-scan-card.active { display: flex; }
+    .pdf-thumb-wrap {
+      position: relative;
+      width: 58px;
+      height: 78px;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .pdf-thumb-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .pdf-scan-beam {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: linear-gradient(90deg, transparent, #2563eb, transparent);
+      box-shadow: 0 0 12px #2563eb;
+      animation: scan-sweep 1.2s ease-in-out infinite alternate;
+    }
+    @keyframes scan-sweep {
+      0% { top: 4%; }
+      100% { top: 92%; }
+    }
+    .exp-entry-card {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 9px 11px;
+      margin-top: 7px;
+      font-size: 12px;
+    }
 
     .chip-grid { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
     .choice-chip {
@@ -843,8 +886,19 @@
       </div>
 
       <div class="btn-row">
-        <button id="demo-cv-btn" class="btn-secondary" style="flex:1;" type="button">Try Sample Resume</button>
+        <button id="open-builder-btn" class="btn-secondary" style="flex:1;" type="button">✨ Build Resume (No PDF)</button>
         <button id="toggle-paste-btn" class="btn-secondary" type="button">Paste Text</button>
+      </div>
+
+      <div id="pdf-scan-card" class="pdf-scan-card">
+        <div class="pdf-thumb-wrap">
+          <img id="pdf-scan-thumb" alt="Uploaded PDF preview" />
+          <div class="pdf-scan-beam"></div>
+        </div>
+        <div style="min-width:0;flex:1;">
+          <div id="pdf-scan-title" style="font-size:13px;font-weight:800;color:var(--text);">Pet reading your PDF...</div>
+          <div id="pdf-scan-sub" style="font-size:11.5px;color:var(--blue);margin-top:3px;">Reconstructing columns, links &amp; dates...</div>
+        </div>
       </div>
 
       <div id="paste-box" style="display:none;">
@@ -857,7 +911,10 @@
           <strong style="font-size:14px;color:var(--text);">Review &amp; Edit Parsed Form</strong>
           <span class="status-tag">Parsed ✓</span>
         </div>
-        <div id="saved-resume-badge" class="saved-file-pill" style="display:none;"></div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-top:8px;">
+          <div id="saved-resume-badge" class="saved-file-pill" style="display:none;margin-top:0;"></div>
+          <button id="download-pdf-btn" class="mini-chip" type="button" style="display:none;">Download PDF ↓</button>
+        </div>
 
         <div class="edit-form-grid">
           <div class="form-field">
@@ -888,6 +945,11 @@
             <label for="edit-edu">Education</label>
             <input id="edit-edu" type="text" />
           </div>
+        </div>
+
+        <div id="parsed-exp-wrap" style="margin-top:12px;display:none;">
+          <div class="field-label" style="margin:0 0 4px;">Work Experience Extracted</div>
+          <div id="parsed-exp-list"></div>
         </div>
 
         <div class="field-label" style="margin-top:12px;">Extracted Skills (tap to remove)</div>
@@ -1034,7 +1096,35 @@
     </div>
   </div>
 
-  <!-- Live Animated Application Form Modal (Opens While Pet Auto-Fills Company Applications 1-by-1!) -->
+  <!-- Quick Resume Builder Modal (For Users Without a Resume PDF!) -->
+  <div id="builder-modal" class="modal-bg">
+    <div class="modal-sheet">
+      <div class="row-between" style="margin-bottom:8px;">
+        <div style="font-size:17px;font-weight:800;">Build Your Resume PDF</div>
+        <div style="display:flex;gap:6px;">
+          <button id="builder-fill-sample-btn" class="mini-chip" type="button">Quick Fill Example</button>
+          <button id="close-builder-btn" class="mini-chip" type="button">Close</button>
+        </div>
+      </div>
+      <p style="font-size:12.5px;color:var(--muted);margin:0 0 12px;">
+        No resume handy? Answer these quick fields — we'll generate a real downloadable PDF resume and use it to match &amp; apply.
+      </p>
+      <div class="edit-form-grid">
+        <div class="form-field"><label for="bld-name">Full Name *</label><input id="bld-name" type="text" placeholder="e.g. Alex Rivera" /></div>
+        <div class="form-field"><label for="bld-phone">Phone *</label><input id="bld-phone" type="tel" placeholder="+91 98765 43210" /></div>
+        <div class="form-field"><label for="bld-email">Email *</label><input id="bld-email" type="email" placeholder="you@email.com" /></div>
+        <div class="form-field"><label for="bld-years">Experience (Yrs)</label><input id="bld-years" type="number" min="0" max="35" value="2" /></div>
+        <div class="form-field span-2"><label for="bld-role">Target / Recent Role *</label><input id="bld-role" type="text" placeholder="e.g. Product Designer / Full-Stack Developer" /></div>
+        <div class="form-field"><label for="bld-company">Recent Company / Project</label><input id="bld-company" type="text" placeholder="e.g. Acme Studio (2023 - Present)" /></div>
+        <div class="form-field"><label for="bld-edu">Education</label><input id="bld-edu" type="text" placeholder="e.g. B.Tech CSE, 2022" /></div>
+        <div class="form-field span-2"><label for="bld-skills">Top Skills (comma-separated) *</label><input id="bld-skills" type="text" placeholder="e.g. React, TypeScript, Figma, Growth Marketing" /></div>
+        <div class="form-field span-2"><label for="bld-summary">2-Line Achievement / Pitch</label><input id="bld-summary" type="text" placeholder="Built web apps & growth funnels used by 50k+ users." /></div>
+      </div>
+      <button id="generate-cv-btn" class="btn-big" style="margin-top:14px;" type="button">Generate PDF &amp; Continue →</button>
+    </div>
+  </div>
+
+  <!-- Live Animated Application Form Modal -->
   <div id="live-apply-modal" class="modal-bg">
     <div class="modal-sheet" id="live-apply-sheet" style="margin-top:42px;">
       <div class="row-between" style="margin-bottom:8px;">
