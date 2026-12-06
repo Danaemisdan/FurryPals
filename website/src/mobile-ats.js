@@ -363,7 +363,7 @@ export async function fetchLiveAtsJobs() {
     fetchRemotiveJobs(),
     fetchArbeitnowJobs(),
     fetchJobicyJobs(),
-    fetchJson('./data/jobs.json', 1800).then((d) => (Array.isArray(d?.jobs) ? d.jobs : []))
+    fetchJson('/data/jobs.json', 1800).then((d) => (Array.isArray(d?.jobs) ? d.jobs : []))
   ];
 
   const settled = await Promise.allSettled(tasks);

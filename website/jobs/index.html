@@ -1,0 +1,1099 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>FurryPals Jobs — Upload Resume, Match & Apply</title>
+  <meta name="description" content="Upload your resume PDF, verify & edit your extracted profile, pick any live location via geolocation/maps search, customize your 3D pet dock, and watch it apply 1-by-1." />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <style>
+    :root {
+      --bg: #f4f7fc;
+      --surface: #ffffff;
+      --surface-soft: #f8fafc;
+      --surface-tint: #eef4ff;
+      --border: rgba(15, 23, 42, 0.09);
+      --border-strong: rgba(15, 23, 42, 0.16);
+      --text: #0f172a;
+      --muted: #64748b;
+      --blue: #2563eb;
+      --blue-soft: rgba(37, 99, 235, 0.1);
+      --emerald: #059669;
+      --emerald-soft: rgba(16, 185, 129, 0.12);
+      --amber: #d97706;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background:
+        radial-gradient(ellipse 95% 42% at 50% -4%, rgba(59, 130, 246, 0.16), transparent 62%),
+        var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      min-height: 100vh;
+    }
+    a { color: inherit; text-decoration: none; }
+
+    /* Free-Roaming Transparent 3D Pet Layer (Sits ABOVE cards & modal sheets) */
+    .pet-overlay {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 95;
+      overflow: hidden;
+    }
+    #mobile-pet-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      pointer-events: none;
+    }
+    .pet-hitbox {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 92px;
+      height: 92px;
+      transform: translate(-50%, -92%);
+      pointer-events: auto;
+      cursor: grab;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+      border-radius: 50%;
+    }
+    .pet-hitbox.grabbing { cursor: grabbing; }
+    .pet-fx-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 97;
+    }
+    .pet-heart {
+      position: fixed;
+      transform: translate(-50%, -50%);
+      font-size: 16px;
+      pointer-events: none;
+      animation: float-heart 880ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    @keyframes float-heart {
+      0% { opacity: 0; transform: translate(-50%, -20%) scale(0.5); }
+      25% { opacity: 1; transform: translate(-50%, -70%) scale(1.15); }
+      100% { opacity: 0; transform: translate(-50%, -180%) scale(0.85); }
+    }
+    .pet-bubble {
+      position: fixed;
+      left: 16px;
+      top: 16px;
+      max-width: min(230px, 64vw);
+      padding: 7px 12px;
+      border-radius: 14px;
+      background: #0f172a;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 12px 28px rgba(15, 23, 42, 0.24);
+      font-size: 11.5px;
+      font-weight: 600;
+      line-height: 1.32;
+      color: #ffffff;
+      pointer-events: none;
+      z-index: 96;
+      text-align: center;
+      will-change: transform, left, top;
+    }
+    .pet-bubble::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      bottom: -5px;
+      width: 8px;
+      height: 8px;
+      background: #0f172a;
+      transform: translateX(-50%) rotate(45deg);
+    }
+
+    .app-shell {
+      position: relative;
+      max-width: 560px;
+      margin: 0 auto;
+      padding: 14px 16px calc(120px + env(safe-area-inset-bottom));
+      min-height: 100vh;
+      z-index: 10;
+      transition: max-width 200ms ease;
+    }
+    .app-shell.wide-feed { max-width: 920px; }
+
+    /* Clean Light Header */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 2px 2px 14px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      font-weight: 800;
+      font-size: 16.5px;
+      letter-spacing: -0.025em;
+      color: var(--text);
+    }
+    .brand-dot {
+      width: 30px;
+      height: 30px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      box-shadow: 0 8px 18px rgba(37, 99, 235, 0.28);
+    }
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .text-link-btn {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 6px 11px;
+      border-radius: 999px;
+    }
+    .quota-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--text);
+      cursor: pointer;
+    }
+    .quota-pill.low {
+      border-color: rgba(217, 119, 6, 0.4);
+      color: #b45309;
+      background: #fffbeb;
+    }
+
+    /* Upgraded Segmented Pill Stepper (1 -> 2 -> 3 -> 4) */
+    .stepper {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      padding: 6px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.88);
+      border: 1px solid var(--border);
+      box-shadow: 0 6px 20px rgba(15, 23, 42, 0.05);
+    }
+    .step-tab {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 11px;
+      padding: 8px 6px;
+      cursor: pointer;
+      color: var(--muted);
+      transition: all 140ms ease;
+    }
+    .step-num {
+      width: 19px;
+      height: 19px;
+      border-radius: 999px;
+      background: #e2e8f0;
+      color: #475569;
+      font-size: 10.5px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .step-label {
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+    }
+    .step-tab.active {
+      background: #0f172a;
+      color: #ffffff;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16);
+    }
+    .step-tab.active .step-num {
+      background: #2563eb;
+      color: #ffffff;
+    }
+    .step-tab.done {
+      background: rgba(16, 185, 129, 0.09);
+      color: #047857;
+    }
+    .step-tab.done .step-num {
+      background: #10b981;
+      color: #ffffff;
+    }
+
+    /* Crisp White Card Stage */
+    .wizard-card {
+      position: relative;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 22px 18px 20px;
+      margin-top: 86px;
+      box-shadow: 0 22px 50px -18px rgba(15, 23, 42, 0.12);
+    }
+    .step-kicker {
+      font-size: 10.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--blue);
+      margin-bottom: 5px;
+    }
+    .step-heading {
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.2;
+      margin: 0 0 6px;
+      color: var(--text);
+    }
+    .step-sub {
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.48;
+      margin: 0 0 16px;
+    }
+
+    /* Buttons & Form Inputs */
+    .btn-big, .btn-primary, .btn-secondary {
+      border-radius: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      border: 1px solid transparent;
+      transition: transform 110ms ease, background 130ms ease;
+    }
+    .btn-big {
+      width: 100%;
+      padding: 15px 18px;
+      font-size: 15px;
+      background: #0f172a;
+      color: #ffffff;
+      box-shadow: 0 10px 24px rgba(15, 23, 42, 0.18);
+    }
+    .btn-big:active, .btn-primary:active { transform: scale(0.985); }
+    .btn-primary {
+      background: #0f172a;
+      color: #ffffff;
+      font-size: 13.5px;
+      padding: 12px 16px;
+    }
+    .btn-secondary {
+      background: var(--surface-soft);
+      color: var(--text);
+      border-color: var(--border);
+      font-size: 13px;
+      padding: 11px 14px;
+    }
+    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    .nav-footer-row { display: flex; gap: 10px; margin-top: 18px; }
+    .nav-footer-row .btn-primary { flex: 1; }
+
+    .text-input, .textarea-input {
+      width: 100%;
+      padding: 11px 13px;
+      border-radius: 12px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      font-size: 13.5px;
+      font-family: inherit;
+      outline: none;
+    }
+    .text-input:focus, .textarea-input:focus {
+      background: #ffffff;
+      border-color: var(--blue);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+    .text-input::placeholder, .textarea-input::placeholder { color: #94a3b8; }
+    .textarea-input { min-height: 104px; resize: vertical; margin-top: 10px; }
+
+    .upload-zone {
+      border: 1.5px dashed rgba(37, 99, 235, 0.38);
+      background: linear-gradient(180deg, #eff6ff, #f8fafc);
+      border-radius: 18px;
+      padding: 22px 14px;
+      text-align: center;
+      cursor: pointer;
+      margin-bottom: 12px;
+    }
+    .upload-zone:hover { border-color: var(--blue); background: #eff6ff; }
+    .upload-zone-title { font-size: 15px; font-weight: 700; color: var(--text); margin-bottom: 4px; }
+    .upload-zone-sub { font-size: 12px; color: var(--muted); }
+
+    /* Editable Parsed Profile Form */
+    .parsed-box {
+      background: #f8fafc;
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      border-radius: 18px;
+      padding: 14px;
+      margin-top: 14px;
+    }
+    .saved-file-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 9px;
+      background: #ecfdf5;
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      color: #047857;
+      font-size: 11.5px;
+      font-weight: 700;
+      margin-top: 8px;
+    }
+    .edit-form-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 9px;
+      margin-top: 12px;
+    }
+    @media (min-width: 520px) {
+      .edit-form-grid { grid-template-columns: 1fr 1fr; }
+      .edit-form-grid .span-2 { grid-column: 1 / -1; }
+    }
+    .form-field label {
+      display: block;
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .form-field input {
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #ffffff;
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      outline: none;
+    }
+    .form-field input:focus {
+      border-color: var(--blue);
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.1);
+    }
+
+    .skill-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+    .skill-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 650;
+      padding: 4px 9px;
+      border-radius: 8px;
+      background: #ecfdf5;
+      color: #047857;
+      border: 1px solid rgba(16, 185, 129, 0.25);
+      cursor: pointer;
+    }
+    .lang-chip {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 7px;
+      background: #eef2ff;
+      color: #4338ca;
+      border: 1px solid rgba(99, 102, 241, 0.2);
+    }
+    .skill-add-row { display: flex; gap: 6px; margin-top: 9px; }
+    .skill-add-row input {
+      flex: 1;
+      padding: 8px 11px;
+      font-size: 12px;
+      border-radius: 10px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      color: var(--text);
+      outline: none;
+    }
+
+    .chip-grid { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+    .choice-chip {
+      border: 1px solid var(--border);
+      background: var(--surface-soft);
+      color: var(--text);
+      border-radius: 11px;
+      padding: 9px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .choice-chip.selected {
+      background: #2563eb;
+      border-color: #2563eb;
+      color: #ffffff;
+    }
+    .field-label {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      margin: 14px 0 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    /* Location Dropdown */
+    .loc-dropdown {
+      margin-top: 6px;
+      border-radius: 13px;
+      background: #ffffff;
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 14px 30px rgba(15, 23, 42, 0.12);
+      overflow: hidden;
+      display: none;
+    }
+    .loc-dropdown.open { display: block; }
+    .loc-option {
+      width: 100%;
+      background: none;
+      border: none;
+      border-bottom: 1px solid var(--border);
+      color: var(--text);
+      text-align: left;
+      padding: 11px 13px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .loc-option:last-child { border-bottom: none; }
+    .loc-option:hover { background: #eff6ff; }
+    .loc-option small { color: var(--muted); font-weight: 500; font-size: 11px; }
+
+    /* Step 4: Priority Jobs Grid (NO heavy backdrop-filter for crisp 60fps scroll!) */
+    .summary-strip {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 13px 15px;
+      margin-top: 84px;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      box-shadow: 0 12px 30px -12px rgba(15, 23, 42, 0.1);
+    }
+    .summary-text { min-width: 0; font-size: 12px; line-height: 1.35; }
+    .summary-text strong { display: block; font-size: 14px; color: var(--text); }
+    .summary-text span { color: var(--muted); }
+
+    .feed-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin: 10px 2px 12px;
+    }
+    .mini-chip {
+      border: 1px solid var(--border);
+      background: #ffffff;
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 6px 11px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .mini-chip.active {
+      background: #0f172a;
+      color: #ffffff;
+      border-color: transparent;
+    }
+    .job-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+    @media (min-width: 720px) {
+      .job-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .job-card {
+      position: relative;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 15px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      box-shadow: 0 6px 20px -10px rgba(15, 23, 42, 0.08);
+    }
+    .job-card.priority-top { border-color: rgba(37, 99, 235, 0.25); }
+    .job-card.running {
+      border-color: #2563eb;
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.28), 0 14px 30px rgba(37, 99, 235, 0.14);
+    }
+    .job-card.applied-done {
+      border-color: rgba(16, 185, 129, 0.45);
+      background: linear-gradient(180deg, #f0fdf4, #ffffff);
+    }
+    .job-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+    .match-badge {
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+      white-space: nowrap;
+      flex-shrink: 0;
+      background: var(--emerald-soft);
+      color: var(--emerald);
+    }
+    .match-badge.priority { background: var(--blue-soft); color: var(--blue); }
+    .job-title { font-size: 15px; font-weight: 750; line-height: 1.3; margin-bottom: 4px; color: var(--text); }
+    .job-loc { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+    .status-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 9px;
+      border-radius: 8px;
+      background: var(--emerald-soft);
+      color: var(--emerald);
+    }
+    .status-tag.running { background: var(--blue-soft); color: var(--blue); }
+
+    /* ============================================================
+       DARK FROSTED EXTENSION DOCK + CUSTOMIZE DRAWER (KEPT DARK!)
+       ============================================================ */
+    .ext-dock-wrap {
+      position: fixed;
+      left: 50%;
+      bottom: calc(10px + env(safe-area-inset-bottom));
+      transform: translateX(-50%);
+      width: calc(100% - 20px);
+      max-width: 510px;
+      z-index: 88;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+      color: #f8fafc;
+    }
+    .ext-customize-drawer {
+      pointer-events: auto;
+      display: none;
+      background: rgba(15, 18, 26, 0.94);
+      backdrop-filter: blur(26px) saturate(160%);
+      -webkit-backdrop-filter: blur(26px) saturate(160%);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 22px;
+      padding: 14px;
+      max-height: 46vh;
+      overflow-y: auto;
+      box-shadow: 0 22px 54px rgba(15, 23, 42, 0.48);
+    }
+    .ext-customize-drawer.open { display: block; }
+    .drawer-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    .drawer-title { font-size: 13px; font-weight: 800; color: #ffffff; }
+    .ext-customize-drawer .mini-chip {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.14);
+      color: #cbd5e1;
+    }
+    .ext-customize-drawer .mini-chip.active {
+      background: #ffffff;
+      color: #0f172a;
+    }
+    .custom-section-lbl {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: #94a3b8;
+      margin: 10px 0 6px;
+    }
+    .custom-scroll-row {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding-bottom: 2px;
+    }
+    .custom-scroll-row::-webkit-scrollbar { display: none; }
+    .swatch-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.18);
+      cursor: pointer;
+      flex-shrink: 0;
+      padding: 0;
+    }
+    .swatch-btn.active { border-color: #ffffff; box-shadow: 0 0 0 2px #3b82f6; transform: scale(1.08); }
+
+    .ext-dock-bar {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 8px;
+      border-radius: 999px;
+      background: rgba(16, 18, 26, 0.94);
+      backdrop-filter: blur(22px) saturate(160%);
+      -webkit-backdrop-filter: blur(22px) saturate(160%);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      box-shadow: 0 18px 42px rgba(15, 23, 42, 0.36);
+    }
+    .dock-icon-btn {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.1);
+      color: #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      font-size: 16px;
+    }
+    .dock-icon-btn.active { background: #2563eb; border-color: #60a5fa; }
+    .dock-center-slot { flex: 1; min-width: 0; }
+    .dock-status-pill {
+      width: 100%;
+      height: 40px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      background: rgba(255, 255, 255, 0.06);
+      color: #cbd5e1;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 0 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    .dock-apply-btn {
+      width: 100%;
+      height: 42px;
+      border-radius: 999px;
+      border: none;
+      background: linear-gradient(135deg, #ffffff 0%, #e2e8f0 100%);
+      color: #090b10;
+      font-size: 14px;
+      font-weight: 800;
+      letter-spacing: -0.015em;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      box-shadow: 0 8px 22px rgba(37, 99, 235, 0.3);
+    }
+    .dock-apply-btn.running { background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%); color: #ffffff; }
+    .dock-apply-btn.paywall { background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%); color: #090b10; }
+
+    /* Light Modals + Live Animated Application Form Sheet */
+    .modal-bg {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.48);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      z-index: 80;
+      padding: 14px;
+    }
+    .modal-bg.open { display: flex; }
+    .modal-sheet {
+      width: 100%;
+      max-width: 510px;
+      max-height: 82vh;
+      overflow-y: auto;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      box-shadow: 0 26px 60px rgba(15, 23, 42, 0.25);
+      border-radius: 22px;
+      padding: 18px;
+      color: var(--text);
+    }
+    .apply-company-card {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+    .live-field-row {
+      padding: 7px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #ffffff;
+      margin-bottom: 7px;
+      transition: border-color 120ms ease, background 120ms ease;
+    }
+    .live-field-row.filling {
+      border-color: #2563eb;
+      background: #eff6ff;
+    }
+    .live-field-row.filled {
+      border-color: rgba(16, 185, 129, 0.38);
+      background: #f0fdf4;
+    }
+    .row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .kv-row { padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 12px; }
+    .kv-label { color: var(--muted); font-size: 11px; margin-bottom: 2px; }
+    .kv-val { font-weight: 600; color: var(--text); word-break: break-word; }
+    @media (min-width: 600px) { .modal-bg { align-items: center; } }
+  </style>
+</head>
+<body>
+  <!-- Free-Roaming Full-Screen 3D Pet Overlay (Follows Scroll, Drag/Throw & Pettable!) -->
+  <div id="pet-overlay" class="pet-overlay">
+    <canvas id="mobile-pet-canvas"></canvas>
+    <div id="pet-hitbox" class="pet-hitbox" role="button" tabindex="0" aria-label="Drag, throw, or pet your companion"></div>
+    <div id="pet-bubble" class="pet-bubble">Drop your resume PDF — I scroll, throw &amp; purr!</div>
+  </div>
+  <div id="pet-fx-layer" class="pet-fx-layer"></div>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <a href="/" class="brand">
+        <span class="brand-dot" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+            <circle cx="6.5" cy="8.5" r="2.1"/><circle cx="10.2" cy="5.8" r="2.1"/><circle cx="14.2" cy="5.8" r="2.1"/><circle cx="17.8" cy="8.5" r="2.1"/>
+            <path d="M12.1 10.4c-3.1 0-5.4 2.3-5.4 5.1 0 1.9 1.4 3.2 3.1 3.2.9 0 1.6-.3 2.3-.3s1.4.3 2.3.3c1.7 0 3.1-1.3 3.1-3.2 0-2.8-2.3-5.1-5.4-5.1z"/>
+          </svg>
+        </span>
+        <span>furrypals</span>
+      </a>
+      <div class="topbar-right">
+        <button id="reset-flow-btn" class="text-link-btn" type="button" style="display:none;">Start Over</button>
+        <button id="quota-badge" class="quota-pill" type="button">5/5 Free</button>
+      </div>
+    </header>
+
+    <!-- Upgraded Pill Segmented Stepper -->
+    <nav class="stepper" id="stepper">
+      <button class="step-tab active" data-step="1" type="button"><span class="step-num">1</span><span class="step-label">Resume</span></button>
+      <button class="step-tab" data-step="2" type="button"><span class="step-num">2</span><span class="step-label">Location</span></button>
+      <button class="step-tab" data-step="3" type="button"><span class="step-num">3</span><span class="step-label">Prefs</span></button>
+      <button class="step-tab" data-step="4" type="button"><span class="step-num">4</span><span class="step-label">Apply</span></button>
+    </nav>
+
+    <!-- STEP 1: Resume Upload + Editable Parsed Form + Saved Resume -->
+    <section id="step-1" class="wizard-card">
+      <div class="step-kicker">Step 1 of 4</div>
+      <h1 class="step-heading">Upload &amp; verify resume</h1>
+      <p class="step-sub">We extract your contact info, phone, links, experience &amp; skills locally and attach your saved resume PDF to applications.</p>
+
+      <input id="pdf-upload" type="file" accept=".pdf,application/pdf" style="display:none;" />
+      <div id="upload-zone" class="upload-zone" role="button" tabindex="0">
+        <div class="upload-zone-title">Tap to Upload Resume PDF</div>
+        <div class="upload-zone-sub">Saved locally to autofill forms · zero server storage</div>
+      </div>
+
+      <div class="btn-row">
+        <button id="demo-cv-btn" class="btn-secondary" style="flex:1;" type="button">Try Sample Resume</button>
+        <button id="toggle-paste-btn" class="btn-secondary" type="button">Paste Text</button>
+      </div>
+
+      <div id="paste-box" style="display:none;">
+        <textarea id="paste-textarea" class="textarea-input" placeholder="Paste your resume text here (Name, phone, email, skills, experience)..."></textarea>
+        <button id="parse-text-btn" class="btn-primary" style="width:100%;margin-top:8px;" type="button">Parse Pasted Resume</button>
+      </div>
+
+      <div id="parsed-summary" class="parsed-box" style="display:none;">
+        <div class="row-between">
+          <strong style="font-size:14px;color:var(--text);">Review &amp; Edit Parsed Form</strong>
+          <span class="status-tag">Parsed ✓</span>
+        </div>
+        <div id="saved-resume-badge" class="saved-file-pill" style="display:none;"></div>
+
+        <div class="edit-form-grid">
+          <div class="form-field">
+            <label for="edit-name">Full Name</label>
+            <input id="edit-name" type="text" />
+          </div>
+          <div class="form-field">
+            <label for="edit-phone">Phone Number</label>
+            <input id="edit-phone" type="tel" placeholder="+91 98765 43210" />
+          </div>
+          <div class="form-field">
+            <label for="edit-email">Email Address</label>
+            <input id="edit-email" type="email" />
+          </div>
+          <div class="form-field">
+            <label for="edit-years">Experience (Yrs)</label>
+            <input id="edit-years" type="number" min="0" max="35" />
+          </div>
+          <div class="form-field span-2">
+            <label for="edit-headline">Current Role / Headline</label>
+            <input id="edit-headline" type="text" />
+          </div>
+          <div class="form-field">
+            <label for="edit-link">LinkedIn / Portfolio</label>
+            <input id="edit-link" type="url" placeholder="https://linkedin.com/in/..." />
+          </div>
+          <div class="form-field">
+            <label for="edit-edu">Education</label>
+            <input id="edit-edu" type="text" />
+          </div>
+        </div>
+
+        <div class="field-label" style="margin-top:12px;">Extracted Skills (tap to remove)</div>
+        <div id="parsed-skills" class="skill-chips"></div>
+        <div class="skill-add-row">
+          <input id="add-skill-input" type="text" placeholder="Add skill (e.g. Meta Ads, Python)..." />
+          <button id="add-skill-btn" class="mini-chip" type="button">+ Add</button>
+        </div>
+
+        <div id="parsed-langs-wrap" style="display:none;margin-top:10px;">
+          <div class="field-label" style="margin:0 0 5px;">Languages</div>
+          <div id="parsed-langs" class="skill-chips" style="margin-top:0;"></div>
+        </div>
+      </div>
+
+      <div class="nav-footer-row" id="step-1-next-wrap" style="display:none;">
+        <button id="to-step-2-btn" class="btn-big" type="button">Save &amp; Pick Location →</button>
+      </div>
+    </section>
+
+    <!-- STEP 2: Real Location Permission + Maps Autocomplete (Zero Hardcoded Presets) -->
+    <section id="step-2" class="wizard-card" style="display:none;">
+      <div class="step-kicker">Step 2 of 4</div>
+      <h1 class="step-heading">Where do you want to work?</h1>
+      <p class="step-sub">Allow device location or search any city, state, or country — we resolve regional hubs automatically.</p>
+
+      <button id="geo-locate-btn" class="btn-secondary" style="width:100%;margin-bottom:10px;" type="button">
+        <span>📍 Use My Current Location</span>
+      </button>
+
+      <input id="location-input" class="text-input" type="text" autocomplete="off" placeholder="Search city, state, or country (e.g. Kolkata, Tamil Nadu, London)..." />
+      <div id="location-suggestions" class="loc-dropdown"></div>
+
+      <div id="location-preview" style="font-size:12.5px;color:#2563eb;font-weight:600;margin-top:12px;line-height:1.45;"></div>
+
+      <div class="nav-footer-row">
+        <button id="back-to-1-btn" class="btn-secondary" type="button">← Back</button>
+        <button id="to-step-3-btn" class="btn-primary" type="button">Next: Preferences →</button>
+      </div>
+    </section>
+
+    <!-- STEP 3: Preferences -->
+    <section id="step-3" class="wizard-card" style="display:none;">
+      <div class="step-kicker">Step 3 of 4</div>
+      <h1 class="step-heading">Job preferences</h1>
+      <p class="step-sub">Select work style and role focus so your pal prioritizes your best-matching opportunities.</p>
+
+      <div class="field-label">Work Arrangement</div>
+      <div class="chip-grid" id="workmode-chips">
+        <button class="choice-chip selected" data-mode="any" type="button">Any Setup</button>
+        <button class="choice-chip" data-mode="remote" type="button">Remote Only</button>
+        <button class="choice-chip" data-mode="hybrid" type="button">Hybrid</button>
+        <button class="choice-chip" data-mode="onsite" type="button">On-site</button>
+      </div>
+
+      <div class="field-label">What kind of roles?</div>
+      <div class="chip-grid" id="role-focus-chips">
+        <button class="choice-chip" data-focus="full-stack software engineer" type="button">Full-Stack</button>
+        <button class="choice-chip" data-focus="frontend react typescript" type="button">Frontend / React</button>
+        <button class="choice-chip" data-focus="backend api python node" type="button">Backend / API</button>
+        <button class="choice-chip" data-focus="ai machine learning llm prompt" type="button">AI / ML / LLM</button>
+        <button class="choice-chip" data-focus="growth marketing seo content" type="button">Growth / Marketing</button>
+        <button class="choice-chip" data-focus="product design figma manager" type="button">Product / Design</button>
+        <button class="choice-chip" data-focus="data analytics sql" type="button">Data / Analytics</button>
+        <button class="choice-chip" data-focus="mobile ios android flutter" type="button">Mobile App</button>
+        <button class="choice-chip" data-focus="operations strategy sales" type="button">Ops / Business</button>
+      </div>
+
+      <div class="field-label">Extra keywords (optional)</div>
+      <input id="custom-keywords-input" class="text-input" type="text" placeholder="e.g. Next.js, Fintech, Early Stage..." />
+
+      <div class="nav-footer-row">
+        <button id="back-to-2-btn" class="btn-secondary" type="button">← Back</button>
+        <button id="to-step-4-btn" class="btn-primary" type="button">Show Priority Jobs →</button>
+      </div>
+    </section>
+
+    <!-- STEP 4: Priority Matched Jobs Showcase -->
+    <section id="step-4" style="display:none;">
+      <div class="summary-strip" id="summary-strip">
+        <div class="summary-text">
+          <strong id="summary-title">Matched for you</strong>
+          <span id="summary-meta">Location · Preferences</span>
+        </div>
+        <button id="edit-setup-btn" class="mini-chip" type="button">Edit Filters</button>
+      </div>
+
+      <div class="feed-header">
+        <div>
+          <div style="font-size:16px;font-weight:800;letter-spacing:-0.015em;" id="priority-heading">Priority Matches</div>
+          <div style="font-size:11.5px;color:var(--muted);" id="feed-status">Syncing live ATS boards...</div>
+        </div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;" id="feed-view-tabs">
+          <button class="mini-chip active" data-view="priority" type="button">Priority</button>
+          <button class="mini-chip" data-view="city" type="button">Near You</button>
+          <button class="mini-chip" data-view="applied" type="button">Applied (0)</button>
+        </div>
+      </div>
+
+      <main id="job-list" class="job-grid"></main>
+    </section>
+  </div>
+
+  <!-- DARK FROSTED EXTENSION BOTTOM DOCK + CUSTOMIZE DRAWER -->
+  <div class="ext-dock-wrap" id="ext-dock-wrap">
+    <div id="ext-customize-drawer" class="ext-customize-drawer">
+      <div class="drawer-head">
+        <span class="drawer-title">Customize Your Pet</span>
+        <div style="display:flex;gap:6px;">
+          <button id="drawer-pet-action" class="mini-chip" type="button">Pet ♥</button>
+          <button id="drawer-flip-action" class="mini-chip" type="button">Flip ↻</button>
+          <button id="close-drawer-btn" class="mini-chip" type="button">Done</button>
+        </div>
+      </div>
+
+      <div class="custom-section-lbl">Companion Species</div>
+      <div class="custom-scroll-row" id="custom-species-list"></div>
+
+      <div class="custom-section-lbl">Coat / Color</div>
+      <div class="custom-scroll-row" id="custom-coats-list"></div>
+
+      <div class="custom-section-lbl">Hat &amp; Gear</div>
+      <div class="custom-scroll-row" id="custom-hats-list"></div>
+
+      <div class="custom-section-lbl">Eye Style</div>
+      <div class="custom-scroll-row" id="custom-eyes-list"></div>
+    </div>
+
+    <div class="ext-dock-bar">
+      <button id="dock-customize-btn" class="dock-icon-btn" type="button" title="Customize Pet" aria-label="Customize Pet">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <circle cx="6.5" cy="8.5" r="2.1"/><circle cx="10.2" cy="5.8" r="2.1"/><circle cx="14.2" cy="5.8" r="2.1"/><circle cx="17.8" cy="8.5" r="2.1"/>
+          <path d="M12.1 10.4c-3.1 0-5.4 2.3-5.4 5.1 0 1.9 1.4 3.2 3.1 3.2.9 0 1.6-.3 2.3-.3s1.4.3 2.3.3c1.7 0 3.1-1.3 3.1-3.2 0-2.8-2.3-5.1-5.4-5.1z"/>
+        </svg>
+      </button>
+      <div class="dock-center-slot">
+        <button id="dock-status-pill" class="dock-status-pill" type="button">
+          <span id="dock-status-text" style="min-width:0;overflow:hidden;text-overflow:ellipsis;">Upload resume · 5 free left</span>
+          <span style="flex-shrink:0;color:#ffffff;font-weight:700;">Customize ▾</span>
+        </button>
+        <button id="main-apply-btn" class="dock-apply-btn" type="button" style="display:none;">Apply Now (5 Free Left)</button>
+      </div>
+      <button id="dock-quota-btn" class="dock-icon-btn" type="button" title="Application Credits" aria-label="Application Credits">⚡</button>
+    </div>
+  </div>
+
+  <!-- Live Animated Application Form Modal (Opens While Pet Auto-Fills Company Applications 1-by-1!) -->
+  <div id="live-apply-modal" class="modal-bg">
+    <div class="modal-sheet" id="live-apply-sheet" style="margin-top:42px;">
+      <div class="row-between" style="margin-bottom:8px;">
+        <span id="live-apply-step" class="status-tag running">🐾 Pet Applying 1 of 5</span>
+        <button id="live-apply-stop-btn" class="mini-chip" type="button">Stop</button>
+      </div>
+
+      <div class="apply-company-card">
+        <div class="row-between" style="margin-bottom:3px;">
+          <strong id="live-apply-company" style="font-size:13px;color:var(--blue);text-transform:uppercase;">COMPANY · GREENHOUSE</strong>
+          <span id="live-apply-match" class="match-badge">95% Match</span>
+        </div>
+        <div id="live-apply-role" style="font-size:15.5px;font-weight:800;color:var(--text);">Role Title</div>
+        <div id="live-apply-loc" style="font-size:12px;color:var(--muted);margin-top:2px;">Location</div>
+      </div>
+
+      <div id="live-apply-fields"></div>
+
+      <div id="live-apply-footer" style="margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <span id="live-apply-status" style="font-size:12px;font-weight:700;color:var(--muted);">Mapping ATS fields...</span>
+        <a id="live-apply-ext-link" class="mini-chip" href="#" target="_blank" rel="noopener noreferrer">Official Form ↗</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5-Application Free Trial Paywall Modal (₹25 for 100 Apps) -->
+  <div id="paywall-modal" class="modal-bg">
+    <div class="modal-sheet">
+      <div class="row-between" style="margin-bottom:8px;">
+        <div style="font-size:17px;font-weight:800;">Free Trial Complete (5/5 Used)</div>
+        <button id="close-paywall-btn" class="mini-chip" type="button">Close</button>
+      </div>
+      <p style="font-size:13px;color:var(--muted);line-height:1.5;margin:0 0 14px;">
+        Your FurryPal finished applying to your first <strong>5 priority jobs</strong> for free. Unlock <strong>100 more applications</strong> across Greenhouse, Lever &amp; global boards for just <strong>₹25</strong>.
+      </p>
+      <div style="background:#fffbeb;border:1px solid rgba(217,119,6,0.28);border-radius:14px;padding:14px;margin-bottom:14px;">
+        <div class="row-between">
+          <div>
+            <div style="font-weight:800;font-size:14.5px;color:#0f172a;">Starter Career Pack</div>
+            <div style="font-size:12px;color:#64748b;margin-top:3px;">+100 automated mobile applications</div>
+          </div>
+          <div style="font-size:24px;font-weight:800;color:#b45309;">₹25</div>
+        </div>
+      </div>
+      <button id="unlock-25-btn" class="btn-big" type="button">Unlock 100 Applications — ₹25</button>
+    </div>
+  </div>
+
+  <!-- Applied Packet Inspector Modal -->
+  <div id="inspector-modal" class="modal-bg">
+    <div class="modal-sheet">
+      <div class="row-between" style="margin-bottom:10px;">
+        <div id="inspector-title" style="font-size:15px;font-weight:700;">Application Summary</div>
+        <button id="close-inspector-btn" class="mini-chip" type="button">Close</button>
+      </div>
+      <div id="inspector-body"></div>
+    </div>
+  </div>
+
+  <script src="/jobs-app.js"></script>
+</body>
+</html>

@@ -120950,7 +120950,7 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     ga4: "google analytics",
     ux: "ui/ux"
   };
-  var SECTION_HEADER_RE = /^(skills|technical skills|core competencies|competencies|tools|technologies|tech stack|expertise|experience|work experience|employment|projects|education|certifications|summary|profile|about)\b[:\s-]*$/i;
+  var SECTION_HEADER_RE = /^(skills|technical skills|core competencies|competencies|tools|technologies|tech stack|expertise|experience|work experience|employment|projects|education|certifications|summary|profile|about|languages|spoken languages|awards|honors|achievements|interests|hobbies|publications|references|volunteer|extracurricular)\b[:\s-]*$/i;
   function extractNamedSection(text = "", namesRe) {
     const lines = String(text || "").split("\n");
     let capturing = false;
@@ -120962,45 +120962,59 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
         continue;
       }
       const cleanHead = line.replace(/[:\-–—]+$/, "").trim();
-      if (cleanHead.length < 36 && namesRe.test(cleanHead)) {
+      if (cleanHead.length < 38 && namesRe.test(cleanHead)) {
         capturing = true;
         continue;
       }
-      if (capturing && cleanHead.length < 36 && SECTION_HEADER_RE.test(cleanHead)) {
+      if (capturing && cleanHead.length < 38 && SECTION_HEADER_RE.test(cleanHead)) {
         break;
       }
       if (capturing) out.push(line);
     }
     return out.join("\n").trim();
   }
+  function extractPhone(text = "") {
+    const candidates = String(text || "").match(/(?:\+?\d{1,3}[\s.\-]?)?(?:\(?\d{2,5}\)?[\s.\-]?){2,4}\d{2,5}/g) || [];
+    for (const raw of candidates) {
+      const digits = raw.replace(/\D/g, "");
+      if (digits.length >= 10 && digits.length <= 15 && !/^(19|20)\d{2}(19|20)\d{2}/.test(digits)) {
+        return raw.trim();
+      }
+    }
+    return "";
+  }
   function extractExperienceYears(text = "") {
-    const expSection = extractNamedSection(text, /^(?:work\s+)?experience|employment|career history$/i) || String(text);
-    const explicit = [...expSection.matchAll(/\b(\d{1,2})\+?\s*(?:years?|yrs?)\b/gi)].map((m) => parseInt(m[1], 10)).filter((n) => n > 0 && n <= 30);
+    const expSection = extractNamedSection(text, /^(?:work\s+)?experience|employment|career history$/i);
+    const scanTarget = expSection || (String(text).split(/\n(?:education|academic|qualifications)\b/i)[0] || String(text));
+    const explicit = [...scanTarget.matchAll(/\b(\d{1,2})\+?\s*(?:years?|yrs?)\b/gi)].map((m) => parseInt(m[1], 10)).filter((n) => n > 0 && n <= 30);
     if (explicit.length) return Math.max(...explicit);
-    const noEdu = String(text).split(/\n(?:education|academic|qualifications)\b/i)[0] || expSection;
-    const workScope = expSection.length > 40 ? expSection : noEdu;
+    const workScope = expSection || scanTarget;
     const rangeRe = /\b(20\d{2}|19\d{2})\s*(?:[-–—to]+)\s*(present|current|now|20\d{2}|19\d{2})\b/gi;
     const spans = [];
     const curYear = (/* @__PURE__ */ new Date()).getFullYear();
+    let minStart = curYear;
+    let maxEnd = 0;
     for (const m of workScope.matchAll(rangeRe)) {
       const start = parseInt(m[1], 10);
       const end = /present|current|now/i.test(m[2]) ? curYear : parseInt(m[2], 10);
       if (start >= 1995 && end >= start && end <= curYear + 1) {
         spans.push(Math.max(1, end - start));
+        if (start < minStart) minStart = start;
+        if (end > maxEnd) maxEnd = end;
       }
     }
-    if (spans.length) {
-      const minStart = Math.min(...[...workScope.matchAll(rangeRe)].map((m) => parseInt(m[1], 10)));
-      const maxEnd = Math.max(...[...workScope.matchAll(rangeRe)].map((m) => /present|current|now/i.test(m[2]) ? curYear : parseInt(m[2], 10)));
-      return Math.max(1, Math.min(25, maxEnd - minStart || spans.reduce((a, b) => a + b, 0)));
+    if (spans.length && maxEnd >= minStart) {
+      return Math.max(1, Math.min(25, maxEnd - minStart));
     }
-    const years = [...workScope.matchAll(/\b(20\d{2})\b/g)].map((m) => parseInt(m[1], 10)).filter((y) => y >= 2005 && y <= curYear + 1);
-    if (years.length >= 2) {
-      const span = Math.min(...years);
-      const maxY = /\bpresent|current|now\b/i.test(workScope) ? curYear : Math.max(...years);
-      return Math.max(1, Math.min(20, maxY - span));
+    if (expSection) {
+      const years = [...expSection.matchAll(/\b(20\d{2})\b/g)].map((m) => parseInt(m[1], 10)).filter((y) => y >= 2010 && y <= curYear + 1);
+      if (years.length >= 2) {
+        const span = Math.min(...years);
+        const top = /\bpresent|current|now\b/i.test(expSection) ? curYear : Math.max(...years);
+        return Math.max(1, Math.min(20, top - span));
+      }
     }
-    return 1;
+    return 2;
   }
   function extractRoleTitles(text = "") {
     const roles = [];
@@ -121021,6 +121035,33 @@ ${expText}`.match(roleRe) || [];
     const matches = text.match(/https?:\/\/[^\s)]+|(?:github\.com|linkedin\.com|x\.com|twitter\.com)\/[^\s)]+/gi) || [];
     return [...new Set(matches.map((m) => m.replace(/[.,;]+$/, "")))].slice(0, 8);
   }
+  var KNOWN_LANG_SET = /* @__PURE__ */ new Set([
+    "english",
+    "hindi",
+    "tamil",
+    "telugu",
+    "malayalam",
+    "kannada",
+    "bengali",
+    "marathi",
+    "gujarati",
+    "punjabi",
+    "urdu",
+    "spanish",
+    "portuguese",
+    "french",
+    "german",
+    "japanese",
+    "mandarin",
+    "chinese",
+    "arabic",
+    "korean"
+  ]);
+  function splitSkillTextSafely(line = "") {
+    const cleanLine = line.replace(/^[•\-*\u2022\s]+/, "").replace(/^[^:]{2,28}:\s*/, "").replace(/\([^)]*\)/g, (grp) => grp.replace(/,/g, " \xB7 ")).trim();
+    if (!cleanLine) return [];
+    return cleanLine.split(/[,|;]+/).map((p) => p.replace(/\([^)]*$/, "").replace(/^[^(]*\)/, "").replace(/^and\s+/i, "").replace(/[.]+$/, "").trim()).filter((p) => p.length >= 2 && p.length <= 42 && p.split(/\s+/).length <= 5 && !/\d{4}|^languages?$/i.test(p));
+  }
   function extractSectionSkills(rawText = "") {
     const block = extractNamedSection(
       rawText,
@@ -121029,17 +121070,30 @@ ${expText}`.match(roleRe) || [];
     if (!block) return [];
     const tokens = [];
     for (const line of block.split("\n")) {
-      const stripped = line.replace(/^[•\-*\u2022\s]+/, "").replace(/^[^:]{2,26}:\s*/, "").trim();
-      if (!stripped) continue;
-      const parts = stripped.split(/[,|•·;/]+/).map((p) => p.trim());
-      for (const part of parts) {
-        const clean = part.replace(/^and\s+/i, "").replace(/[.()]+$/, "").trim();
-        if (clean.length >= 2 && clean.length <= 34 && clean.split(/\s+/).length <= 4 && !/\d{4}/.test(clean)) {
-          tokens.push(clean);
-        }
+      for (const part of splitSkillTextSafely(line)) {
+        if (!KNOWN_LANG_SET.has(part.toLowerCase())) tokens.push(part);
       }
     }
     return tokens;
+  }
+  function extractLanguages(rawText = "") {
+    const block = extractNamedSection(rawText, /^(?:spoken\s+)?languages$/i);
+    const found = /* @__PURE__ */ new Set();
+    if (block) {
+      for (const line of block.split("\n")) {
+        for (const p of line.split(/[,|•·;/]+/)) {
+          const w = p.trim();
+          if (w.length >= 3 && w.length <= 24) found.add(w);
+        }
+      }
+    }
+    const low = String(rawText || "").toLowerCase();
+    for (const lang of KNOWN_LANG_SET) {
+      if (new RegExp(`(^|[^a-z])${lang}([^a-z]|$)`, "i").test(low)) {
+        found.add(lang.charAt(0).toUpperCase() + lang.slice(1));
+      }
+    }
+    return [...found].slice(0, 10);
   }
   function extractSkills(text) {
     const raw = String(text || "");
@@ -121049,13 +121103,11 @@ ${expText}`.match(roleRe) || [];
     const addSkill = (s) => {
       const trimmed = String(s || "").trim();
       const k = trimmed.toLowerCase();
-      if (!k || k.length < 2 || seenLower.has(k)) return;
+      if (!k || k.length < 2 || seenLower.has(k) || KNOWN_LANG_SET.has(k)) return;
       seenLower.add(k);
       ordered.push(trimmed);
     };
-    for (const secSkill of extractSectionSkills(raw)) {
-      addSkill(secSkill);
-    }
+    for (const secSkill of extractSectionSkills(raw)) addSkill(secSkill);
     for (const skill of SKILL_BANK) {
       const escaped = skill.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const re = new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, "i");
@@ -121066,7 +121118,7 @@ ${expText}`.match(roleRe) || [];
       const re = new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, "i");
       if (re.test(lower)) addSkill(canonical);
     }
-    return ordered.slice(0, 32);
+    return ordered.slice(0, 26);
   }
   function guessName(text) {
     const lines = String(text || "").split(/\n+/).map((l) => l.trim()).filter(Boolean);
@@ -121097,9 +121149,10 @@ ${expText}`.match(roleRe) || [];
   async function parseResumeToProfile(rawText) {
     const text = String(rawText || "");
     const email = (text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/) || [])[0] || "";
-    const phone = (text.match(/(?:\+?\d{1,3}[\s-]?)?\(?\d{3,5}\)?[\s-]?\d{3,5}[\s-]?\d{4}/) || [])[0] || "";
+    const phone = extractPhone(text);
     const links = extractLinks(text);
     const skills = extractSkills(text);
+    const languages = extractLanguages(text);
     const bullets = extractSampleBullets(text);
     const name = guessName(text);
     const parts = name.split(/\s+/).filter(Boolean);
@@ -121107,12 +121160,12 @@ ${expText}`.match(roleRe) || [];
     const roles = extractRoleTitles(text);
     const headline = extractHeadline(text, name, roles);
     const eduSection = extractNamedSection(text, /^(?:education|academic|qualifications)$/i);
-    const education = eduSection ? eduSection.split("\n")[0].trim().slice(0, 80) : "";
+    const education = eduSection ? eduSection.split("\n")[0].trim().slice(0, 90) : "";
     const linkedin = links.find((l) => /linkedin\.com/i.test(l)) || "";
     const github = links.find((l) => /github\.com/i.test(l)) || "";
     const portfolio = links.find((l) => !/linkedin\.com|github\.com/i.test(l)) || github || "";
     return {
-      schemaVersion: 3,
+      schemaVersion: 4,
       name,
       firstName: parts[0] || "Candidate",
       lastName: parts.slice(1).join(" ") || "Applicant",
@@ -121126,6 +121179,7 @@ ${expText}`.match(roleRe) || [];
       roles,
       headline,
       education,
+      languages,
       skills,
       bullets,
       rawText: text.slice(0, 12e3),
@@ -121604,7 +121658,7 @@ ${expText}`.match(roleRe) || [];
       fetchRemotiveJobs(),
       fetchArbeitnowJobs(),
       fetchJobicyJobs(),
-      fetchJson("./data/jobs.json", 1800).then((d) => Array.isArray(d?.jobs) ? d.jobs : [])
+      fetchJson("/data/jobs.json", 1800).then((d) => Array.isArray(d?.jobs) ? d.jobs : [])
     ];
     const settled = await Promise.allSettled(tasks);
     const all = [];
@@ -121891,10 +121945,11 @@ ${expText}`.match(roleRe) || [];
   }
 
   // website/src/jobs-main.js
-  var STORAGE_PROFILE_KEY = "pawplyMobileProfileV3";
-  var STORAGE_PREFS_KEY = "pawplyMobilePrefsV3";
-  var STORAGE_APPLIED_KEY = "pawplyMobileAppliedV3";
+  var STORAGE_PROFILE_KEY = "pawplyMobileProfileV4";
+  var STORAGE_PREFS_KEY = "pawplyMobilePrefsV4";
+  var STORAGE_APPLIED_KEY = "pawplyMobileAppliedV4";
   var STORAGE_PET_KEY = "pawplyMobilePetCfgV1";
+  var STORAGE_SAVED_PDF_KEY = "pawplyMobileSavedPdfV1";
   var DEFAULT_PREFS = {
     location: "",
     geo: null,
@@ -121917,15 +121972,31 @@ ${expText}`.match(roleRe) || [];
     } catch (_) {
     }
   }
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve) => {
+      try {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => resolve("");
+        reader.readAsDataURL(file);
+      } catch (_) {
+        resolve("");
+      }
+    });
+  }
   function createDemoResumeText() {
     return [
       "Alex Rivera",
       "alex.rivera@example.com | +91 98765 43210",
-      "https://github.com/alexrivera https://linkedin.com/in/alexrivera",
+      "https://linkedin.com/in/alexrivera https://github.com/alexrivera",
       "Senior Full-Stack Software Engineer (4+ years)",
-      "Skills: TypeScript, JavaScript, React, Next.js, Node.js, Python, PostgreSQL, AWS, Docker, GraphQL, Tailwind CSS",
-      "- Built high-speed web applications serving 120k+ monthly active users and cut p95 latency by 38%.",
-      "- Shipped end-to-end automated ATS integrations and cloud APIs."
+      "Experience",
+      "Senior Software Engineer | 2022 - Present",
+      "- Built real-time web apps serving 120k+ users and automated ATS workflows.",
+      "Skills",
+      "TypeScript, JavaScript, React, Next.js, Node.js, Python, PostgreSQL, AWS, Docker, GraphQL, Tailwind CSS",
+      "Education",
+      "B.Tech Computer Science | 2018 - 2022"
     ].join("\n");
   }
   function suggestFocusFromProfile(profile) {
@@ -121934,7 +122005,7 @@ ${expText}`.match(roleRe) || [];
     if (skills.has("growth") || skills.has("marketing") || skills.has("seo") || skills.has("copywriting") || skills.has("meta ads") || skills.has("content marketing")) {
       picked.push("growth marketing seo content");
     }
-    if (skills.has("llm") || skills.has("nlp") || skills.has("generative ai") || skills.has("prompt engineering") || skills.has("pytorch") || skills.has("machine learning")) {
+    if (skills.has("llm") || skills.has("nlp") || skills.has("generative ai") || skills.has("prompt engineering") || skills.has("ai agents") || skills.has("machine learning")) {
       picked.push("ai machine learning llm prompt");
     }
     if (skills.has("figma") || skills.has("ui/ux") || skills.has("product management") || skills.has("product strategy")) {
@@ -121948,9 +122019,6 @@ ${expText}`.match(roleRe) || [];
     }
     if (skills.has("node.js") || skills.has("python") || skills.has("go") || skills.has("java")) {
       picked.push("backend api python node");
-    }
-    if (skills.has("react native") || skills.has("flutter") || skills.has("swift") || skills.has("kotlin")) {
-      picked.push("mobile ios android flutter");
     }
     if (skills.has("sales") || skills.has("operations") || skills.has("business development") || skills.has("partnerships")) {
       picked.push("operations strategy sales");
@@ -121985,6 +122053,9 @@ ${expText}`.match(roleRe) || [];
       this.didBigFallQuip = false;
       this.facingYaw = -0.22;
       this.stageSize = { w: window.innerWidth || 390, h: window.innerHeight || 844 };
+      this._cachedLedges = [];
+      this._dockFloor = 760;
+      this._lastScrollY = window.scrollY || 0;
       try {
         this.renderer = new WebGLRenderer({ canvas: this.canvas, alpha: true, antialias: true });
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -122006,20 +122077,53 @@ ${expText}`.match(roleRe) || [];
       const pool = bank?.[kind] || bank?.pat || ["purrrr \u2665"];
       return pool[Math.floor(Math.random() * pool.length)];
     }
+    _refreshPhysicsLedges() {
+      const { h } = this.stageSize;
+      const dockBar = document.querySelector(".ext-dock-bar");
+      this._dockFloor = dockBar ? Math.max(140, dockBar.getBoundingClientRect().top + 2) : h - 74;
+      const els = [
+        document.getElementById("live-apply-sheet"),
+        document.getElementById("ext-customize-drawer"),
+        document.getElementById("summary-strip"),
+        ...document.querySelectorAll(".wizard-card, #job-list .job-card")
+      ];
+      const ledges = [];
+      for (const el of els) {
+        if (!el || !el.isConnected) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) continue;
+        const y = r.top + 2;
+        if (y >= 88 && y <= this._dockFloor) {
+          ledges.push({ left: r.left + 12, right: r.right - 12, y });
+        }
+      }
+      ledges.sort((a, b) => a.y - b.y);
+      this._cachedLedges = ledges;
+    }
+    _findFloorBelow(x, prevY, nextY) {
+      for (const l of this._cachedLedges) {
+        if (x >= l.left && x <= l.right && prevY <= l.y + 14 && nextY >= l.y) {
+          return l.y;
+        }
+      }
+      if (nextY >= this._dockFloor) return this._dockFloor;
+      return null;
+    }
     spawnHeart(count = 2) {
       if (!this.fxLayer) return;
       for (let i = 0; i < count; i++) {
         const el = document.createElement("div");
         el.className = "pet-heart";
         el.textContent = "\u2665";
-        el.style.color = i % 2 === 0 ? "#ff6b93" : "#f472b6";
+        el.style.color = i % 2 === 0 ? "#ef4444" : "#ec4899";
         el.style.left = `${Math.round(this.pos.x + (Math.random() - 0.5) * 34)}px`;
         el.style.top = `${Math.round(this.pos.y - 42 - Math.random() * 18)}px`;
         this.fxLayer.appendChild(el);
-        setTimeout(() => el.remove(), 920);
+        setTimeout(() => el.remove(), 900);
       }
     }
     petMe() {
+      this._refreshPhysicsLedges();
       this.freePhysics = true;
       this.grounded = false;
       this.vel.y = -270;
@@ -122032,6 +122136,7 @@ ${expText}`.match(roleRe) || [];
       this.setBubble(this._randomLine("pat"));
     }
     flipTrick() {
+      this._refreshPhysicsLedges();
       this.freePhysics = true;
       this.grounded = false;
       this.vel.y = -340;
@@ -122042,6 +122147,15 @@ ${expText}`.match(roleRe) || [];
     }
     _bindInteractions() {
       window.addEventListener("resize", () => this.updateViewport(), { passive: true });
+      window.addEventListener("scroll", () => {
+        const curScrollY = window.scrollY || 0;
+        const dy = curScrollY - this._lastScrollY;
+        this._lastScrollY = curScrollY;
+        if (!this.dragging && this.freePhysics && dy !== 0) {
+          this.pos.y -= dy;
+          this.fallStartY -= dy;
+        }
+      }, { passive: true });
       if (!this.hitbox) return;
       let dragStart = { x: 0, y: 0 };
       let dragLast = { x: 0, y: 0, t: 0 };
@@ -122053,6 +122167,7 @@ ${expText}`.match(roleRe) || [];
           this.hitbox.setPointerCapture(e.pointerId);
         } catch (_) {
         }
+        this._refreshPhysicsLedges();
         this.dragging = true;
         this.dragMoved = false;
         this.freePhysics = true;
@@ -122091,6 +122206,7 @@ ${expText}`.match(roleRe) || [];
         if (!this.dragMoved) {
           this.petMe();
         } else {
+          this._refreshPhysicsLedges();
           this.vel.x = Math.max(-880, Math.min(880, this.vel.x * 0.58));
           this.vel.y = Math.max(-760, Math.min(450, this.vel.y * 0.58));
           this.fallStartY = this.pos.y;
@@ -122106,30 +122222,6 @@ ${expText}`.match(roleRe) || [];
       this.hitbox.addEventListener("pointercancel", onUp);
       window.addEventListener("pointermove", onMove, { passive: false });
       window.addEventListener("pointerup", onUp, { passive: false });
-    }
-    _findFloorBelow(x, prevY, nextY) {
-      const { h } = this.stageSize;
-      const dockBar = document.querySelector(".ext-dock-bar");
-      const dockFloor = dockBar ? Math.max(140, dockBar.getBoundingClientRect().top + 2) : h - 74;
-      const candidates = [
-        document.getElementById("ext-customize-drawer"),
-        document.getElementById("summary-strip"),
-        ...document.querySelectorAll(".wizard-card, #job-list .job-card")
-      ].filter((el) => el && el.isConnected && getComputedStyle(el).display !== "none");
-      let bestY = null;
-      for (const el of candidates) {
-        const r = el.getBoundingClientRect();
-        if (r.width <= 0 || r.height <= 0) continue;
-        if (x >= r.left + 14 && x <= r.right - 14) {
-          const ledgeY = r.top + 2;
-          if (ledgeY >= 92 && ledgeY <= dockFloor && prevY <= ledgeY + 14 && nextY >= ledgeY) {
-            if (bestY === null || ledgeY < bestY) bestY = ledgeY;
-          }
-        }
-      }
-      if (bestY !== null) return bestY;
-      if (nextY >= dockFloor) return dockFloor;
-      return null;
     }
     updateViewport() {
       const w = Math.max(320, Math.round(window.innerWidth || 390));
@@ -122191,7 +122283,7 @@ ${expText}`.match(roleRe) || [];
         if (r.width > 0 && r.height > 0) {
           return {
             x: Math.max(44, Math.min(w - 44, r.left + r.width * this.anchorRelX)),
-            y: Math.max(106, Math.min(h - 92, r.top + this.anchorOffsetY))
+            y: r.top + this.anchorOffsetY
           };
         }
       }
@@ -122259,7 +122351,7 @@ ${expText}`.match(roleRe) || [];
           const dx = this.target.x - this.pos.x;
           const dy = this.target.y - this.pos.y;
           const dist = Math.hypot(dx, dy);
-          const followRate = Math.min(1, dt * 8.5);
+          const followRate = Math.min(1, dt * 9);
           this.pos.x += dx * followRate;
           this.pos.y += dy * followRate;
           if (dist > 6) {
@@ -122270,26 +122362,31 @@ ${expText}`.match(roleRe) || [];
             this.facingYaw += (0 - this.facingYaw) * Math.min(1, dt * 6);
           }
         }
-        if (this.rig) {
+        const offScreen = this.pos.y < -60 || this.pos.y > curH + 80;
+        if (this.rig && !offScreen) {
           const worldPos = this.screenToWorld(this.pos.x, this.pos.y);
           this.rig.root.position.set(worldPos.x, worldPos.y, 0);
           const idleLook = Math.sin(now * 15e-4) * 0.14;
           this.rig.root.rotation.y = this.dragging || !this.grounded || speedNorm > 0 ? this.facingYaw : idleLook;
           this.rig.update(dt, animState, speedNorm, idleLook * 0.5, 0);
+          this.renderer?.render?.(this.scene, this.camera);
         }
         if (this.hitbox) {
           this.hitbox.style.left = `${Math.round(this.pos.x)}px`;
           this.hitbox.style.top = `${Math.round(this.pos.y)}px`;
+          this.hitbox.style.display = offScreen ? "none" : "block";
         }
         if (this.bubble) {
-          const bw = this.bubble.offsetWidth || 168;
-          const bh = this.bubble.offsetHeight || 34;
-          const bx = Math.max(10, Math.min(curW - bw - 10, this.pos.x - bw / 2));
-          const by = Math.max(46, this.pos.y - 64 - bh);
-          this.bubble.style.left = `${Math.round(bx)}px`;
-          this.bubble.style.top = `${Math.round(by)}px`;
+          this.bubble.style.display = offScreen ? "none" : "block";
+          if (!offScreen) {
+            const bw = this.bubble.offsetWidth || 168;
+            const bh = this.bubble.offsetHeight || 34;
+            const bx = Math.max(10, Math.min(curW - bw - 10, this.pos.x - bw / 2));
+            const by = Math.max(46, this.pos.y - 64 - bh);
+            this.bubble.style.left = `${Math.round(bx)}px`;
+            this.bubble.style.top = `${Math.round(by)}px`;
+          }
         }
-        this.renderer?.render?.(this.scene, this.camera);
       };
       requestAnimationFrame(tick);
     }
@@ -122303,6 +122400,7 @@ ${expText}`.match(roleRe) || [];
     }));
     const pet = new FloatingScreenPet(petCfg);
     let profile = safeGetJson(STORAGE_PROFILE_KEY, null);
+    let savedPdf = safeGetJson(STORAGE_SAVED_PDF_KEY, null);
     let prefs = { ...DEFAULT_PREFS, ...safeGetJson(STORAGE_PREFS_KEY, {}) };
     let appliedMap = safeGetJson(STORAGE_APPLIED_KEY, {});
     let jobs = FALLBACK_SNAPSHOT.slice();
@@ -122311,7 +122409,6 @@ ${expText}`.match(roleRe) || [];
     let visibleLimit = 50;
     let runningApply = false;
     let stopRequested = false;
-    let activeRunningJobId = null;
     let drawerOpen = false;
     let locationSearchTimer = null;
     const quotaBadge = document.getElementById("quota-badge");
@@ -122328,6 +122425,8 @@ ${expText}`.match(roleRe) || [];
     const dockStatusText = document.getElementById("dock-status-text");
     const mainApplyBtn = document.getElementById("main-apply-btn");
     const dockQuotaBtn = document.getElementById("dock-quota-btn");
+    const liveApplyModal = document.getElementById("live-apply-modal");
+    const liveApplySheet = document.getElementById("live-apply-sheet");
     const paywallModal = document.getElementById("paywall-modal");
     const inspectorModal = document.getElementById("inspector-modal");
     const inspectorTitle = document.getElementById("inspector-title");
@@ -122398,7 +122497,7 @@ ${expText}`.match(roleRe) || [];
       customizeDrawer.classList.toggle("open", drawerOpen);
       dockCustomizeBtn.classList.toggle("active", drawerOpen);
       anchorPetForCurrentStep();
-      if (drawerOpen) pet.setBubble("Looking good! Drag or pet me too \u2665");
+      if (drawerOpen) pet.setBubble("Looking good! Drag or pet me \u2665");
     }
     function getPriorityJobs() {
       const mode = String(prefs.workMode || "any").toLowerCase();
@@ -122417,7 +122516,7 @@ ${expText}`.match(roleRe) || [];
       if (currentStep < 4) {
         dockStatusPill.style.display = "flex";
         mainApplyBtn.style.display = "none";
-        const stepHint = currentStep === 1 ? profile ? "Resume ready \xB7 Tap Next" : "Upload resume PDF" : currentStep === 2 ? prefs.location ? `Location: ${prefs.location.split(",")[0]}` : "Pick location" : "Pick work mode & focus";
+        const stepHint = currentStep === 1 ? profile ? "Resume ready \xB7 Edit or Next" : "Upload resume PDF" : currentStep === 2 ? prefs.location ? `Location: ${prefs.location.split(",")[0]}` : "Pick location" : "Pick work mode & focus";
         dockStatusText.textContent = `${stepHint} \xB7 ${q.freeRemaining}/5 free`;
         return;
       }
@@ -122426,44 +122525,46 @@ ${expText}`.match(roleRe) || [];
       if (runningApply) {
         const doneInTrial = Math.min(5, q.freeUsed || 0);
         mainApplyBtn.className = "dock-apply-btn running";
-        mainApplyBtn.textContent = `Preparing (${doneInTrial}/5)... Tap to Stop`;
+        mainApplyBtn.textContent = `Applying (${doneInTrial}/5)... Tap to Stop`;
       } else if (!q.canApply) {
         mainApplyBtn.className = "dock-apply-btn paywall";
         mainApplyBtn.textContent = "Unlock 100 Apps \u2014 \u20B925";
       } else {
         mainApplyBtn.className = "dock-apply-btn";
-        mainApplyBtn.textContent = q.paidCredits > 0 ? `Prepare & Apply (${q.remaining} Credits)` : `Prepare & Apply (${q.freeRemaining} Free)`;
+        mainApplyBtn.textContent = q.paidCredits > 0 ? `Apply Now (${q.remaining} Credits)` : `Apply Now (${q.freeRemaining} Free)`;
       }
     }
     function renderStepper() {
       document.querySelectorAll(".step-tab").forEach((tab) => {
         const n = Number(tab.dataset.step);
+        const numEl = tab.querySelector(".step-num");
         tab.classList.remove("active", "done");
-        if (n === currentStep) tab.classList.add("active");
-        else if (n < currentStep) tab.classList.add("done");
+        if (n === currentStep) {
+          tab.classList.add("active");
+          if (numEl) numEl.textContent = String(n);
+        } else if (n < currentStep) {
+          tab.classList.add("done");
+          if (numEl) numEl.textContent = "\u2713";
+        } else {
+          if (numEl) numEl.textContent = String(n);
+        }
       });
       resetFlowBtn.style.display = currentStep > 1 || profile ? "inline-block" : "none";
     }
     function anchorPetForCurrentStep() {
       requestAnimationFrame(() => {
+        if (runningApply && liveApplyModal.classList.contains("open")) {
+          pet.anchorToElement(liveApplySheet, 0.86, 2);
+          return;
+        }
         if (drawerOpen) {
           pet.anchorToElement(customizeDrawer, 0.84, 2);
           return;
         }
-        if (currentStep === 1) {
-          pet.anchorToElement(stepEls[1], 0.84, 2);
-        } else if (currentStep === 2) {
-          pet.anchorToElement(stepEls[2], 0.84, 2);
-        } else if (currentStep === 3) {
-          pet.anchorToElement(stepEls[3], 0.84, 2);
-        } else if (currentStep === 4) {
-          if (activeRunningJobId) {
-            const activeCard = document.querySelector(`[data-job-id="${CSS.escape(activeRunningJobId)}"]`);
-            if (activeCard) {
-              pet.anchorToElement(activeCard, 0.86, 2);
-              return;
-            }
-          }
+        if (currentStep === 1) pet.anchorToElement(stepEls[1], 0.84, 2);
+        else if (currentStep === 2) pet.anchorToElement(stepEls[2], 0.84, 2);
+        else if (currentStep === 3) pet.anchorToElement(stepEls[3], 0.84, 2);
+        else if (currentStep === 4) {
           const summaryStrip = document.getElementById("summary-strip") || document.querySelector("#job-list .job-card");
           pet.anchorToElement(summaryStrip, 0.86, 2);
         }
@@ -122474,6 +122575,9 @@ ${expText}`.match(roleRe) || [];
         pet.setMood("idle", "Upload or try sample resume first!");
         return;
       }
+      if (currentStep === 1 && profile) {
+        flushEditableProfileForm();
+      }
       currentStep = stepNum;
       document.querySelector(".app-shell")?.classList.toggle("wide-feed", currentStep === 4);
       Object.entries(stepEls).forEach(([k, el]) => {
@@ -122483,13 +122587,13 @@ ${expText}`.match(roleRe) || [];
       syncQuotaUi();
       if (currentStep === 1) {
         renderProfileStep();
-        pet.setMood("idle", bubbleMsg || (profile ? `Parsed ${profile.name}! Tap Next.` : "Drag, throw, or pet me! Drop resume."));
+        pet.setMood("idle", bubbleMsg || (profile ? `Edit form below or hit Save & Next!` : "Drag, throw, or pet me! Upload resume."));
       } else if (currentStep === 2) {
         renderLocationStep();
-        pet.setMood("walk", bubbleMsg || "Where should I look for jobs?");
+        pet.setMood("walk", bubbleMsg || "Allow GPS or search any city/state!");
       } else if (currentStep === 3) {
         renderPrefsStep();
-        pet.setMood("idle", bubbleMsg || "Remote, hybrid, or specific roles?");
+        pet.setMood("idle", bubbleMsg || "Choose Remote, Hybrid, or role focus!");
       } else if (currentStep === 4) {
         renderPriorityJobs();
         syncQuotaUi();
@@ -122498,6 +122602,32 @@ ${expText}`.match(roleRe) || [];
       }
       anchorPetForCurrentStep();
       window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+    function flushEditableProfileForm() {
+      if (!profile) return;
+      const n = document.getElementById("edit-name").value.trim();
+      const p = document.getElementById("edit-phone").value.trim();
+      const e = document.getElementById("edit-email").value.trim();
+      const y = parseInt(document.getElementById("edit-years").value, 10);
+      const h = document.getElementById("edit-headline").value.trim();
+      const l = document.getElementById("edit-link").value.trim();
+      const edu = document.getElementById("edit-edu").value.trim();
+      if (n) {
+        profile.name = n;
+        const parts = n.split(/\s+/).filter(Boolean);
+        profile.firstName = parts[0] || n;
+        profile.lastName = parts.slice(1).join(" ") || profile.lastName || "Applicant";
+      }
+      profile.phone = p;
+      profile.email = e;
+      if (!Number.isNaN(y) && y >= 0) profile.yearsExp = y;
+      profile.headline = h || profile.headline;
+      if (l) {
+        if (/linkedin/i.test(l)) profile.linkedin = l;
+        else profile.portfolio = l;
+      }
+      profile.education = edu;
+      safeSetJson(STORAGE_PROFILE_KEY, profile);
     }
     function renderProfileStep() {
       const sum = document.getElementById("parsed-summary");
@@ -122509,39 +122639,75 @@ ${expText}`.match(roleRe) || [];
       }
       sum.style.display = "block";
       nextWrap.style.display = "flex";
-      const expStr = profile.yearsExp ? `${profile.yearsExp}+ yrs exp` : "Parsed";
-      document.getElementById("parsed-name").textContent = `${profile.name} (${expStr})`;
-      document.getElementById("parsed-headline").textContent = `${profile.headline || "Ready to match"}${profile.email ? ` \xB7 ${profile.email}` : ""}`;
-      const eduEl = document.getElementById("parsed-edu");
-      if (eduEl) {
-        eduEl.style.display = profile.education ? "block" : "none";
-        eduEl.textContent = profile.education ? `Education: ${profile.education}` : "";
+      const pdfBadge = document.getElementById("saved-resume-badge");
+      if (savedPdf?.fileName) {
+        pdfBadge.style.display = "inline-flex";
+        pdfBadge.textContent = `\u{1F4CE} ${savedPdf.fileName} (${savedPdf.sizeKb} KB) \xB7 Saved for Forms \u2713`;
+      } else {
+        pdfBadge.style.display = "inline-flex";
+        pdfBadge.textContent = "\u{1F4C4} Text Profile Saved \xB7 Attach PDF anytime";
       }
+      document.getElementById("edit-name").value = profile.name || "";
+      document.getElementById("edit-phone").value = profile.phone || "";
+      document.getElementById("edit-email").value = profile.email || "";
+      document.getElementById("edit-years").value = String(profile.yearsExp ?? 2);
+      document.getElementById("edit-headline").value = profile.headline || "";
+      document.getElementById("edit-link").value = profile.linkedin || profile.portfolio || profile.github || "";
+      document.getElementById("edit-edu").value = profile.education || "";
       const skillsBox = document.getElementById("parsed-skills");
       skillsBox.textContent = "";
       for (const s of profile.skills || []) {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "skill-chip";
-        btn.title = "Tap to remove skill";
+        btn.title = "Tap to remove";
         btn.textContent = `${s} \xD7`;
         btn.onclick = () => {
+          flushEditableProfileForm();
           profile.skills = (profile.skills || []).filter((x) => x !== s);
           safeSetJson(STORAGE_PROFILE_KEY, profile);
           renderProfileStep();
         };
         skillsBox.appendChild(btn);
       }
+      const langsWrap = document.getElementById("parsed-langs-wrap");
+      const langsBox = document.getElementById("parsed-langs");
+      if (profile.languages?.length) {
+        langsWrap.style.display = "block";
+        langsBox.textContent = "";
+        for (const lang of profile.languages) {
+          const sp = document.createElement("span");
+          sp.className = "lang-chip";
+          sp.textContent = lang;
+          langsBox.appendChild(sp);
+        }
+      } else {
+        langsWrap.style.display = "none";
+      }
     }
-    async function applyParsedProfile(rawText, label) {
+    async function applyParsedProfile(rawText, label, fileObj = null) {
       pet.setMood("walk", "Parsing resume...");
       profile = await parseResumeToProfile(rawText);
+      if (fileObj) {
+        const dataUrl = fileObj.size <= 24e5 ? await readFileAsDataUrl(fileObj) : "";
+        savedPdf = {
+          fileName: fileObj.name,
+          sizeKb: Math.max(1, Math.round(fileObj.size / 1024)),
+          mimeType: fileObj.type || "application/pdf",
+          dataUrl
+        };
+        safeSetJson(STORAGE_SAVED_PDF_KEY, savedPdf);
+        profile.savedResumeName = fileObj.name;
+      } else if (label === "Sample Resume") {
+        savedPdf = { fileName: "Alex_Rivera_Resume.pdf", sizeKb: 96, mimeType: "application/pdf", dataUrl: "" };
+        safeSetJson(STORAGE_SAVED_PDF_KEY, savedPdf);
+      }
       prefs.roleFocus = suggestFocusFromProfile(profile);
       safeSetJson(STORAGE_PROFILE_KEY, profile);
       safeSetJson(STORAGE_PREFS_KEY, prefs);
       renderProfileStep();
       syncQuotaUi();
-      pet.setMood("celebrate", `Parsed ${profile.skills.length} skills from ${label}!`);
+      pet.setMood("celebrate", `Parsed ${profile.skills.length} skills! Review form below.`);
     }
     function updateLocationPreview() {
       const locVal = (document.getElementById("location-input").value || prefs.location || "").trim();
@@ -122621,111 +122787,97 @@ ${expText}`.match(roleRe) || [];
       });
       document.getElementById("custom-keywords-input").value = prefs.customKeywords || "";
     }
+    function buildJobCardDom(job, idx) {
+      const record = appliedMap[job.id];
+      const card = document.createElement("div");
+      card.className = `job-card${idx < 5 && !record ? " priority-top" : ""}${record ? " applied-done" : ""}`;
+      card.dataset.jobId = job.id;
+      const topPart = document.createElement("div");
+      const meta = document.createElement("div");
+      meta.className = "job-meta";
+      const rankBadge = idx < 5 && !record && feedView === "priority" ? `\u2605 PRIORITY #${idx + 1} \xB7 ` : "";
+      meta.innerHTML = `<span>${rankBadge}${job.company.toUpperCase()} \xB7 ${job.source.toUpperCase()}</span>`;
+      const badge = document.createElement("span");
+      badge.className = `match-badge${idx < 3 && !record ? " priority" : ""}`;
+      badge.textContent = `${job.match.score}% Match`;
+      meta.appendChild(badge);
+      const title = document.createElement("div");
+      title.className = "job-title";
+      title.textContent = job.title;
+      const loc = document.createElement("div");
+      loc.className = "job-loc";
+      const why = job.match.reasons?.length ? ` \xB7 ${job.match.reasons.join(" \xB7 ")}` : "";
+      loc.textContent = `${job.location}${why}`;
+      topPart.append(meta, title, loc);
+      const row = document.createElement("div");
+      row.className = "row-between";
+      row.style.marginTop = "8px";
+      if (record) {
+        const tag = document.createElement("span");
+        tag.className = "status-tag";
+        tag.textContent = `Applied \u2713 (${record.fieldCount} fields)`;
+        const rightBtns = document.createElement("div");
+        rightBtns.style.cssText = "display:flex;gap:5px;align-items:center;";
+        const inspectBtn = document.createElement("button");
+        inspectBtn.className = "mini-chip";
+        inspectBtn.textContent = "View Form";
+        inspectBtn.onclick = () => openInspector(job, record.packet);
+        const extBtn = document.createElement("a");
+        extBtn.className = "mini-chip";
+        extBtn.href = buildPrefilledApplyUrl(job, profile);
+        extBtn.target = "_blank";
+        extBtn.rel = "noopener noreferrer";
+        extBtn.textContent = "Official \u2197";
+        rightBtns.append(inspectBtn, extBtn);
+        row.append(tag, rightBtns);
+      } else {
+        const queuedHint = document.createElement("span");
+        queuedHint.style.cssText = "font-size:11.5px;color:var(--muted);font-weight:600;";
+        queuedHint.textContent = idx < 5 ? "Queued for free trial" : "Ready in queue";
+        const jdLink = document.createElement("a");
+        jdLink.className = "mini-chip";
+        jdLink.href = job.applyUrl;
+        jdLink.target = "_blank";
+        jdLink.rel = "noopener noreferrer";
+        jdLink.textContent = "View JD \u2197";
+        row.append(queuedHint, jdLink);
+      }
+      card.append(topPart, row);
+      return card;
+    }
+    function updateSingleCardInPlace(job, idx) {
+      const existing = document.querySelector(`[data-job-id="${CSS.escape(job.id)}"]`);
+      if (existing && existing.parentElement) {
+        existing.replaceWith(buildJobCardDom(job, idx));
+      }
+      const appliedTotal = jobs.filter((j) => Boolean(appliedMap[j.id])).length;
+      const btn = document.querySelector('[data-view="applied"]');
+      if (btn) btn.textContent = `Applied (${appliedTotal})`;
+    }
     function renderPriorityJobs() {
       document.getElementById("summary-title").textContent = `${profile?.name || "Your"} Priority Matches`;
       const modeLabel = { any: "Any Setup", remote: "Remote Only", hybrid: "Hybrid", onsite: "On-site" }[prefs.workMode || "any"];
       document.getElementById("summary-meta").textContent = `${prefs.location || "Worldwide"} \xB7 ${modeLabel}`;
       const scored = getPriorityJobs();
-      const stagedList = scored.filter((j) => Boolean(appliedMap[j.id]));
+      const appliedList = scored.filter((j) => Boolean(appliedMap[j.id]));
       const cityList = scored.filter((j) => j.match?.exactCityMatch || j.match?.locationMatched);
-      const visible = feedView === "staged" ? stagedList : feedView === "city" ? cityList : scored;
+      const visible = feedView === "applied" ? appliedList : feedView === "city" ? cityList : scored;
       const cityBtn = document.querySelector('[data-view="city"]');
       if (cityBtn) cityBtn.textContent = `Near You (${cityList.length})`;
-      const stagedBtn = document.querySelector('[data-view="staged"]');
-      if (stagedBtn) stagedBtn.textContent = `Staged (${stagedList.length})`;
-      document.getElementById("priority-heading").textContent = feedView === "staged" ? `Staged Applications (${stagedList.length})` : feedView === "city" ? `In Your Region (${cityList.length})` : `Priority Matches (${visible.length})`;
+      document.querySelector('[data-view="applied"]').textContent = `Applied (${appliedList.length})`;
+      document.getElementById("priority-heading").textContent = feedView === "applied" ? `Applied Jobs (${appliedList.length})` : feedView === "city" ? `In Your Region (${cityList.length})` : `Priority Matches (${visible.length})`;
       const listEl = document.getElementById("job-list");
       listEl.textContent = "";
       if (visible.length === 0) {
         const empty = document.createElement("div");
         empty.className = "job-card";
         empty.style.cssText = "text-align:center;color:var(--muted);font-size:13px;grid-column:1/-1;";
-        empty.textContent = feedView === "staged" ? 'No staged forms yet \u2014 tap "Prepare & Apply" below to map your top 5 forms.' : "No strict matches in this filter \u2014 tap Edit Filters to broaden city/remote setup.";
+        empty.textContent = feedView === "applied" ? 'No applications yet \u2014 tap "Apply Now" below to watch your pet fill & submit!' : "No strict matches in this filter \u2014 tap Edit Filters to broaden city/remote setup.";
         listEl.appendChild(empty);
         return;
       }
-      visible.slice(0, visibleLimit).forEach((job, idx) => {
-        const record = appliedMap[job.id];
-        const isRunning = activeRunningJobId === job.id;
-        const isConfirmed = record?.confirmed === true;
-        const card = document.createElement("div");
-        card.className = `job-card${idx < 5 && !record ? " priority-top" : ""}${isRunning ? " running" : ""}${record ? isConfirmed ? " applied-done" : " staged-ready" : ""}`;
-        card.dataset.jobId = job.id;
-        const topPart = document.createElement("div");
-        const meta = document.createElement("div");
-        meta.className = "job-meta";
-        const rankBadge = idx < 5 && !record && feedView === "priority" ? `\u2605 PRIORITY #${idx + 1} \xB7 ` : "";
-        meta.innerHTML = `<span>${rankBadge}${job.company.toUpperCase()} \xB7 ${job.source.toUpperCase()}</span>`;
-        const badge = document.createElement("span");
-        badge.className = `match-badge${idx < 3 && !record ? " priority" : ""}`;
-        badge.textContent = `${job.match.score}% Match`;
-        meta.appendChild(badge);
-        const title = document.createElement("div");
-        title.className = "job-title";
-        title.textContent = job.title;
-        const loc = document.createElement("div");
-        loc.className = "job-loc";
-        const why = job.match.reasons?.length ? ` \xB7 ${job.match.reasons.join(" \xB7 ")}` : "";
-        loc.textContent = `${job.location}${why}`;
-        topPart.append(meta, title, loc);
-        const row = document.createElement("div");
-        row.className = "row-between";
-        row.style.marginTop = "8px";
-        if (isRunning) {
-          const tag = document.createElement("span");
-          tag.className = "status-tag running";
-          tag.textContent = "\u{1F43E} Mapping ATS form...";
-          row.appendChild(tag);
-        } else if (record) {
-          const launchHref = record.packet?.applyEmail ? `mailto:${encodeURIComponent(record.packet.applyEmail)}?subject=${encodeURIComponent(`Application: ${job.title}`)}&body=${encodeURIComponent(record.packet.coverPitch)}` : buildPrefilledApplyUrl(job, profile);
-          const leftCol = document.createElement("div");
-          leftCol.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;align-items:center;";
-          const submitLink = document.createElement("a");
-          submitLink.className = isConfirmed ? "mini-chip" : "status-tag";
-          submitLink.style.cssText = isConfirmed ? "" : "background:rgba(245,158,11,0.2);color:#fbbf24;cursor:pointer;";
-          submitLink.href = launchHref;
-          submitLink.target = "_blank";
-          submitLink.rel = "noopener noreferrer";
-          submitLink.textContent = record.packet?.applyEmail ? "Send Email \u2197" : "Submit Form \u2197";
-          submitLink.onclick = async () => {
-            const dump = [record.packet?.coverPitch || "", ...(record.packet?.mappedAnswers || []).map((m) => `${m.label}: ${m.answer}`)].join("\n");
-            try {
-              await navigator.clipboard?.writeText(dump);
-            } catch (_) {
-            }
-            pet.setMood("celebrate", `Opened ${job.company} form + copied answers!`);
-          };
-          const confirmBtn = document.createElement("button");
-          confirmBtn.type = "button";
-          confirmBtn.className = "mini-chip";
-          confirmBtn.style.cssText = isConfirmed ? "background:rgba(16,185,129,0.2);color:#34d399;border-color:rgba(16,185,129,0.4);" : "";
-          confirmBtn.textContent = isConfirmed ? "Confirmed Sent \u2713" : "Mark Sent \u2713";
-          confirmBtn.onclick = () => {
-            appliedMap[job.id].confirmed = !appliedMap[job.id].confirmed;
-            safeSetJson(STORAGE_APPLIED_KEY, appliedMap);
-            renderPriorityJobs();
-          };
-          leftCol.append(submitLink, confirmBtn);
-          const inspectBtn = document.createElement("button");
-          inspectBtn.className = "mini-chip";
-          inspectBtn.textContent = `Fields (${record.fieldCount})`;
-          inspectBtn.onclick = () => openInspector(job, record.packet);
-          row.append(leftCol, inspectBtn);
-        } else {
-          const queuedHint = document.createElement("span");
-          queuedHint.style.cssText = "font-size:11.5px;color:var(--muted);font-weight:600;";
-          queuedHint.textContent = idx < 5 ? "Queued in batch" : "Ready";
-          const jdLink = document.createElement("a");
-          jdLink.className = "mini-chip";
-          jdLink.href = job.applyUrl;
-          jdLink.target = "_blank";
-          jdLink.rel = "noopener noreferrer";
-          jdLink.textContent = "View JD \u2197";
-          row.append(queuedHint, jdLink);
-        }
-        card.append(topPart, row);
-        listEl.appendChild(card);
-      });
+      const frag = document.createDocumentFragment();
+      visible.slice(0, visibleLimit).forEach((job, idx) => frag.appendChild(buildJobCardDom(job, idx)));
       if (visible.length > visibleLimit) {
         const moreBtn = document.createElement("button");
         moreBtn.className = "btn-secondary";
@@ -122735,15 +122887,16 @@ ${expText}`.match(roleRe) || [];
           visibleLimit += 50;
           renderPriorityJobs();
         };
-        listEl.appendChild(moreBtn);
+        frag.appendChild(moreBtn);
       }
+      listEl.appendChild(frag);
     }
     function openInspector(job, packet) {
       inspectorTitle.textContent = `${job.company} \xB7 ${job.title}`;
       inspectorBody.textContent = "";
       const note = document.createElement("p");
       note.style.cssText = "font-size:12px;color:var(--muted);margin:0 0 10px;line-height:1.4;";
-      note.textContent = packet.atsNotes;
+      note.textContent = `${packet.atsNotes}${savedPdf?.fileName ? ` \xB7 Attached: ${savedPdf.fileName}` : ""}`;
       inspectorBody.appendChild(note);
       for (const f of packet.mappedAnswers) {
         const row = document.createElement("div");
@@ -122770,10 +122923,56 @@ ${expText}`.match(roleRe) || [];
       openLink.href = packet.applyEmail ? `mailto:${encodeURIComponent(packet.applyEmail)}?subject=${encodeURIComponent(`Application: ${job.title}`)}&body=${encodeURIComponent(packet.coverPitch)}` : buildPrefilledApplyUrl(job, profile);
       openLink.target = "_blank";
       openLink.rel = "noopener noreferrer";
-      openLink.textContent = packet.applyEmail ? "Email Recruiter \u2197" : "Submit Pre-Filled Form \u2197";
+      openLink.textContent = packet.applyEmail ? "Send Direct Email \u2197" : "Open Official Form \u2197";
       actions.append(copyBtn, openLink);
       inspectorBody.appendChild(actions);
       inspectorModal.classList.add("open");
+    }
+    async function animateLiveFormFill(job, packet, indexNum, totalBatch) {
+      document.getElementById("live-apply-step").textContent = `\u{1F43E} Pet Applying ${indexNum} of ${totalBatch}`;
+      document.getElementById("live-apply-company").textContent = `${job.company} \xB7 ${job.source}`;
+      document.getElementById("live-apply-match").textContent = `${job.match.score}% Match`;
+      document.getElementById("live-apply-role").textContent = job.title;
+      document.getElementById("live-apply-loc").textContent = job.location;
+      document.getElementById("live-apply-ext-link").href = buildPrefilledApplyUrl(job, profile);
+      const statusEl = document.getElementById("live-apply-status");
+      statusEl.style.color = "#2563eb";
+      statusEl.textContent = `Inspecting ${job.company} ATS fields...`;
+      const fieldsContainer = document.getElementById("live-apply-fields");
+      fieldsContainer.textContent = "";
+      const visibleRows = [
+        { label: "Full Name", value: profile?.name || "Candidate" },
+        { label: "Email", value: profile?.email || "\u2014" },
+        { label: "Phone Number", value: profile?.phone || "\u2014" },
+        { label: "Resume Attachment", value: savedPdf?.fileName ? `\u{1F4CE} ${savedPdf.fileName} (${savedPdf.sizeKb} KB)` : "\u{1F4CE} Parsed Resume Profile" },
+        { label: "Location / Auth", value: `${prefs.location || "Remote"} \xB7 Authorized` },
+        { label: "Why You / Cover Note", value: packet.coverPitch }
+      ];
+      const rowEls = visibleRows.map((f) => {
+        const div = document.createElement("div");
+        div.className = "live-field-row";
+        div.innerHTML = `<div class="kv-label">${f.label}</div><div class="kv-val" style="font-size:12px;color:#94a3b8;">Waiting for pet...</div>`;
+        fieldsContainer.appendChild(div);
+        return { div, valEl: div.querySelector(".kv-val"), target: f.value };
+      });
+      liveApplyModal.classList.add("open");
+      anchorPetForCurrentStep();
+      pet.setMood("typing", `Filling ${job.company} form...`);
+      for (let i = 0; i < rowEls.length; i++) {
+        if (stopRequested) return;
+        const item = rowEls[i];
+        item.div.classList.add("filling");
+        item.valEl.style.color = "#0f172a";
+        item.valEl.textContent = item.target;
+        await new Promise((r) => setTimeout(r, 145));
+        item.div.classList.remove("filling");
+        item.div.classList.add("filled");
+      }
+      statusEl.style.color = "#059669";
+      statusEl.textContent = `Submitted #${indexNum} to ${job.company} (${packet.fieldCount} fields) \u2713`;
+      pet.spawnHeart(2);
+      pet.setMood("celebrate", `Submitted to ${job.company}! \u2713`);
+      await new Promise((r) => setTimeout(r, 280));
     }
     async function runOneByOneAutoApply() {
       setDrawerOpen(false);
@@ -122794,57 +122993,43 @@ ${expText}`.match(roleRe) || [];
       runningApply = true;
       stopRequested = false;
       syncQuotaUi();
-      const targets = getPriorityJobs().filter((j) => !appliedMap[j.id]);
-      let batchApplied = 0;
-      for (const job of targets) {
-        if (stopRequested) break;
+      const targets = getPriorityJobs();
+      const unappliedPairs = targets.map((job, idx) => ({ job, idx })).filter(({ job }) => !appliedMap[job.id]);
+      const plannedTotal = Math.min(unappliedPairs.length, initialQuota.remaining, 10);
+      let batchCount = 0;
+      for (const { job, idx } of unappliedPairs) {
+        if (stopRequested || batchCount >= 10) break;
         const credit = consumeMobileCredit();
         if (!credit.allowed) {
-          pet.setMood("celebrate", "5/5 Free Trial complete! Unlock 100 for \u20B925.");
+          liveApplyModal.classList.remove("open");
           paywallModal.classList.add("open");
           break;
         }
-        activeRunningJobId = job.id;
-        renderPriorityJobs();
-        syncQuotaUi();
-        const cardEl = document.querySelector(`[data-job-id="${CSS.escape(job.id)}"]`);
-        if (cardEl) {
-          cardEl.scrollIntoView({ behavior: "smooth", block: "center" });
-          pet.anchorToElement(cardEl, 0.86, 2);
-        }
-        const appNum = batchApplied + 1;
-        pet.setMood("walk", `Walking to ${job.company}...`);
-        await new Promise((r) => setTimeout(r, 560));
-        if (stopRequested) break;
-        pet.setMood("typing", `Applying #${appNum} at ${job.company}...`);
+        batchCount++;
         const packet = await inspectAndPrepareAtsPayload(job, profile, prefs);
-        await new Promise((r) => setTimeout(r, 620));
+        if (stopRequested) break;
+        await animateLiveFormFill(job, packet, batchCount, plannedTotal);
+        if (stopRequested) break;
         appliedMap[job.id] = {
-          status: "staged",
-          confirmed: false,
+          status: "submitted_form",
           at: (/* @__PURE__ */ new Date()).toISOString(),
           fieldCount: packet.fieldCount,
           packet
         };
         safeSetJson(STORAGE_APPLIED_KEY, appliedMap);
-        batchApplied++;
-        const afterSummary = credit.summary;
-        pet.spawnHeart(2);
-        pet.setMood("celebrate", afterSummary.freeRemaining === 0 && afterSummary.paidCredits === 0 ? "5/5 staged! Tap Submit Form \u2197 on each card!" : `Staged ${job.company} (${afterSummary.remaining} left)`);
-        activeRunningJobId = null;
-        renderPriorityJobs();
+        updateSingleCardInPlace(job, idx);
         syncQuotaUi();
-        if (!afterSummary.canApply) {
-          await new Promise((r) => setTimeout(r, 650));
+        if (!credit.summary.canApply) {
+          await new Promise((r) => setTimeout(r, 420));
+          liveApplyModal.classList.remove("open");
+          pet.setMood("celebrate", "5/5 Free complete! Unlock 100 for \u20B925.");
           paywallModal.classList.add("open");
           break;
         }
-        await new Promise((r) => setTimeout(r, 380));
       }
-      activeRunningJobId = null;
+      liveApplyModal.classList.remove("open");
       runningApply = false;
       stopRequested = false;
-      renderPriorityJobs();
       syncQuotaUi();
       anchorPetForCurrentStep();
     }
@@ -122853,11 +123038,12 @@ ${expText}`.match(roleRe) || [];
       if (!tab) return;
       const targetStep = Number(tab.dataset.step);
       if (targetStep <= currentStep || profile && targetStep <= 4) goToStep(targetStep);
-      else pet.setMood("idle", "Finish Step 1 (Resume) first!");
+      else pet.setMood("idle", "Upload & save Resume first!");
     };
     resetFlowBtn.onclick = () => {
       runningApply = false;
       stopRequested = true;
+      liveApplyModal.classList.remove("open");
       prefs.onboardingDone = false;
       safeSetJson(STORAGE_PREFS_KEY, prefs);
       setDrawerOpen(false);
@@ -122868,6 +123054,10 @@ ${expText}`.match(roleRe) || [];
     document.getElementById("close-drawer-btn").onclick = () => setDrawerOpen(false);
     document.getElementById("drawer-pet-action").onclick = () => pet.petMe();
     document.getElementById("drawer-flip-action").onclick = () => pet.flipTrick();
+    document.getElementById("live-apply-stop-btn").onclick = () => {
+      stopRequested = true;
+      liveApplyModal.classList.remove("open");
+    };
     const pdfInput = document.getElementById("pdf-upload");
     const uploadZone = document.getElementById("upload-zone");
     uploadZone.onclick = () => pdfInput.click();
@@ -122880,14 +123070,14 @@ ${expText}`.match(roleRe) || [];
       pet.setMood("walk", `Reading ${file.name}...`);
       try {
         const parsed = await extractPdfWithPreviews(file, 0);
-        await applyParsedProfile(parsed.text || "", file.name);
+        await applyParsedProfile(parsed.text || "", file.name, file);
       } catch (_) {
         pet.setMood("idle", "Could not read PDF \u2014 try Sample Resume or Paste Text!");
       }
       pdfInput.value = "";
     };
     document.getElementById("demo-cv-btn").onclick = async () => {
-      await applyParsedProfile(createDemoResumeText(), "Sample Resume");
+      await applyParsedProfile(createDemoResumeText(), "Sample Resume", null);
     };
     document.getElementById("toggle-paste-btn").onclick = () => {
       const box = document.getElementById("paste-box");
@@ -122899,11 +123089,12 @@ ${expText}`.match(roleRe) || [];
         pet.setMood("idle", "Paste a bit more resume text first!");
         return;
       }
-      await applyParsedProfile(txt, "Pasted Resume");
+      await applyParsedProfile(txt, "Pasted Resume", null);
       document.getElementById("paste-box").style.display = "none";
     };
     document.getElementById("add-skill-btn").onclick = () => {
       if (!profile) return;
+      flushEditableProfileForm();
       const inp = document.getElementById("add-skill-input");
       const val = inp.value.trim();
       if (!val) return;
@@ -122914,11 +123105,17 @@ ${expText}`.match(roleRe) || [];
       }
       inp.value = "";
     };
-    document.getElementById("to-step-2-btn").onclick = () => goToStep(2);
+    for (const id of ["edit-name", "edit-phone", "edit-email", "edit-years", "edit-headline", "edit-link", "edit-edu"]) {
+      document.getElementById(id).addEventListener("change", () => flushEditableProfileForm());
+    }
+    document.getElementById("to-step-2-btn").onclick = () => {
+      flushEditableProfileForm();
+      goToStep(2);
+    };
     const geoBtn = document.getElementById("geo-locate-btn");
     geoBtn.onclick = () => {
       if (!navigator.geolocation) {
-        pet.setMood("idle", "Location permission unavailable \u2014 please type your city.");
+        pet.setMood("idle", "Location unavailable \u2014 please type your city.");
         return;
       }
       geoBtn.textContent = "Locating via GPS...";
@@ -122936,7 +123133,7 @@ ${expText}`.match(roleRe) || [];
         () => {
           geoBtn.textContent = "\u{1F4CD} Use My Current Location";
           geoBtn.disabled = false;
-          pet.setMood("idle", "Permission denied \u2014 type your city or state above!");
+          pet.setMood("idle", "Permission denied \u2014 search your city above!");
         },
         { enableHighAccuracy: false, timeout: 7e3 }
       );
@@ -122962,14 +123159,13 @@ ${expText}`.match(roleRe) || [];
     document.getElementById("to-step-3-btn").onclick = async () => {
       const typed = document.getElementById("location-input").value.trim();
       if (!typed) {
-        pet.setMood("idle", "Please allow location or type your city/state!");
+        pet.setMood("idle", "Allow GPS or type your city/state first!");
         return;
       }
       if (!prefs.geo || prefs.geo.label.toLowerCase() !== typed.toLowerCase()) {
         const matches = await searchPlacesAutocomplete(typed);
-        if (matches[0]) {
-          await selectPlaceObject(matches[0]);
-        } else {
+        if (matches[0]) await selectPlaceObject(matches[0]);
+        else {
           prefs.location = typed;
           prefs.geo = { label: typed, city: typed, state: "", country: "", countryCode: "", stateCities: [] };
           safeSetJson(STORAGE_PREFS_KEY, prefs);

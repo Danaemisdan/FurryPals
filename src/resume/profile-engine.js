@@ -41,7 +41,7 @@ const SKILL_ALIASES = {
   ux: 'ui/ux'
 };
 
-const SECTION_HEADER_RE = /^(skills|technical skills|core competencies|competencies|tools|technologies|tech stack|expertise|experience|work experience|employment|projects|education|certifications|summary|profile|about)\b[:\s-]*$/i;
+const SECTION_HEADER_RE = /^(skills|technical skills|core competencies|competencies|tools|technologies|tech stack|expertise|experience|work experience|employment|projects|education|certifications|summary|profile|about|languages|spoken languages|awards|honors|achievements|interests|hobbies|publications|references|volunteer|extracurricular)\b[:\s-]*$/i;
 
 function extractNamedSection(text = '', namesRe) {
   const lines = String(text || '').split('\n');
@@ -54,11 +54,11 @@ function extractNamedSection(text = '', namesRe) {
       continue;
     }
     const cleanHead = line.replace(/[:\-–—]+$/, '').trim();
-    if (cleanHead.length < 36 && namesRe.test(cleanHead)) {
+    if (cleanHead.length < 38 && namesRe.test(cleanHead)) {
       capturing = true;
       continue;
     }
-    if (capturing && cleanHead.length < 36 && SECTION_HEADER_RE.test(cleanHead)) {
+    if (capturing && cleanHead.length < 38 && SECTION_HEADER_RE.test(cleanHead)) {
       break;
     }
     if (capturing) out.push(line);
@@ -66,41 +66,58 @@ function extractNamedSection(text = '', namesRe) {
   return out.join('\n').trim();
 }
 
+export function extractPhone(text = '') {
+  const candidates = String(text || '').match(/(?:\+?\d{1,3}[\s.\-]?)?(?:\(?\d{2,5}\)?[\s.\-]?){2,4}\d{2,5}/g) || [];
+  for (const raw of candidates) {
+    const digits = raw.replace(/\D/g, '');
+    if (digits.length >= 10 && digits.length <= 15 && !/^(19|20)\d{2}(19|20)\d{2}/.test(digits)) {
+      return raw.trim();
+    }
+  }
+  return '';
+}
+
 export function extractExperienceYears(text = '') {
-  const expSection = extractNamedSection(text, /^(?:work\s+)?experience|employment|career history$/i) || String(text);
-  const explicit = [...expSection.matchAll(/\b(\d{1,2})\+?\s*(?:years?|yrs?)\b/gi)]
+  const expSection = extractNamedSection(text, /^(?:work\s+)?experience|employment|career history$/i);
+  const scanTarget = expSection || (String(text).split(/\n(?:education|academic|qualifications)\b/i)[0] || String(text));
+
+  const explicit = [...scanTarget.matchAll(/\b(\d{1,2})\+?\s*(?:years?|yrs?)\b/gi)]
     .map((m) => parseInt(m[1], 10))
     .filter((n) => n > 0 && n <= 30);
   if (explicit.length) return Math.max(...explicit);
 
-  // Exclude Education section so college/school start years don't inflate work experience
-  const noEdu = String(text).split(/\n(?:education|academic|qualifications)\b/i)[0] || expSection;
-  const workScope = expSection.length > 40 ? expSection : noEdu;
+  // Strip education lines cleanly before scanning work date ranges
+  const workScope = expSection || scanTarget;
   const rangeRe = /\b(20\d{2}|19\d{2})\s*(?:[-–—to]+)\s*(present|current|now|20\d{2}|19\d{2})\b/gi;
   const spans = [];
   const curYear = new Date().getFullYear();
+  let minStart = curYear;
+  let maxEnd = 0;
   for (const m of workScope.matchAll(rangeRe)) {
     const start = parseInt(m[1], 10);
     const end = /present|current|now/i.test(m[2]) ? curYear : parseInt(m[2], 10);
     if (start >= 1995 && end >= start && end <= curYear + 1) {
       spans.push(Math.max(1, end - start));
+      if (start < minStart) minStart = start;
+      if (end > maxEnd) maxEnd = end;
     }
   }
-  if (spans.length) {
-    const minStart = Math.min(...[...workScope.matchAll(rangeRe)].map((m) => parseInt(m[1], 10)));
-    const maxEnd = Math.max(...[...workScope.matchAll(rangeRe)].map((m) => (/present|current|now/i.test(m[2]) ? curYear : parseInt(m[2], 10))));
-    return Math.max(1, Math.min(25, maxEnd - minStart || spans.reduce((a, b) => a + b, 0)));
+  if (spans.length && maxEnd >= minStart) {
+    return Math.max(1, Math.min(25, maxEnd - minStart));
   }
 
-  const years = [...workScope.matchAll(/\b(20\d{2})\b/g)]
-    .map((m) => parseInt(m[1], 10))
-    .filter((y) => y >= 2005 && y <= curYear + 1);
-  if (years.length >= 2) {
-    const span = Math.min(...years);
-    const maxY = /\bpresent|current|now\b/i.test(workScope) ? curYear : Math.max(...years);
-    return Math.max(1, Math.min(20, maxY - span));
+  // Only inspect explicit Experience section standalone years so graduation years never leak in
+  if (expSection) {
+    const years = [...expSection.matchAll(/\b(20\d{2})\b/g)]
+      .map((m) => parseInt(m[1], 10))
+      .filter((y) => y >= 2010 && y <= curYear + 1);
+    if (years.length >= 2) {
+      const span = Math.min(...years);
+      const top = /\bpresent|current|now\b/i.test(expSection) ? curYear : Math.max(...years);
+      return Math.max(1, Math.min(20, top - span));
+    }
   }
-  return 1;
+  return 2;
 }
 
 export function extractRoleTitles(text = '') {
@@ -123,26 +140,58 @@ function extractLinks(text) {
   return [...new Set(matches.map((m) => m.replace(/[.,;]+$/, '')))].slice(0, 8);
 }
 
+const KNOWN_LANG_SET = new Set([
+  'english', 'hindi', 'tamil', 'telugu', 'malayalam', 'kannada', 'bengali', 'marathi',
+  'gujarati', 'punjabi', 'urdu', 'spanish', 'portuguese', 'french', 'german', 'japanese', 'mandarin', 'chinese', 'arabic', 'korean'
+]);
+
+function splitSkillTextSafely(line = '') {
+  // Replace parenthetical sublists like "Multimodal agent design (voice, text, vision)" cleanly without tearing open parens
+  const cleanLine = line
+    .replace(/^[•\-*\u2022\s]+/, '')
+    .replace(/^[^:]{2,28}:\s*/, '')
+    .replace(/\([^)]*\)/g, (grp) => grp.replace(/,/g, ' · '))
+    .trim();
+  if (!cleanLine) return [];
+  return cleanLine
+    .split(/[,|;]+/)
+    .map((p) => p.replace(/\([^)]*$/, '').replace(/^[^(]*\)/, '').replace(/^and\s+/i, '').replace(/[.]+$/, '').trim())
+    .filter((p) => p.length >= 2 && p.length <= 42 && p.split(/\s+/).length <= 5 && !/\d{4}|^languages?$/i.test(p));
+}
+
 function extractSectionSkills(rawText = '') {
   const block = extractNamedSection(
     rawText,
     /^(?:technical\s+skills|core\s+competencies|skills\s*&?\s*tools|skills|tools|technologies|tech\s+stack|areas\s+of\s+expertise|expertise|proficiencies)$/i
   );
   if (!block) return [];
-
   const tokens = [];
   for (const line of block.split('\n')) {
-    const stripped = line.replace(/^[•\-*\u2022\s]+/, '').replace(/^[^:]{2,26}:\s*/, '').trim();
-    if (!stripped) continue;
-    const parts = stripped.split(/[,|•·;/]+/).map((p) => p.trim());
-    for (const part of parts) {
-      const clean = part.replace(/^and\s+/i, '').replace(/[.()]+$/, '').trim();
-      if (clean.length >= 2 && clean.length <= 34 && clean.split(/\s+/).length <= 4 && !/\d{4}/.test(clean)) {
-        tokens.push(clean);
-      }
+    for (const part of splitSkillTextSafely(line)) {
+      if (!KNOWN_LANG_SET.has(part.toLowerCase())) tokens.push(part);
     }
   }
   return tokens;
+}
+
+function extractLanguages(rawText = '') {
+  const block = extractNamedSection(rawText, /^(?:spoken\s+)?languages$/i);
+  const found = new Set();
+  if (block) {
+    for (const line of block.split('\n')) {
+      for (const p of line.split(/[,|•·;/]+/)) {
+        const w = p.trim();
+        if (w.length >= 3 && w.length <= 24) found.add(w);
+      }
+    }
+  }
+  const low = String(rawText || '').toLowerCase();
+  for (const lang of KNOWN_LANG_SET) {
+    if (new RegExp(`(^|[^a-z])${lang}([^a-z]|$)`, 'i').test(low)) {
+      found.add(lang.charAt(0).toUpperCase() + lang.slice(1));
+    }
+  }
+  return [...found].slice(0, 10);
 }
 
 function extractSkills(text) {
@@ -154,17 +203,12 @@ function extractSkills(text) {
   const addSkill = (s) => {
     const trimmed = String(s || '').trim();
     const k = trimmed.toLowerCase();
-    if (!k || k.length < 2 || seenLower.has(k)) return;
+    if (!k || k.length < 2 || seenLower.has(k) || KNOWN_LANG_SET.has(k)) return;
     seenLower.add(k);
     ordered.push(trimmed);
   };
 
-  // 1. Prioritize actual written skills from the candidate's Skills / Tools section!
-  for (const secSkill of extractSectionSkills(raw)) {
-    addSkill(secSkill);
-  }
-
-  // 2. Scan experience & summary for broad taxonomy terms
+  for (const secSkill of extractSectionSkills(raw)) addSkill(secSkill);
   for (const skill of SKILL_BANK) {
     const escaped = skill.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const re = new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i');
@@ -175,7 +219,7 @@ function extractSkills(text) {
     const re = new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i');
     if (re.test(lower)) addSkill(canonical);
   }
-  return ordered.slice(0, 32);
+  return ordered.slice(0, 26);
 }
 
 function guessName(text) {
@@ -214,9 +258,10 @@ function extractSampleBullets(text) {
 export async function parseResumeToProfile(rawText) {
   const text = String(rawText || '');
   const email = (text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/) || [])[0] || '';
-  const phone = (text.match(/(?:\+?\d{1,3}[\s-]?)?\(?\d{3,5}\)?[\s-]?\d{3,5}[\s-]?\d{4}/) || [])[0] || '';
+  const phone = extractPhone(text);
   const links = extractLinks(text);
   const skills = extractSkills(text);
+  const languages = extractLanguages(text);
   const bullets = extractSampleBullets(text);
   const name = guessName(text);
   const parts = name.split(/\s+/).filter(Boolean);
@@ -224,13 +269,13 @@ export async function parseResumeToProfile(rawText) {
   const roles = extractRoleTitles(text);
   const headline = extractHeadline(text, name, roles);
   const eduSection = extractNamedSection(text, /^(?:education|academic|qualifications)$/i);
-  const education = eduSection ? eduSection.split('\n')[0].trim().slice(0, 80) : '';
+  const education = eduSection ? eduSection.split('\n')[0].trim().slice(0, 90) : '';
   const linkedin = links.find((l) => /linkedin\.com/i.test(l)) || '';
   const github = links.find((l) => /github\.com/i.test(l)) || '';
   const portfolio = links.find((l) => !/linkedin\.com|github\.com/i.test(l)) || github || '';
 
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     name,
     firstName: parts[0] || 'Candidate',
     lastName: parts.slice(1).join(' ') || 'Applicant',
@@ -244,6 +289,7 @@ export async function parseResumeToProfile(rawText) {
     roles,
     headline,
     education,
+    languages,
     skills,
     bullets,
     rawText: text.slice(0, 12000),

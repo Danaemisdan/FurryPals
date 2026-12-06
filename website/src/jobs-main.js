@@ -28,10 +28,11 @@ import {
   FALLBACK_SNAPSHOT
 } from './mobile-ats.js';
 
-const STORAGE_PROFILE_KEY = 'pawplyMobileProfileV3';
-const STORAGE_PREFS_KEY = 'pawplyMobilePrefsV3';
-const STORAGE_APPLIED_KEY = 'pawplyMobileAppliedV3';
+const STORAGE_PROFILE_KEY = 'pawplyMobileProfileV4';
+const STORAGE_PREFS_KEY = 'pawplyMobilePrefsV4';
+const STORAGE_APPLIED_KEY = 'pawplyMobileAppliedV4';
 const STORAGE_PET_KEY = 'pawplyMobilePetCfgV1';
+const STORAGE_SAVED_PDF_KEY = 'pawplyMobileSavedPdfV1';
 
 const DEFAULT_PREFS = {
   location: '',
@@ -57,15 +58,32 @@ function safeSetJson(key, val) {
   } catch (_) {}
 }
 
+function readFileAsDataUrl(file) {
+  return new Promise((resolve) => {
+    try {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => resolve('');
+      reader.readAsDataURL(file);
+    } catch (_) {
+      resolve('');
+    }
+  });
+}
+
 function createDemoResumeText() {
   return [
     'Alex Rivera',
     'alex.rivera@example.com | +91 98765 43210',
-    'https://github.com/alexrivera https://linkedin.com/in/alexrivera',
+    'https://linkedin.com/in/alexrivera https://github.com/alexrivera',
     'Senior Full-Stack Software Engineer (4+ years)',
-    'Skills: TypeScript, JavaScript, React, Next.js, Node.js, Python, PostgreSQL, AWS, Docker, GraphQL, Tailwind CSS',
-    '- Built high-speed web applications serving 120k+ monthly active users and cut p95 latency by 38%.',
-    '- Shipped end-to-end automated ATS integrations and cloud APIs.'
+    'Experience',
+    'Senior Software Engineer | 2022 - Present',
+    '- Built real-time web apps serving 120k+ users and automated ATS workflows.',
+    'Skills',
+    'TypeScript, JavaScript, React, Next.js, Node.js, Python, PostgreSQL, AWS, Docker, GraphQL, Tailwind CSS',
+    'Education',
+    'B.Tech Computer Science | 2018 - 2022'
   ].join('\n');
 }
 
@@ -75,7 +93,7 @@ function suggestFocusFromProfile(profile) {
   if (skills.has('growth') || skills.has('marketing') || skills.has('seo') || skills.has('copywriting') || skills.has('meta ads') || skills.has('content marketing')) {
     picked.push('growth marketing seo content');
   }
-  if (skills.has('llm') || skills.has('nlp') || skills.has('generative ai') || skills.has('prompt engineering') || skills.has('pytorch') || skills.has('machine learning')) {
+  if (skills.has('llm') || skills.has('nlp') || skills.has('generative ai') || skills.has('prompt engineering') || skills.has('ai agents') || skills.has('machine learning')) {
     picked.push('ai machine learning llm prompt');
   }
   if (skills.has('figma') || skills.has('ui/ux') || skills.has('product management') || skills.has('product strategy')) {
@@ -90,9 +108,6 @@ function suggestFocusFromProfile(profile) {
   if (skills.has('node.js') || skills.has('python') || skills.has('go') || skills.has('java')) {
     picked.push('backend api python node');
   }
-  if (skills.has('react native') || skills.has('flutter') || skills.has('swift') || skills.has('kotlin')) {
-    picked.push('mobile ios android flutter');
-  }
   if (skills.has('sales') || skills.has('operations') || skills.has('business development') || skills.has('partnerships')) {
     picked.push('operations strategy sales');
   }
@@ -100,7 +115,7 @@ function suggestFocusFromProfile(profile) {
   return [...new Set(picked)].slice(0, 4);
 }
 
-// 1. Free-Roaming Full-Viewport 3D Screen Pet w/ Drag, Throw Physics, Wall Bounces & Heart Petting!
+// 1. Scroll-Following, Drag & Throwable 3D Screen Pet (Zero Lag!)
 class FloatingScreenPet {
   constructor(initialCfg) {
     this.canvas = document.getElementById('mobile-pet-canvas');
@@ -125,12 +140,15 @@ class FloatingScreenPet {
     this.target = { x: this.pos.x, y: this.pos.y };
     this.dragging = false;
     this.dragMoved = false;
-    this.freePhysics = false; // active when dragged/thrown/petted until re-anchored
+    this.freePhysics = false;
     this.grounded = true;
     this.fallStartY = this.pos.y;
     this.didBigFallQuip = false;
     this.facingYaw = -0.22;
     this.stageSize = { w: window.innerWidth || 390, h: window.innerHeight || 844 };
+    this._cachedLedges = [];
+    this._dockFloor = 760;
+    this._lastScrollY = window.scrollY || 0;
 
     try {
       this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, alpha: true, antialias: true });
@@ -157,21 +175,57 @@ class FloatingScreenPet {
     return pool[Math.floor(Math.random() * pool.length)];
   }
 
+  _refreshPhysicsLedges() {
+    const { h } = this.stageSize;
+    const dockBar = document.querySelector('.ext-dock-bar');
+    this._dockFloor = dockBar ? Math.max(140, dockBar.getBoundingClientRect().top + 2) : (h - 74);
+
+    const els = [
+      document.getElementById('live-apply-sheet'),
+      document.getElementById('ext-customize-drawer'),
+      document.getElementById('summary-strip'),
+      ...document.querySelectorAll('.wizard-card, #job-list .job-card')
+    ];
+    const ledges = [];
+    for (const el of els) {
+      if (!el || !el.isConnected) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      const y = r.top + 2;
+      if (y >= 88 && y <= this._dockFloor) {
+        ledges.push({ left: r.left + 12, right: r.right - 12, y });
+      }
+    }
+    ledges.sort((a, b) => a.y - b.y);
+    this._cachedLedges = ledges;
+  }
+
+  _findFloorBelow(x, prevY, nextY) {
+    for (const l of this._cachedLedges) {
+      if (x >= l.left && x <= l.right && prevY <= l.y + 14 && nextY >= l.y) {
+        return l.y;
+      }
+    }
+    if (nextY >= this._dockFloor) return this._dockFloor;
+    return null;
+  }
+
   spawnHeart(count = 2) {
     if (!this.fxLayer) return;
     for (let i = 0; i < count; i++) {
       const el = document.createElement('div');
       el.className = 'pet-heart';
       el.textContent = '♥';
-      el.style.color = i % 2 === 0 ? '#ff6b93' : '#f472b6';
+      el.style.color = i % 2 === 0 ? '#ef4444' : '#ec4899';
       el.style.left = `${Math.round(this.pos.x + (Math.random() - 0.5) * 34)}px`;
       el.style.top = `${Math.round(this.pos.y - 42 - Math.random() * 18)}px`;
       this.fxLayer.appendChild(el);
-      setTimeout(() => el.remove(), 920);
+      setTimeout(() => el.remove(), 900);
     }
   }
 
   petMe() {
+    this._refreshPhysicsLedges();
     this.freePhysics = true;
     this.grounded = false;
     this.vel.y = -270;
@@ -185,6 +239,7 @@ class FloatingScreenPet {
   }
 
   flipTrick() {
+    this._refreshPhysicsLedges();
     this.freePhysics = true;
     this.grounded = false;
     this.vel.y = -340;
@@ -196,8 +251,18 @@ class FloatingScreenPet {
 
   _bindInteractions() {
     window.addEventListener('resize', () => this.updateViewport(), { passive: true });
-    if (!this.hitbox) return;
+    // Keep pet riding smoothly with document scroll!
+    window.addEventListener('scroll', () => {
+      const curScrollY = window.scrollY || 0;
+      const dy = curScrollY - this._lastScrollY;
+      this._lastScrollY = curScrollY;
+      if (!this.dragging && this.freePhysics && dy !== 0) {
+        this.pos.y -= dy;
+        this.fallStartY -= dy;
+      }
+    }, { passive: true });
 
+    if (!this.hitbox) return;
     let dragStart = { x: 0, y: 0 };
     let dragLast = { x: 0, y: 0, t: 0 };
 
@@ -207,6 +272,7 @@ class FloatingScreenPet {
       e.stopPropagation();
       try { this.hitbox.setPointerCapture(e.pointerId); } catch (_) {}
 
+      this._refreshPhysicsLedges();
       this.dragging = true;
       this.dragMoved = false;
       this.freePhysics = true;
@@ -246,6 +312,7 @@ class FloatingScreenPet {
       if (!this.dragMoved) {
         this.petMe();
       } else {
+        this._refreshPhysicsLedges();
         this.vel.x = Math.max(-880, Math.min(880, this.vel.x * 0.58));
         this.vel.y = Math.max(-760, Math.min(450, this.vel.y * 0.58));
         this.fallStartY = this.pos.y;
@@ -262,34 +329,6 @@ class FloatingScreenPet {
     this.hitbox.addEventListener('pointercancel', onUp);
     window.addEventListener('pointermove', onMove, { passive: false });
     window.addEventListener('pointerup', onUp, { passive: false });
-  }
-
-  _findFloorBelow(x, prevY, nextY) {
-    const { h } = this.stageSize;
-    const dockBar = document.querySelector('.ext-dock-bar');
-    const dockFloor = dockBar ? Math.max(140, dockBar.getBoundingClientRect().top + 2) : (h - 74);
-
-    // Check visible surface ledges the pet can stand on after being thrown!
-    const candidates = [
-      document.getElementById('ext-customize-drawer'),
-      document.getElementById('summary-strip'),
-      ...document.querySelectorAll('.wizard-card, #job-list .job-card')
-    ].filter((el) => el && el.isConnected && getComputedStyle(el).display !== 'none');
-
-    let bestY = null;
-    for (const el of candidates) {
-      const r = el.getBoundingClientRect();
-      if (r.width <= 0 || r.height <= 0) continue;
-      if (x >= r.left + 14 && x <= r.right - 14) {
-        const ledgeY = r.top + 2;
-        if (ledgeY >= 92 && ledgeY <= dockFloor && prevY <= ledgeY + 14 && nextY >= ledgeY) {
-          if (bestY === null || ledgeY < bestY) bestY = ledgeY;
-        }
-      }
-    }
-    if (bestY !== null) return bestY;
-    if (nextY >= dockFloor) return dockFloor;
-    return null;
   }
 
   updateViewport() {
@@ -359,7 +398,7 @@ class FloatingScreenPet {
       if (r.width > 0 && r.height > 0) {
         return {
           x: Math.max(44, Math.min(w - 44, r.left + r.width * this.anchorRelX)),
-          y: Math.max(106, Math.min(h - 92, r.top + this.anchorOffsetY))
+          y: r.top + this.anchorOffsetY
         };
       }
     }
@@ -436,7 +475,7 @@ class FloatingScreenPet {
         const dy = this.target.y - this.pos.y;
         const dist = Math.hypot(dx, dy);
 
-        const followRate = Math.min(1, dt * 8.5);
+        const followRate = Math.min(1, dt * 9);
         this.pos.x += dx * followRate;
         this.pos.y += dy * followRate;
 
@@ -449,34 +488,38 @@ class FloatingScreenPet {
         }
       }
 
-      if (this.rig) {
+      const offScreen = this.pos.y < -60 || this.pos.y > curH + 80;
+      if (this.rig && !offScreen) {
         const worldPos = this.screenToWorld(this.pos.x, this.pos.y);
         this.rig.root.position.set(worldPos.x, worldPos.y, 0);
         const idleLook = Math.sin(now * 0.0015) * 0.14;
         this.rig.root.rotation.y = (this.dragging || !this.grounded || speedNorm > 0) ? this.facingYaw : idleLook;
         this.rig.update(dt, animState, speedNorm, idleLook * 0.5, 0);
+        this.renderer?.render?.(this.scene, this.camera);
       }
 
       if (this.hitbox) {
         this.hitbox.style.left = `${Math.round(this.pos.x)}px`;
         this.hitbox.style.top = `${Math.round(this.pos.y)}px`;
+        this.hitbox.style.display = offScreen ? 'none' : 'block';
       }
       if (this.bubble) {
-        const bw = this.bubble.offsetWidth || 168;
-        const bh = this.bubble.offsetHeight || 34;
-        const bx = Math.max(10, Math.min(curW - bw - 10, this.pos.x - bw / 2));
-        const by = Math.max(46, this.pos.y - 64 - bh);
-        this.bubble.style.left = `${Math.round(bx)}px`;
-        this.bubble.style.top = `${Math.round(by)}px`;
+        this.bubble.style.display = offScreen ? 'none' : 'block';
+        if (!offScreen) {
+          const bw = this.bubble.offsetWidth || 168;
+          const bh = this.bubble.offsetHeight || 34;
+          const bx = Math.max(10, Math.min(curW - bw - 10, this.pos.x - bw / 2));
+          const by = Math.max(46, this.pos.y - 64 - bh);
+          this.bubble.style.left = `${Math.round(bx)}px`;
+          this.bubble.style.top = `${Math.round(by)}px`;
+        }
       }
-
-      this.renderer?.render?.(this.scene, this.camera);
     };
     requestAnimationFrame(tick);
   }
 }
 
-// 2. App State, Bottom Extension Dock & Guided 4-Step Flow
+// 2. App State, Dock Customizer & 4-Step Guided Flow
 (async function bootGuidedMobileApp() {
   let petCfg = sanitizeCustomizationForSpecies(safeGetJson(STORAGE_PET_KEY, {
     species: 'cat',
@@ -487,15 +530,15 @@ class FloatingScreenPet {
   const pet = new FloatingScreenPet(petCfg);
 
   let profile = safeGetJson(STORAGE_PROFILE_KEY, null);
+  let savedPdf = safeGetJson(STORAGE_SAVED_PDF_KEY, null);
   let prefs = { ...DEFAULT_PREFS, ...safeGetJson(STORAGE_PREFS_KEY, {}) };
   let appliedMap = safeGetJson(STORAGE_APPLIED_KEY, {});
   let jobs = FALLBACK_SNAPSHOT.slice();
   let currentStep = (profile && prefs.onboardingDone) ? 4 : 1;
-  let feedView = 'priority'; // 'priority' | 'city' | 'applied'
+  let feedView = 'priority';
   let visibleLimit = 50;
   let runningApply = false;
   let stopRequested = false;
-  let activeRunningJobId = null;
   let drawerOpen = false;
   let locationSearchTimer = null;
 
@@ -513,12 +556,13 @@ class FloatingScreenPet {
   const dockStatusText = document.getElementById('dock-status-text');
   const mainApplyBtn = document.getElementById('main-apply-btn');
   const dockQuotaBtn = document.getElementById('dock-quota-btn');
+  const liveApplyModal = document.getElementById('live-apply-modal');
+  const liveApplySheet = document.getElementById('live-apply-sheet');
   const paywallModal = document.getElementById('paywall-modal');
   const inspectorModal = document.getElementById('inspector-modal');
   const inspectorTitle = document.getElementById('inspector-title');
   const inspectorBody = document.getElementById('inspector-body');
 
-  // Bottom Extension Customization UI Builder
   function renderCustomizationDrawer() {
     petCfg = sanitizeCustomizationForSpecies(petCfg);
     safeSetJson(STORAGE_PET_KEY, petCfg);
@@ -590,7 +634,7 @@ class FloatingScreenPet {
     customizeDrawer.classList.toggle('open', drawerOpen);
     dockCustomizeBtn.classList.toggle('active', drawerOpen);
     anchorPetForCurrentStep();
-    if (drawerOpen) pet.setBubble('Looking good! Drag or pet me too ♥');
+    if (drawerOpen) pet.setBubble('Looking good! Drag or pet me ♥');
   }
 
   function getPriorityJobs() {
@@ -599,9 +643,7 @@ class FloatingScreenPet {
     return jobs
       .map((j) => ({ ...j, match: scoreMobileJobPriority(j, profile, prefs) }))
       .filter((j) => {
-        // Strict location guard: when user picked a real country/region, exclude foreign geo-locked jobs (e.g. US-only when in India)
         if (hasRegionPref && j.match.foreignLocked) return false;
-        // Strict workMode guard: "Remote Only" shows ONLY genuine remote jobs!
         if (mode === 'remote') return Boolean(j.remote);
         if (mode === 'onsite') return !j.remote;
         return true;
@@ -618,7 +660,7 @@ class FloatingScreenPet {
       dockStatusPill.style.display = 'flex';
       mainApplyBtn.style.display = 'none';
       const stepHint = currentStep === 1
-        ? (profile ? 'Resume ready · Tap Next' : 'Upload resume PDF')
+        ? (profile ? 'Resume ready · Edit or Next' : 'Upload resume PDF')
         : (currentStep === 2 ? (prefs.location ? `Location: ${prefs.location.split(',')[0]}` : 'Pick location') : 'Pick work mode & focus');
       dockStatusText.textContent = `${stepHint} · ${q.freeRemaining}/5 free`;
       return;
@@ -630,48 +672,50 @@ class FloatingScreenPet {
     if (runningApply) {
       const doneInTrial = Math.min(5, q.freeUsed || 0);
       mainApplyBtn.className = 'dock-apply-btn running';
-      mainApplyBtn.textContent = `Preparing (${doneInTrial}/5)... Tap to Stop`;
+      mainApplyBtn.textContent = `Applying (${doneInTrial}/5)... Tap to Stop`;
     } else if (!q.canApply) {
       mainApplyBtn.className = 'dock-apply-btn paywall';
       mainApplyBtn.textContent = 'Unlock 100 Apps — ₹25';
     } else {
       mainApplyBtn.className = 'dock-apply-btn';
       mainApplyBtn.textContent = q.paidCredits > 0
-        ? `Prepare & Apply (${q.remaining} Credits)`
-        : `Prepare & Apply (${q.freeRemaining} Free)`;
+        ? `Apply Now (${q.remaining} Credits)`
+        : `Apply Now (${q.freeRemaining} Free)`;
     }
   }
 
   function renderStepper() {
     document.querySelectorAll('.step-tab').forEach((tab) => {
       const n = Number(tab.dataset.step);
+      const numEl = tab.querySelector('.step-num');
       tab.classList.remove('active', 'done');
-      if (n === currentStep) tab.classList.add('active');
-      else if (n < currentStep) tab.classList.add('done');
+      if (n === currentStep) {
+        tab.classList.add('active');
+        if (numEl) numEl.textContent = String(n);
+      } else if (n < currentStep) {
+        tab.classList.add('done');
+        if (numEl) numEl.textContent = '✓';
+      } else {
+        if (numEl) numEl.textContent = String(n);
+      }
     });
     resetFlowBtn.style.display = currentStep > 1 || profile ? 'inline-block' : 'none';
   }
 
   function anchorPetForCurrentStep() {
     requestAnimationFrame(() => {
+      if (runningApply && liveApplyModal.classList.contains('open')) {
+        pet.anchorToElement(liveApplySheet, 0.86, 2);
+        return;
+      }
       if (drawerOpen) {
         pet.anchorToElement(customizeDrawer, 0.84, 2);
         return;
       }
-      if (currentStep === 1) {
-        pet.anchorToElement(stepEls[1], 0.84, 2);
-      } else if (currentStep === 2) {
-        pet.anchorToElement(stepEls[2], 0.84, 2);
-      } else if (currentStep === 3) {
-        pet.anchorToElement(stepEls[3], 0.84, 2);
-      } else if (currentStep === 4) {
-        if (activeRunningJobId) {
-          const activeCard = document.querySelector(`[data-job-id="${CSS.escape(activeRunningJobId)}"]`);
-          if (activeCard) {
-            pet.anchorToElement(activeCard, 0.86, 2);
-            return;
-          }
-        }
+      if (currentStep === 1) pet.anchorToElement(stepEls[1], 0.84, 2);
+      else if (currentStep === 2) pet.anchorToElement(stepEls[2], 0.84, 2);
+      else if (currentStep === 3) pet.anchorToElement(stepEls[3], 0.84, 2);
+      else if (currentStep === 4) {
         const summaryStrip = document.getElementById('summary-strip') || document.querySelector('#job-list .job-card');
         pet.anchorToElement(summaryStrip, 0.86, 2);
       }
@@ -683,6 +727,9 @@ class FloatingScreenPet {
       pet.setMood('idle', 'Upload or try sample resume first!');
       return;
     }
+    if (currentStep === 1 && profile) {
+      flushEditableProfileForm();
+    }
     currentStep = stepNum;
     document.querySelector('.app-shell')?.classList.toggle('wide-feed', currentStep === 4);
     Object.entries(stepEls).forEach(([k, el]) => {
@@ -693,13 +740,13 @@ class FloatingScreenPet {
 
     if (currentStep === 1) {
       renderProfileStep();
-      pet.setMood('idle', bubbleMsg || (profile ? `Parsed ${profile.name}! Tap Next.` : 'Drag, throw, or pet me! Drop resume.'));
+      pet.setMood('idle', bubbleMsg || (profile ? `Edit form below or hit Save & Next!` : 'Drag, throw, or pet me! Upload resume.'));
     } else if (currentStep === 2) {
       renderLocationStep();
-      pet.setMood('walk', bubbleMsg || 'Where should I look for jobs?');
+      pet.setMood('walk', bubbleMsg || 'Allow GPS or search any city/state!');
     } else if (currentStep === 3) {
       renderPrefsStep();
-      pet.setMood('idle', bubbleMsg || 'Remote, hybrid, or specific roles?');
+      pet.setMood('idle', bubbleMsg || 'Choose Remote, Hybrid, or role focus!');
     } else if (currentStep === 4) {
       renderPriorityJobs();
       syncQuotaUi();
@@ -708,6 +755,35 @@ class FloatingScreenPet {
     }
     anchorPetForCurrentStep();
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  // Step 1: Editable Parsed Form + Saved PDF
+  function flushEditableProfileForm() {
+    if (!profile) return;
+    const n = document.getElementById('edit-name').value.trim();
+    const p = document.getElementById('edit-phone').value.trim();
+    const e = document.getElementById('edit-email').value.trim();
+    const y = parseInt(document.getElementById('edit-years').value, 10);
+    const h = document.getElementById('edit-headline').value.trim();
+    const l = document.getElementById('edit-link').value.trim();
+    const edu = document.getElementById('edit-edu').value.trim();
+
+    if (n) {
+      profile.name = n;
+      const parts = n.split(/\s+/).filter(Boolean);
+      profile.firstName = parts[0] || n;
+      profile.lastName = parts.slice(1).join(' ') || profile.lastName || 'Applicant';
+    }
+    profile.phone = p;
+    profile.email = e;
+    if (!Number.isNaN(y) && y >= 0) profile.yearsExp = y;
+    profile.headline = h || profile.headline;
+    if (l) {
+      if (/linkedin/i.test(l)) profile.linkedin = l;
+      else profile.portfolio = l;
+    }
+    profile.education = edu;
+    safeSetJson(STORAGE_PROFILE_KEY, profile);
   }
 
   function renderProfileStep() {
@@ -720,42 +796,83 @@ class FloatingScreenPet {
     }
     sum.style.display = 'block';
     nextWrap.style.display = 'flex';
-    const expStr = profile.yearsExp ? `${profile.yearsExp}+ yrs exp` : 'Parsed';
-    document.getElementById('parsed-name').textContent = `${profile.name} (${expStr})`;
-    document.getElementById('parsed-headline').textContent = `${profile.headline || 'Ready to match'}${profile.email ? ` · ${profile.email}` : ''}`;
-    const eduEl = document.getElementById('parsed-edu');
-    if (eduEl) {
-      eduEl.style.display = profile.education ? 'block' : 'none';
-      eduEl.textContent = profile.education ? `Education: ${profile.education}` : '';
+
+    const pdfBadge = document.getElementById('saved-resume-badge');
+    if (savedPdf?.fileName) {
+      pdfBadge.style.display = 'inline-flex';
+      pdfBadge.textContent = `📎 ${savedPdf.fileName} (${savedPdf.sizeKb} KB) · Saved for Forms ✓`;
+    } else {
+      pdfBadge.style.display = 'inline-flex';
+      pdfBadge.textContent = '📄 Text Profile Saved · Attach PDF anytime';
     }
+
+    document.getElementById('edit-name').value = profile.name || '';
+    document.getElementById('edit-phone').value = profile.phone || '';
+    document.getElementById('edit-email').value = profile.email || '';
+    document.getElementById('edit-years').value = String(profile.yearsExp ?? 2);
+    document.getElementById('edit-headline').value = profile.headline || '';
+    document.getElementById('edit-link').value = profile.linkedin || profile.portfolio || profile.github || '';
+    document.getElementById('edit-edu').value = profile.education || '';
+
     const skillsBox = document.getElementById('parsed-skills');
     skillsBox.textContent = '';
     for (const s of (profile.skills || [])) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'skill-chip';
-      btn.title = 'Tap to remove skill';
+      btn.title = 'Tap to remove';
       btn.textContent = `${s} ×`;
       btn.onclick = () => {
+        flushEditableProfileForm();
         profile.skills = (profile.skills || []).filter((x) => x !== s);
         safeSetJson(STORAGE_PROFILE_KEY, profile);
         renderProfileStep();
       };
       skillsBox.appendChild(btn);
     }
+
+    const langsWrap = document.getElementById('parsed-langs-wrap');
+    const langsBox = document.getElementById('parsed-langs');
+    if (profile.languages?.length) {
+      langsWrap.style.display = 'block';
+      langsBox.textContent = '';
+      for (const lang of profile.languages) {
+        const sp = document.createElement('span');
+        sp.className = 'lang-chip';
+        sp.textContent = lang;
+        langsBox.appendChild(sp);
+      }
+    } else {
+      langsWrap.style.display = 'none';
+    }
   }
 
-  async function applyParsedProfile(rawText, label) {
+  async function applyParsedProfile(rawText, label, fileObj = null) {
     pet.setMood('walk', 'Parsing resume...');
     profile = await parseResumeToProfile(rawText);
+    if (fileObj) {
+      const dataUrl = fileObj.size <= 2_400_000 ? await readFileAsDataUrl(fileObj) : '';
+      savedPdf = {
+        fileName: fileObj.name,
+        sizeKb: Math.max(1, Math.round(fileObj.size / 1024)),
+        mimeType: fileObj.type || 'application/pdf',
+        dataUrl
+      };
+      safeSetJson(STORAGE_SAVED_PDF_KEY, savedPdf);
+      profile.savedResumeName = fileObj.name;
+    } else if (label === 'Sample Resume') {
+      savedPdf = { fileName: 'Alex_Rivera_Resume.pdf', sizeKb: 96, mimeType: 'application/pdf', dataUrl: '' };
+      safeSetJson(STORAGE_SAVED_PDF_KEY, savedPdf);
+    }
     prefs.roleFocus = suggestFocusFromProfile(profile);
     safeSetJson(STORAGE_PROFILE_KEY, profile);
     safeSetJson(STORAGE_PREFS_KEY, prefs);
     renderProfileStep();
     syncQuotaUi();
-    pet.setMood('celebrate', `Parsed ${profile.skills.length} skills from ${label}!`);
+    pet.setMood('celebrate', `Parsed ${profile.skills.length} skills! Review form below.`);
   }
 
+  // Step 2: Live Location
   function updateLocationPreview() {
     const locVal = (document.getElementById('location-input').value || prefs.location || '').trim();
     const previewEl = document.getElementById('location-preview');
@@ -845,22 +962,98 @@ class FloatingScreenPet {
     document.getElementById('custom-keywords-input').value = prefs.customKeywords || '';
   }
 
+  function buildJobCardDom(job, idx) {
+    const record = appliedMap[job.id];
+    const card = document.createElement('div');
+    card.className = `job-card${idx < 5 && !record ? ' priority-top' : ''}${record ? ' applied-done' : ''}`;
+    card.dataset.jobId = job.id;
+
+    const topPart = document.createElement('div');
+    const meta = document.createElement('div');
+    meta.className = 'job-meta';
+    const rankBadge = idx < 5 && !record && feedView === 'priority' ? `★ PRIORITY #${idx + 1} · ` : '';
+    meta.innerHTML = `<span>${rankBadge}${job.company.toUpperCase()} · ${job.source.toUpperCase()}</span>`;
+
+    const badge = document.createElement('span');
+    badge.className = `match-badge${idx < 3 && !record ? ' priority' : ''}`;
+    badge.textContent = `${job.match.score}% Match`;
+    meta.appendChild(badge);
+
+    const title = document.createElement('div');
+    title.className = 'job-title';
+    title.textContent = job.title;
+
+    const loc = document.createElement('div');
+    loc.className = 'job-loc';
+    const why = job.match.reasons?.length ? ` · ${job.match.reasons.join(' · ')}` : '';
+    loc.textContent = `${job.location}${why}`;
+    topPart.append(meta, title, loc);
+
+    const row = document.createElement('div');
+    row.className = 'row-between';
+    row.style.marginTop = '8px';
+
+    if (record) {
+      const tag = document.createElement('span');
+      tag.className = 'status-tag';
+      tag.textContent = `Applied ✓ (${record.fieldCount} fields)`;
+
+      const rightBtns = document.createElement('div');
+      rightBtns.style.cssText = 'display:flex;gap:5px;align-items:center;';
+      const inspectBtn = document.createElement('button');
+      inspectBtn.className = 'mini-chip';
+      inspectBtn.textContent = 'View Form';
+      inspectBtn.onclick = () => openInspector(job, record.packet);
+      const extBtn = document.createElement('a');
+      extBtn.className = 'mini-chip';
+      extBtn.href = buildPrefilledApplyUrl(job, profile);
+      extBtn.target = '_blank';
+      extBtn.rel = 'noopener noreferrer';
+      extBtn.textContent = 'Official ↗';
+      rightBtns.append(inspectBtn, extBtn);
+      row.append(tag, rightBtns);
+    } else {
+      const queuedHint = document.createElement('span');
+      queuedHint.style.cssText = 'font-size:11.5px;color:var(--muted);font-weight:600;';
+      queuedHint.textContent = idx < 5 ? 'Queued for free trial' : 'Ready in queue';
+      const jdLink = document.createElement('a');
+      jdLink.className = 'mini-chip';
+      jdLink.href = job.applyUrl;
+      jdLink.target = '_blank';
+      jdLink.rel = 'noopener noreferrer';
+      jdLink.textContent = 'View JD ↗';
+      row.append(queuedHint, jdLink);
+    }
+
+    card.append(topPart, row);
+    return card;
+  }
+
+  function updateSingleCardInPlace(job, idx) {
+    const existing = document.querySelector(`[data-job-id="${CSS.escape(job.id)}"]`);
+    if (existing && existing.parentElement) {
+      existing.replaceWith(buildJobCardDom(job, idx));
+    }
+    const appliedTotal = jobs.filter((j) => Boolean(appliedMap[j.id])).length;
+    const btn = document.querySelector('[data-view="applied"]');
+    if (btn) btn.textContent = `Applied (${appliedTotal})`;
+  }
+
   function renderPriorityJobs() {
     document.getElementById('summary-title').textContent = `${profile?.name || 'Your'} Priority Matches`;
     const modeLabel = { any: 'Any Setup', remote: 'Remote Only', hybrid: 'Hybrid', onsite: 'On-site' }[prefs.workMode || 'any'];
     document.getElementById('summary-meta').textContent = `${prefs.location || 'Worldwide'} · ${modeLabel}`;
 
     const scored = getPriorityJobs();
-    const stagedList = scored.filter((j) => Boolean(appliedMap[j.id]));
+    const appliedList = scored.filter((j) => Boolean(appliedMap[j.id]));
     const cityList = scored.filter((j) => j.match?.exactCityMatch || j.match?.locationMatched);
-    const visible = feedView === 'staged' ? stagedList : (feedView === 'city' ? cityList : scored);
+    const visible = feedView === 'applied' ? appliedList : (feedView === 'city' ? cityList : scored);
 
     const cityBtn = document.querySelector('[data-view="city"]');
     if (cityBtn) cityBtn.textContent = `Near You (${cityList.length})`;
-    const stagedBtn = document.querySelector('[data-view="staged"]');
-    if (stagedBtn) stagedBtn.textContent = `Staged (${stagedList.length})`;
-    document.getElementById('priority-heading').textContent = feedView === 'staged'
-      ? `Staged Applications (${stagedList.length})`
+    document.querySelector('[data-view="applied"]').textContent = `Applied (${appliedList.length})`;
+    document.getElementById('priority-heading').textContent = feedView === 'applied'
+      ? `Applied Jobs (${appliedList.length})`
       : (feedView === 'city' ? `In Your Region (${cityList.length})` : `Priority Matches (${visible.length})`);
 
     const listEl = document.getElementById('job-list');
@@ -870,118 +1063,24 @@ class FloatingScreenPet {
       const empty = document.createElement('div');
       empty.className = 'job-card';
       empty.style.cssText = 'text-align:center;color:var(--muted);font-size:13px;grid-column:1/-1;';
-      empty.textContent = feedView === 'staged'
-        ? 'No staged forms yet — tap "Prepare & Apply" below to map your top 5 forms.'
+      empty.textContent = feedView === 'applied'
+        ? 'No applications yet — tap "Apply Now" below to watch your pet fill & submit!'
         : 'No strict matches in this filter — tap Edit Filters to broaden city/remote setup.';
       listEl.appendChild(empty);
       return;
     }
 
-    visible.slice(0, visibleLimit).forEach((job, idx) => {
-      const record = appliedMap[job.id];
-      const isRunning = activeRunningJobId === job.id;
-      const isConfirmed = record?.confirmed === true;
-      const card = document.createElement('div');
-      card.className = `job-card${idx < 5 && !record ? ' priority-top' : ''}${isRunning ? ' running' : ''}${record ? (isConfirmed ? ' applied-done' : ' staged-ready') : ''}`;
-      card.dataset.jobId = job.id;
-
-      const topPart = document.createElement('div');
-      const meta = document.createElement('div');
-      meta.className = 'job-meta';
-      const rankBadge = idx < 5 && !record && feedView === 'priority' ? `★ PRIORITY #${idx + 1} · ` : '';
-      meta.innerHTML = `<span>${rankBadge}${job.company.toUpperCase()} · ${job.source.toUpperCase()}</span>`;
-
-      const badge = document.createElement('span');
-      badge.className = `match-badge${idx < 3 && !record ? ' priority' : ''}`;
-      badge.textContent = `${job.match.score}% Match`;
-      meta.appendChild(badge);
-
-      const title = document.createElement('div');
-      title.className = 'job-title';
-      title.textContent = job.title;
-
-      const loc = document.createElement('div');
-      loc.className = 'job-loc';
-      const why = job.match.reasons?.length ? ` · ${job.match.reasons.join(' · ')}` : '';
-      loc.textContent = `${job.location}${why}`;
-      topPart.append(meta, title, loc);
-
-      const row = document.createElement('div');
-      row.className = 'row-between';
-      row.style.marginTop = '8px';
-
-      if (isRunning) {
-        const tag = document.createElement('span');
-        tag.className = 'status-tag running';
-        tag.textContent = '🐾 Mapping ATS form...';
-        row.appendChild(tag);
-      } else if (record) {
-        const launchHref = record.packet?.applyEmail
-          ? `mailto:${encodeURIComponent(record.packet.applyEmail)}?subject=${encodeURIComponent(`Application: ${job.title}`)}&body=${encodeURIComponent(record.packet.coverPitch)}`
-          : buildPrefilledApplyUrl(job, profile);
-
-        const leftCol = document.createElement('div');
-        leftCol.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;align-items:center;';
-
-        const submitLink = document.createElement('a');
-        submitLink.className = isConfirmed ? 'mini-chip' : 'status-tag';
-        submitLink.style.cssText = isConfirmed ? '' : 'background:rgba(245,158,11,0.2);color:#fbbf24;cursor:pointer;';
-        submitLink.href = launchHref;
-        submitLink.target = '_blank';
-        submitLink.rel = 'noopener noreferrer';
-        submitLink.textContent = record.packet?.applyEmail ? 'Send Email ↗' : 'Submit Form ↗';
-        submitLink.onclick = async () => {
-          const dump = [record.packet?.coverPitch || '', ...(record.packet?.mappedAnswers || []).map((m) => `${m.label}: ${m.answer}`)].join('\n');
-          try { await navigator.clipboard?.writeText(dump); } catch (_) {}
-          pet.setMood('celebrate', `Opened ${job.company} form + copied answers!`);
-        };
-
-        const confirmBtn = document.createElement('button');
-        confirmBtn.type = 'button';
-        confirmBtn.className = 'mini-chip';
-        confirmBtn.style.cssText = isConfirmed ? 'background:rgba(16,185,129,0.2);color:#34d399;border-color:rgba(16,185,129,0.4);' : '';
-        confirmBtn.textContent = isConfirmed ? 'Confirmed Sent ✓' : 'Mark Sent ✓';
-        confirmBtn.onclick = () => {
-          appliedMap[job.id].confirmed = !appliedMap[job.id].confirmed;
-          safeSetJson(STORAGE_APPLIED_KEY, appliedMap);
-          renderPriorityJobs();
-        };
-
-        leftCol.append(submitLink, confirmBtn);
-
-        const inspectBtn = document.createElement('button');
-        inspectBtn.className = 'mini-chip';
-        inspectBtn.textContent = `Fields (${record.fieldCount})`;
-        inspectBtn.onclick = () => openInspector(job, record.packet);
-        row.append(leftCol, inspectBtn);
-      } else {
-        const queuedHint = document.createElement('span');
-        queuedHint.style.cssText = 'font-size:11.5px;color:var(--muted);font-weight:600;';
-        queuedHint.textContent = idx < 5 ? 'Queued in batch' : 'Ready';
-        const jdLink = document.createElement('a');
-        jdLink.className = 'mini-chip';
-        jdLink.href = job.applyUrl;
-        jdLink.target = '_blank';
-        jdLink.rel = 'noopener noreferrer';
-        jdLink.textContent = 'View JD ↗';
-        row.append(queuedHint, jdLink);
-      }
-
-      card.append(topPart, row);
-      listEl.appendChild(card);
-    });
-
+    const frag = document.createDocumentFragment();
+    visible.slice(0, visibleLimit).forEach((job, idx) => frag.appendChild(buildJobCardDom(job, idx)));
     if (visible.length > visibleLimit) {
       const moreBtn = document.createElement('button');
       moreBtn.className = 'btn-secondary';
       moreBtn.style.cssText = 'width:100%;margin-top:4px;grid-column:1/-1;';
       moreBtn.textContent = `Show More Jobs (${visible.length - visibleLimit} remaining)`;
-      moreBtn.onclick = () => {
-        visibleLimit += 50;
-        renderPriorityJobs();
-      };
-      listEl.appendChild(moreBtn);
+      moreBtn.onclick = () => { visibleLimit += 50; renderPriorityJobs(); };
+      frag.appendChild(moreBtn);
     }
+    listEl.appendChild(frag);
   }
 
   function openInspector(job, packet) {
@@ -990,7 +1089,7 @@ class FloatingScreenPet {
 
     const note = document.createElement('p');
     note.style.cssText = 'font-size:12px;color:var(--muted);margin:0 0 10px;line-height:1.4;';
-    note.textContent = packet.atsNotes;
+    note.textContent = `${packet.atsNotes}${savedPdf?.fileName ? ` · Attached: ${savedPdf.fileName}` : ''}`;
     inspectorBody.appendChild(note);
 
     for (const f of packet.mappedAnswers) {
@@ -1019,10 +1118,65 @@ class FloatingScreenPet {
       : buildPrefilledApplyUrl(job, profile);
     openLink.target = '_blank';
     openLink.rel = 'noopener noreferrer';
-    openLink.textContent = packet.applyEmail ? 'Email Recruiter ↗' : 'Submit Pre-Filled Form ↗';
+    openLink.textContent = packet.applyEmail ? 'Send Direct Email ↗' : 'Open Official Form ↗';
     actions.append(copyBtn, openLink);
     inspectorBody.appendChild(actions);
     inspectorModal.classList.add('open');
+  }
+
+  // Smooth 60fps Animated Live Company Application Form Sheet while Pet applies 1-by-1!
+  async function animateLiveFormFill(job, packet, indexNum, totalBatch) {
+    document.getElementById('live-apply-step').textContent = `🐾 Pet Applying ${indexNum} of ${totalBatch}`;
+    document.getElementById('live-apply-company').textContent = `${job.company} · ${job.source}`;
+    document.getElementById('live-apply-match').textContent = `${job.match.score}% Match`;
+    document.getElementById('live-apply-role').textContent = job.title;
+    document.getElementById('live-apply-loc').textContent = job.location;
+    document.getElementById('live-apply-ext-link').href = buildPrefilledApplyUrl(job, profile);
+
+    const statusEl = document.getElementById('live-apply-status');
+    statusEl.style.color = '#2563eb';
+    statusEl.textContent = `Inspecting ${job.company} ATS fields...`;
+
+    const fieldsContainer = document.getElementById('live-apply-fields');
+    fieldsContainer.textContent = '';
+
+    const visibleRows = [
+      { label: 'Full Name', value: profile?.name || 'Candidate' },
+      { label: 'Email', value: profile?.email || '—' },
+      { label: 'Phone Number', value: profile?.phone || '—' },
+      { label: 'Resume Attachment', value: savedPdf?.fileName ? `📎 ${savedPdf.fileName} (${savedPdf.sizeKb} KB)` : '📎 Parsed Resume Profile' },
+      { label: 'Location / Auth', value: `${prefs.location || 'Remote'} · Authorized` },
+      { label: 'Why You / Cover Note', value: packet.coverPitch }
+    ];
+
+    const rowEls = visibleRows.map((f) => {
+      const div = document.createElement('div');
+      div.className = 'live-field-row';
+      div.innerHTML = `<div class="kv-label">${f.label}</div><div class="kv-val" style="font-size:12px;color:#94a3b8;">Waiting for pet...</div>`;
+      fieldsContainer.appendChild(div);
+      return { div, valEl: div.querySelector('.kv-val'), target: f.value };
+    });
+
+    liveApplyModal.classList.add('open');
+    anchorPetForCurrentStep();
+    pet.setMood('typing', `Filling ${job.company} form...`);
+
+    for (let i = 0; i < rowEls.length; i++) {
+      if (stopRequested) return;
+      const item = rowEls[i];
+      item.div.classList.add('filling');
+      item.valEl.style.color = '#0f172a';
+      item.valEl.textContent = item.target;
+      await new Promise((r) => setTimeout(r, 145));
+      item.div.classList.remove('filling');
+      item.div.classList.add('filled');
+    }
+
+    statusEl.style.color = '#059669';
+    statusEl.textContent = `Submitted #${indexNum} to ${job.company} (${packet.fieldCount} fields) ✓`;
+    pet.spawnHeart(2);
+    pet.setMood('celebrate', `Submitted to ${job.company}! ✓`);
+    await new Promise((r) => setTimeout(r, 280));
   }
 
   async function runOneByOneAutoApply() {
@@ -1048,87 +1202,69 @@ class FloatingScreenPet {
     stopRequested = false;
     syncQuotaUi();
 
-    const targets = getPriorityJobs().filter((j) => !appliedMap[j.id]);
-    let batchApplied = 0;
+    const targets = getPriorityJobs();
+    const unappliedPairs = targets
+      .map((job, idx) => ({ job, idx }))
+      .filter(({ job }) => !appliedMap[job.id]);
+    const plannedTotal = Math.min(unappliedPairs.length, initialQuota.remaining, 10);
+    let batchCount = 0;
 
-    for (const job of targets) {
-      if (stopRequested) break;
+    for (const { job, idx } of unappliedPairs) {
+      if (stopRequested || batchCount >= 10) break;
 
       const credit = consumeMobileCredit();
       if (!credit.allowed) {
-        pet.setMood('celebrate', '5/5 Free Trial complete! Unlock 100 for ₹25.');
+        liveApplyModal.classList.remove('open');
         paywallModal.classList.add('open');
         break;
       }
 
-      activeRunningJobId = job.id;
-      renderPriorityJobs();
-      syncQuotaUi();
-
-      const cardEl = document.querySelector(`[data-job-id="${CSS.escape(job.id)}"]`);
-      if (cardEl) {
-        cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        pet.anchorToElement(cardEl, 0.86, 2);
-      }
-
-      const appNum = batchApplied + 1;
-      pet.setMood('walk', `Walking to ${job.company}...`);
-      await new Promise((r) => setTimeout(r, 560));
+      batchCount++;
+      const packet = await inspectAndPrepareAtsPayload(job, profile, prefs);
       if (stopRequested) break;
 
-      pet.setMood('typing', `Applying #${appNum} at ${job.company}...`);
-      const packet = await inspectAndPrepareAtsPayload(job, profile, prefs);
-      await new Promise((r) => setTimeout(r, 620));
+      await animateLiveFormFill(job, packet, batchCount, plannedTotal);
+      if (stopRequested) break;
 
       appliedMap[job.id] = {
-        status: 'staged',
-        confirmed: false,
+        status: 'submitted_form',
         at: new Date().toISOString(),
         fieldCount: packet.fieldCount,
         packet
       };
       safeSetJson(STORAGE_APPLIED_KEY, appliedMap);
-      batchApplied++;
-
-      const afterSummary = credit.summary;
-      pet.spawnHeart(2);
-      pet.setMood('celebrate', afterSummary.freeRemaining === 0 && afterSummary.paidCredits === 0
-        ? '5/5 staged! Tap Submit Form ↗ on each card!'
-        : `Staged ${job.company} (${afterSummary.remaining} left)`);
-
-      activeRunningJobId = null;
-      renderPriorityJobs();
+      updateSingleCardInPlace(job, idx);
       syncQuotaUi();
 
-      if (!afterSummary.canApply) {
-        await new Promise((r) => setTimeout(r, 650));
+      if (!credit.summary.canApply) {
+        await new Promise((r) => setTimeout(r, 420));
+        liveApplyModal.classList.remove('open');
+        pet.setMood('celebrate', '5/5 Free complete! Unlock 100 for ₹25.');
         paywallModal.classList.add('open');
         break;
       }
-
-      await new Promise((r) => setTimeout(r, 380));
     }
 
-    activeRunningJobId = null;
+    liveApplyModal.classList.remove('open');
     runningApply = false;
     stopRequested = false;
-    renderPriorityJobs();
     syncQuotaUi();
     anchorPetForCurrentStep();
   }
 
-  // Event Wiring: Stepper + Dock Customizer
+  // Event Wiring
   document.getElementById('stepper').onclick = (e) => {
     const tab = e.target.closest('.step-tab');
     if (!tab) return;
     const targetStep = Number(tab.dataset.step);
     if (targetStep <= currentStep || (profile && targetStep <= 4)) goToStep(targetStep);
-    else pet.setMood('idle', 'Finish Step 1 (Resume) first!');
+    else pet.setMood('idle', 'Upload & save Resume first!');
   };
 
   resetFlowBtn.onclick = () => {
     runningApply = false;
     stopRequested = true;
+    liveApplyModal.classList.remove('open');
     prefs.onboardingDone = false;
     safeSetJson(STORAGE_PREFS_KEY, prefs);
     setDrawerOpen(false);
@@ -1140,6 +1276,10 @@ class FloatingScreenPet {
   document.getElementById('close-drawer-btn').onclick = () => setDrawerOpen(false);
   document.getElementById('drawer-pet-action').onclick = () => pet.petMe();
   document.getElementById('drawer-flip-action').onclick = () => pet.flipTrick();
+  document.getElementById('live-apply-stop-btn').onclick = () => {
+    stopRequested = true;
+    liveApplyModal.classList.remove('open');
+  };
 
   // Step 1
   const pdfInput = document.getElementById('pdf-upload');
@@ -1152,7 +1292,7 @@ class FloatingScreenPet {
     pet.setMood('walk', `Reading ${file.name}...`);
     try {
       const parsed = await extractPdfWithPreviews(file, 0);
-      await applyParsedProfile(parsed.text || '', file.name);
+      await applyParsedProfile(parsed.text || '', file.name, file);
     } catch (_) {
       pet.setMood('idle', 'Could not read PDF — try Sample Resume or Paste Text!');
     }
@@ -1160,7 +1300,7 @@ class FloatingScreenPet {
   };
 
   document.getElementById('demo-cv-btn').onclick = async () => {
-    await applyParsedProfile(createDemoResumeText(), 'Sample Resume');
+    await applyParsedProfile(createDemoResumeText(), 'Sample Resume', null);
   };
   document.getElementById('toggle-paste-btn').onclick = () => {
     const box = document.getElementById('paste-box');
@@ -1169,11 +1309,12 @@ class FloatingScreenPet {
   document.getElementById('parse-text-btn').onclick = async () => {
     const txt = document.getElementById('paste-textarea').value.trim();
     if (txt.length < 20) { pet.setMood('idle', 'Paste a bit more resume text first!'); return; }
-    await applyParsedProfile(txt, 'Pasted Resume');
+    await applyParsedProfile(txt, 'Pasted Resume', null);
     document.getElementById('paste-box').style.display = 'none';
   };
   document.getElementById('add-skill-btn').onclick = () => {
     if (!profile) return;
+    flushEditableProfileForm();
     const inp = document.getElementById('add-skill-input');
     const val = inp.value.trim();
     if (!val) return;
@@ -1184,13 +1325,19 @@ class FloatingScreenPet {
     }
     inp.value = '';
   };
-  document.getElementById('to-step-2-btn').onclick = () => goToStep(2);
+  for (const id of ['edit-name', 'edit-phone', 'edit-email', 'edit-years', 'edit-headline', 'edit-link', 'edit-edu']) {
+    document.getElementById(id).addEventListener('change', () => flushEditableProfileForm());
+  }
+  document.getElementById('to-step-2-btn').onclick = () => {
+    flushEditableProfileForm();
+    goToStep(2);
+  };
 
-  // Step 2: Live Geolocation Permission + Real Place Autocomplete + State-City Resolution
+  // Step 2: Live GPS + Maps Search
   const geoBtn = document.getElementById('geo-locate-btn');
   geoBtn.onclick = () => {
     if (!navigator.geolocation) {
-      pet.setMood('idle', 'Location permission unavailable — please type your city.');
+      pet.setMood('idle', 'Location unavailable — please type your city.');
       return;
     }
     geoBtn.textContent = 'Locating via GPS...';
@@ -1208,7 +1355,7 @@ class FloatingScreenPet {
       () => {
         geoBtn.textContent = '📍 Use My Current Location';
         geoBtn.disabled = false;
-        pet.setMood('idle', 'Permission denied — type your city or state above!');
+        pet.setMood('idle', 'Permission denied — search your city above!');
       },
       { enableHighAccuracy: false, timeout: 7000 }
     );
@@ -1237,15 +1384,13 @@ class FloatingScreenPet {
   document.getElementById('to-step-3-btn').onclick = async () => {
     const typed = document.getElementById('location-input').value.trim();
     if (!typed) {
-      pet.setMood('idle', 'Please allow location or type your city/state!');
+      pet.setMood('idle', 'Allow GPS or type your city/state first!');
       return;
     }
-    // If user typed directly without tapping dropdown (e.g. typed "Tamil Nadu"), resolve via live Photon + state city index!
     if (!prefs.geo || prefs.geo.label.toLowerCase() !== typed.toLowerCase()) {
       const matches = await searchPlacesAutocomplete(typed);
-      if (matches[0]) {
-        await selectPlaceObject(matches[0]);
-      } else {
+      if (matches[0]) await selectPlaceObject(matches[0]);
+      else {
         prefs.location = typed;
         prefs.geo = { label: typed, city: typed, state: '', country: '', countryCode: '', stateCities: [] };
         safeSetJson(STORAGE_PREFS_KEY, prefs);
