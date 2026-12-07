@@ -861,7 +861,7 @@ export class BottomDock {
 
   _build() {
     this.zone = document.createElement('div');
-    this.zone.className = 'pawply-hover-zone';
+    this.zone.className = 'pawply-hover-zone open';
 
     this.shell = document.createElement('div');
     this.shell.className = 'pawply-dock-shell';
@@ -1008,6 +1008,10 @@ export class BottomDock {
 
   scheduleHide() {
     clearTimeout(this.hideTimer);
+    if (this.overlay?.settings?.dockOpen !== false) {
+      this.zone.classList.add('open');
+      return;
+    }
     if (this.hovering || this.activePanel || this.studioOpen) return;
     this.hideTimer = setTimeout(() => {
       if (!this.hovering && !this.activePanel && !this.studioOpen) {
@@ -1154,6 +1158,7 @@ export class BottomDock {
 
   setVisible(vis) {
     this.zone.style.display = vis ? 'flex' : 'none';
+    if (vis) this.zone.classList.add('open');
     this.handle.style.display = vis ? 'flex' : 'none';
   }
 
