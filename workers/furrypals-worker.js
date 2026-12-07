@@ -1,7 +1,10 @@
-// FurryPals $0 Serverless Backend (Cloudflare Worker + D1 + Adzuna + Resend)
+// FurryPals $0 Serverless Backend (Cloudflare Worker + D1 + Adzuna + Resend + Tier 2 HTTP Submitter)
 // 1. Proxies Adzuna Free API across any city/state (incl. Kerala, Kolkata, London) & all industries, cached 6h in D1.
 // 2. Sends genuine recruiter/startup applications via Resend from YOUR domain (From: Candidate via apply@furrypals.xyz, Reply-To: candidate email) with PDF attachment.
-// 3. Enforces uncheatable 5-free -> Rs. 25 pack quota inside Cloudflare D1.
+// 3. Tier 2 Zero-Browser HTTP POST submitter (/api/apply-http) for CAPTCHA-free server-rendered ATS forms.
+// 4. Enforces uncheatable 5-free -> Rs. 25 pack quota inside Cloudflare D1.
+
+import { tryDirectHttpSubmit } from '../runner/http-submitter.mjs';
 
 const FREE_LIMIT = 5;
 const PACK_100_CREDITS = 100;
@@ -237,6 +240,27 @@ export default {
         ).bind(key, company || 'Company', jobTitle, 'resend_email', new Date().toISOString()).run();
       }
       return jsonResp({ ok: true, id: sendData.id }, 200, env);
+    }
+
+    // 3b. Tier 2 Zero-Browser Direct HTTP Form Submitter (<500ms, 0 Chromium RAM, refuses CAPTCHA sites)
+    if (request.method === 'POST' && path === '/api/apply-http') {
+      const body = await request.json().catch(() => ({}));
+      const result = await tryDirectHttpSubmit({
+        applyUrl: body.applyUrl,
+        profile: body.profile || {},
+        prefs: body.prefs || {},
+        savedPdf: body.savedPdf || null,
+        coverPitch: body.coverPitch || '',
+        mappedAnswers: body.mappedAnswers || [],
+        allowLocalTest: env.ALLOW_LOCAL_TEST === '1'
+      });
+      if (result?.ok && result.verifiedSubmitted && env.DB) {
+        const key = await getAccountKey(request, body.profile?.email || '');
+        await env.DB.prepare(
+          'INSERT INTO applications_log (account_key, company, title, channel, created_at) VALUES (?, ?, ?, ?, ?)'
+        ).bind(key, body.company || 'Company', body.title || 'Role', 'http_direct', new Date().toISOString()).run();
+      }
+      return jsonResp(result, 200, env);
     }
 
     // 4. Razorpay Payment Verification Stub -> Credits +100 into D1

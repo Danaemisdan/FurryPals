@@ -16,7 +16,7 @@ Runs headless Chromium (`390×680` mobile viewport) with built-in FIFO concurren
    app_port: 7860
    ---
    ```
-3. Push `runner/Dockerfile`, `runner/package.json`, and `runner/server.mjs`.
+3. Push `runner/Dockerfile`, `runner/package.json`, `runner/server.mjs`, and `runner/http-submitter.mjs`.
 4. Your WSS endpoint is **`wss://<your-username>-<space-name>.hf.space`**.
 
 ---

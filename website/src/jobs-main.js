@@ -24,6 +24,7 @@ import {
   getConfiguredRunnerUrl,
   selectBestRunnerUrl,
   dispatchResendEmailApply,
+  dispatchHttpApply,
   inspectAndPrepareAtsPayload,
   scoreMobileJobPriority,
   doesJobMatchLocation,
@@ -1589,13 +1590,68 @@ class FloatingScreenPet {
     liveApplyModal.classList.add('open');
     anchorPetForCurrentStep();
 
+    const workerUrl = getConfiguredWorkerUrl();
+
+    // Tier 1: Direct Email Dispatch via Cloudflare Resend (<400ms, 0 browser RAM, 0 CAPTCHA)
+    if (packet.applyEmail && workerUrl) {
+      statusEl.textContent = `Tier 1 Direct Email → ${packet.applyEmail}...`;
+      const mailRes = await dispatchResendEmailApply({
+        workerUrl,
+        toEmail: packet.applyEmail,
+        candidateName: profile?.name || 'Candidate',
+        candidateEmail: profile?.email || '',
+        candidatePhone: profile?.phone || '',
+        jobTitle: job.title,
+        company: job.company,
+        jobId: job.id,
+        coverNote: packet.coverPitch,
+        resumePdf: savedPdf
+      });
+      if (mailRes.ok) {
+        statusEl.style.color = '#059669';
+        statusEl.textContent = `Emailed ${packet.applyEmail} (+ CC to your inbox) ✓`;
+        pet.spawnHeart(2);
+        pet.setMood('celebrate', `Sent real mail to ${job.company}! ✓`);
+        await new Promise((r) => setTimeout(r, 600));
+        return { ok: true, verifiedSubmitted: true, status: 'submitted_verified', channel: 'email_direct' };
+      }
+    }
+
+    // Tier 2: Direct Zero-Browser HTTP Form POST (if Cloudflare Worker configured; runner WS also checks locally before launching Chromium)
+    if (workerUrl && prefilledUrl && prefilledUrl !== '#') {
+      statusEl.textContent = `Tier 2 Instant HTTP Submit → ${job.company}...`;
+      const httpRes = await dispatchHttpApply({
+        endpointUrl: `${workerUrl}/api/apply-http`,
+        applyUrl: prefilledUrl,
+        company: job.company,
+        title: job.title,
+        profile,
+        prefs,
+        savedPdf,
+        coverPitch: packet.coverPitch,
+        mappedAnswers: packet.mappedAnswers
+      });
+      if (httpRes?.verifiedSubmitted) {
+        statusEl.style.color = '#059669';
+        statusEl.textContent = `Direct HTTP verified on ${job.company} (${httpRes.filledCount || packet.fieldCount} fields) ✓`;
+        pet.spawnHeart(3);
+        pet.setMood('celebrate', `Fast HTTP applied to ${job.company}! ✓`);
+        await new Promise((r) => setTimeout(r, 550));
+        return { ok: true, verifiedSubmitted: true, status: 'submitted_verified', channel: 'http_direct' };
+      }
+    }
+
+    // Tier 3: Fast-Queue Playwright Live Runner across Oracle + HF pool
     const runnerUrl = await selectBestRunnerUrl();
     if (runnerUrl && prefilledUrl && prefilledUrl !== '#') {
       const fieldsContainerBox = document.getElementById('live-apply-fields');
       if (fieldsContainerBox) fieldsContainerBox.textContent = '';
       const runnerRes = await runLivePlaywrightSession(runnerUrl, job, packet, prefilledUrl, statusEl, true);
       if (runnerRes?.verifiedSubmitted) {
-        return { ok: true, verifiedSubmitted: true, status: 'submitted_verified' };
+        return { ok: true, verifiedSubmitted: true, status: 'submitted_verified', channel: runnerRes.channel || 'playwright_runner' };
+      }
+      if (runnerRes?.status === 'captcha_skipped') {
+        return { ok: false, verifiedSubmitted: false, status: 'captcha_skipped' };
       }
       if (runnerRes?.status === 'verification_failed') {
         statusEl.style.color = '#dc2626';
@@ -1642,31 +1698,6 @@ class FloatingScreenPet {
       await new Promise((r) => setTimeout(r, 560));
       item.div.classList.remove('filling');
       item.div.classList.add('filled');
-    }
-
-    const workerUrl = getConfiguredWorkerUrl();
-    if (packet.applyEmail && workerUrl) {
-      statusEl.textContent = `Sending application via apply@furrypals.xyz → ${packet.applyEmail}...`;
-      const mailRes = await dispatchResendEmailApply({
-        workerUrl,
-        toEmail: packet.applyEmail,
-        candidateName: profile?.name || 'Candidate',
-        candidateEmail: profile?.email || '',
-        candidatePhone: profile?.phone || '',
-        jobTitle: job.title,
-        company: job.company,
-        jobId: job.id,
-        coverNote: packet.coverPitch,
-        resumePdf: savedPdf
-      });
-      if (mailRes.ok) {
-        statusEl.style.color = '#059669';
-        statusEl.textContent = `Emailed ${packet.applyEmail} (+ CC to your inbox) ✓`;
-        pet.spawnHeart(2);
-        pet.setMood('celebrate', `Sent real mail to ${job.company}! ✓`);
-        await new Promise((r) => setTimeout(r, 980));
-        return { ok: true, verifiedSubmitted: true, status: 'submitted_verified' };
-      }
     }
 
     if (window.PawplyNativeBridge?.isNative?.() && prefilledUrl && prefilledUrl !== '#') {

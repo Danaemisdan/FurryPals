@@ -545,6 +545,34 @@ export async function fetchWorkerJobs({ query = '', location = '', country = '',
   return Array.isArray(data?.jobs) ? data.jobs : [];
 }
 
+async function postJsonWithTimeout(url, body, timeoutMs = 9500) {
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      signal: ctrl?.signal,
+      body: JSON.stringify(body)
+    });
+    const payload = await res.json().catch(() => ({}));
+    return { httpOk: res.ok, ...payload };
+  } catch (err) {
+    return { httpOk: false, ok: false, error: String(err?.message || err) };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function serializeSavedPdf(resumePdf) {
+  if (!(resumePdf?.base64 || resumePdf?.dataUrl)) return null;
+  return {
+    fileName: resumePdf.fileName || 'resume.pdf',
+    mimeType: resumePdf.mimeType || 'application/pdf',
+    base64: resumePdf.base64 || String(resumePdf.dataUrl).split(',')[1] || ''
+  };
+}
+
 export async function dispatchResendEmailApply({
   workerUrl = getConfiguredWorkerUrl(),
   toEmail,
@@ -560,36 +588,45 @@ export async function dispatchResendEmailApply({
   if (!workerUrl || !toEmail) {
     return { ok: false, skipped: true, reason: !workerUrl ? 'NO_WORKER_URL' : 'NO_RECRUITER_EMAIL' };
   }
-  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = ctrl ? setTimeout(() => ctrl.abort(), 9000) : null;
-  try {
-    const res = await fetch(`${workerUrl}/api/apply-email`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      signal: ctrl?.signal,
-      body: JSON.stringify({
-        toEmail,
-        candidateName,
-        candidateEmail,
-        candidatePhone,
-        jobTitle,
-        company,
-        jobId,
-        coverNote,
-        resumePdf: (resumePdf?.base64 || resumePdf?.dataUrl) ? {
-          fileName: resumePdf.fileName || 'resume.pdf',
-          mimeType: resumePdf.mimeType || 'application/pdf',
-          base64: resumePdf.base64 || String(resumePdf.dataUrl).split(',')[1] || ''
-        } : null
-      })
-    });
-    const payload = await res.json().catch(() => ({}));
-    return { ok: Boolean(res.ok && payload?.ok), ...payload };
-  } catch (err) {
-    return { ok: false, error: String(err?.message || err) };
-  } finally {
-    if (timer) clearTimeout(timer);
+  const res = await postJsonWithTimeout(`${workerUrl}/api/apply-email`, {
+    toEmail,
+    candidateName,
+    candidateEmail,
+    candidatePhone,
+    jobTitle,
+    company,
+    jobId,
+    coverNote,
+    resumePdf: serializeSavedPdf(resumePdf)
+  }, 9000);
+  return { ...res, ok: Boolean(res.httpOk && res.ok) };
+}
+
+export async function dispatchHttpApply({
+  endpointUrl,
+  applyUrl,
+  company,
+  title,
+  profile,
+  prefs,
+  savedPdf,
+  coverPitch,
+  mappedAnswers
+} = {}) {
+  if (!endpointUrl || !applyUrl || applyUrl === '#') {
+    return { supported: false, ok: false, reason: 'NO_ENDPOINT_OR_URL' };
   }
+  const res = await postJsonWithTimeout(endpointUrl, {
+    applyUrl,
+    company,
+    title,
+    profile,
+    prefs,
+    savedPdf: serializeSavedPdf(savedPdf),
+    coverPitch,
+    mappedAnswers
+  }, 11000);
+  return { ...res, ok: Boolean(res.httpOk && res.ok && res.verifiedSubmitted) };
 }
 
 export async function fetchDynamicQueryJobs({ query = '', location = '', country = '', workerUrl = getConfiguredWorkerUrl() } = {}) {
@@ -901,6 +938,14 @@ export function scoreMobileJobPriority(job, profile, prefs = {}) {
     score -= 52;
   }
 
+  // Tier 1 Fast-Path preference: jobs with a direct application email submit in <400ms with 0 CAPTCHA
+  const hasDirectMail = /^mailto:/i.test(String(job.applyUrl || '')) ||
+    /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(String(job.description || ''));
+  if (hasDirectMail && !geo.foreignLocked) {
+    score += 6;
+    if (!reasons.includes('Direct email')) reasons.push('Direct email');
+  }
+
   const maxCap = geo.exact ? 99 : (geo.country || geo.globalRemote ? 93 : 78);
   const finalScore = Math.max(12, Math.min(maxCap, Math.round(score)));
   return {
@@ -966,8 +1011,9 @@ export async function inspectAndPrepareAtsPayload(job, profile = {}, prefs = {})
   }
 
   const mappedAnswers = mapProfileToAtsQuestions(profile, questions, prefs);
+  const mailFromUrl = /^mailto:([^\s?]+)/i.exec(String(job.applyUrl || '').trim())?.[1] || null;
   const mailMatch = String(job.description || '').match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
-  const applyEmail = mailMatch ? mailMatch[0] : null;
+  const applyEmail = mailFromUrl || (mailMatch ? mailMatch[0] : null);
 
   if (applyEmail) {
     requiresHumanVerify = false;

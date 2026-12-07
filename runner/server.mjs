@@ -14,6 +14,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import { WebSocketServer } from 'ws';
 import { chromium } from 'playwright-core';
+import { isSafeTargetUrl, resolveFieldValue, tryDirectHttpSubmit } from './http-submitter.mjs';
 
 const PORT = Number(process.env.PORT || 7860);
 const MAX_CONCURRENT = Math.max(1, Number(process.env.MAX_CONCURRENT || 12));
@@ -70,22 +71,6 @@ function findExecutablePath() {
   return undefined; // Uses Playwright's downloaded Chromium in Docker/Linux
 }
 
-function isSafeTargetUrl(rawUrl) {
-  try {
-    const u = new URL(rawUrl);
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
-    const host = u.hostname.toLowerCase();
-    if (!ALLOW_LOCAL_TEST) {
-      if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host.startsWith('169.254.') || host.startsWith('10.') || /^192\.168\./.test(host)) {
-        return false;
-      }
-    }
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 let sharedBrowser = null;
 async function getBrowser() {
   if (sharedBrowser && sharedBrowser.isConnected()) return sharedBrowser;
@@ -98,37 +83,15 @@ async function getBrowser() {
   return sharedBrowser;
 }
 
-function resolveFieldValue(hint, tagName, type, { profile, prefs, coverPitch, mappedAnswers }) {
-  const cleanHint = String(hint || '').toLowerCase();
-  if (!cleanHint) return null;
-
-  if (/\bfirst[\s_-]*name\b/.test(cleanHint)) return profile.firstName || profile.name?.split(' ')[0] || null;
-  if (/\blast[\s_-]*name\b/.test(cleanHint)) return profile.lastName || profile.name?.split(' ').slice(1).join(' ') || null;
-  if (/\bfull[\s_-]*name\b|^name\b/.test(cleanHint)) return profile.name || null;
-  if (/\bemail\b/.test(cleanHint) || type === 'email') return profile.email || null;
-  if (/\bphone|mobile|tel\b/.test(cleanHint) || type === 'tel') return profile.phone || null;
-  if (/\blinkedin\b/.test(cleanHint)) return profile.linkedin || null;
-  if (/\bgithub|gitlab\b/.test(cleanHint)) return profile.github || null;
-  if (/\bportfolio|website|personal[\s_-]*site|url\b/.test(cleanHint)) return profile.portfolio || profile.linkedin || null;
-  if (/\bauthori[sz]ed|eligible|legally\s+permitted\b/.test(cleanHint)) return 'Yes';
-  if (/\bsponsor|visa\b/.test(cleanHint)) return 'No';
-  if (/\bhow\s+did\s+you\s+hear\b/.test(cleanHint)) return 'Company Careers Page / FurryPals';
-  if (/\b(location|city|where\s+are\s+you\s+based)\b/.test(cleanHint)) return prefs.location || null;
-  if (/\byears?\b/.test(cleanHint)) return String(profile.yearsExp ?? 2);
-  if (tagName === 'TEXTAREA' && /\bwhy|cover|note|about|summary|additional\b/.test(cleanHint)) return coverPitch || null;
-
-  if (Array.isArray(mappedAnswers)) {
-    const matched = mappedAnswers.find((m) => {
-      const ml = String(m.label || m.name || '').toLowerCase();
-      return ml && (cleanHint.includes(ml.slice(0, 24)) || ml.includes(cleanHint.slice(0, 24)));
-    });
-    if (matched?.answer && matched.answer !== '—') return String(matched.answer);
-  }
-  return null;
-}
-
-const server = http.createServer((req, res) => {
+const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', ALLOWED_ORIGIN);
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
   if (req.url === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({
@@ -138,6 +101,27 @@ const server = http.createServer((req, res) => {
       queuedSessions: sessionWaitQueue.length,
       maxConcurrent: MAX_CONCURRENT
     }));
+    return;
+  }
+  if (req.method === 'POST' && req.url === '/apply-http') {
+    let rawBody = '';
+    for await (const chunk of req) {
+      rawBody += chunk;
+      if (rawBody.length > 6_000_000) {
+        res.writeHead(413, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'Payload too large' }));
+        return;
+      }
+    }
+    try {
+      const payload = JSON.parse(rawBody || '{}');
+      const result = await tryDirectHttpSubmit({ ...payload, allowLocalTest: ALLOW_LOCAL_TEST });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(result));
+    } catch (err) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ supported: false, error: String(err?.message || err) }));
+    }
     return;
   }
   res.writeHead(200, { 'Content-Type': 'text/plain' });
@@ -230,12 +214,32 @@ wss.on('connection', (ws) => {
     }
 
     if (msg.type !== 'RUN_JOB') return;
-    if (!isSafeTargetUrl(msg.applyUrl)) {
+    if (!isSafeTargetUrl(msg.applyUrl, ALLOW_LOCAL_TEST)) {
       sendJson({ type: 'JOB_ERROR', message: 'Target URL is not a valid public http(s) job link.' });
       return;
     }
 
     aborted = false;
+
+    // Tier 2 Fast-Path: Attempt direct zero-browser multipart HTTP POST BEFORE consuming any Chromium slot
+    if (!msg.forceBrowser && msg.autoSubmit !== false) {
+      sendJson({ type: 'STATUS', step: 'http_check', text: `Trying Tier 2 instant HTTP submit on ${msg.company || 'ATS'}...` });
+      const httpRes = await tryDirectHttpSubmit({
+        applyUrl: msg.applyUrl,
+        profile: msg.profile || {},
+        prefs: msg.prefs || {},
+        savedPdf: msg.savedPdf || null,
+        coverPitch: msg.coverPitch || '',
+        mappedAnswers: msg.mappedAnswers || [],
+        allowLocalTest: ALLOW_LOCAL_TEST
+      });
+      if (aborted) return;
+      if (httpRes?.ok && httpRes.verifiedSubmitted) {
+        sendJson({ type: 'JOB_RESULT', ...httpRes });
+        return;
+      }
+    }
+
     const slotReq = acquireSessionSlot((qPos) => {
       sendJson({ type: 'STATUS', step: 'queued', text: `In live queue (#${qPos}) — starting as soon as slot frees...` });
     });

@@ -122395,6 +122395,32 @@ ${xrefOffset}
     const data = await fetchJson(u.toString(), 4800);
     return Array.isArray(data?.jobs) ? data.jobs : [];
   }
+  async function postJsonWithTimeout(url, body, timeoutMs = 9500) {
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        signal: ctrl?.signal,
+        body: JSON.stringify(body)
+      });
+      const payload = await res.json().catch(() => ({}));
+      return { httpOk: res.ok, ...payload };
+    } catch (err) {
+      return { httpOk: false, ok: false, error: String(err?.message || err) };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+  function serializeSavedPdf(resumePdf) {
+    if (!(resumePdf?.base64 || resumePdf?.dataUrl)) return null;
+    return {
+      fileName: resumePdf.fileName || "resume.pdf",
+      mimeType: resumePdf.mimeType || "application/pdf",
+      base64: resumePdf.base64 || String(resumePdf.dataUrl).split(",")[1] || ""
+    };
+  }
   async function dispatchResendEmailApply({
     workerUrl = getConfiguredWorkerUrl(),
     toEmail,
@@ -122410,36 +122436,44 @@ ${xrefOffset}
     if (!workerUrl || !toEmail) {
       return { ok: false, skipped: true, reason: !workerUrl ? "NO_WORKER_URL" : "NO_RECRUITER_EMAIL" };
     }
-    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const timer = ctrl ? setTimeout(() => ctrl.abort(), 9e3) : null;
-    try {
-      const res = await fetch(`${workerUrl}/api/apply-email`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        signal: ctrl?.signal,
-        body: JSON.stringify({
-          toEmail,
-          candidateName,
-          candidateEmail,
-          candidatePhone,
-          jobTitle,
-          company,
-          jobId,
-          coverNote,
-          resumePdf: resumePdf?.base64 || resumePdf?.dataUrl ? {
-            fileName: resumePdf.fileName || "resume.pdf",
-            mimeType: resumePdf.mimeType || "application/pdf",
-            base64: resumePdf.base64 || String(resumePdf.dataUrl).split(",")[1] || ""
-          } : null
-        })
-      });
-      const payload = await res.json().catch(() => ({}));
-      return { ok: Boolean(res.ok && payload?.ok), ...payload };
-    } catch (err) {
-      return { ok: false, error: String(err?.message || err) };
-    } finally {
-      if (timer) clearTimeout(timer);
+    const res = await postJsonWithTimeout(`${workerUrl}/api/apply-email`, {
+      toEmail,
+      candidateName,
+      candidateEmail,
+      candidatePhone,
+      jobTitle,
+      company,
+      jobId,
+      coverNote,
+      resumePdf: serializeSavedPdf(resumePdf)
+    }, 9e3);
+    return { ...res, ok: Boolean(res.httpOk && res.ok) };
+  }
+  async function dispatchHttpApply({
+    endpointUrl,
+    applyUrl,
+    company,
+    title,
+    profile,
+    prefs,
+    savedPdf,
+    coverPitch,
+    mappedAnswers
+  } = {}) {
+    if (!endpointUrl || !applyUrl || applyUrl === "#") {
+      return { supported: false, ok: false, reason: "NO_ENDPOINT_OR_URL" };
     }
+    const res = await postJsonWithTimeout(endpointUrl, {
+      applyUrl,
+      company,
+      title,
+      profile,
+      prefs,
+      savedPdf: serializeSavedPdf(savedPdf),
+      coverPitch,
+      mappedAnswers
+    }, 11e3);
+    return { ...res, ok: Boolean(res.httpOk && res.ok && res.verifiedSubmitted) };
   }
   async function fetchDynamicQueryJobs({ query = "", location = "", country = "", workerUrl = getConfiguredWorkerUrl() } = {}) {
     const cleanQuery = String(query || "").trim().split(/\s+/).slice(0, 3).join(" ");
@@ -122702,6 +122736,11 @@ ${xrefOffset}
     if (resumeIsPureTech && !wantsBusinessRole && NON_TECH_TITLE_RE.test(job.title || "")) {
       score -= 52;
     }
+    const hasDirectMail = /^mailto:/i.test(String(job.applyUrl || "")) || /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(String(job.description || ""));
+    if (hasDirectMail && !geo.foreignLocked) {
+      score += 6;
+      if (!reasons.includes("Direct email")) reasons.push("Direct email");
+    }
     const maxCap = geo.exact ? 99 : geo.country || geo.globalRemote ? 93 : 78;
     const finalScore = Math.max(12, Math.min(maxCap, Math.round(score)));
     return {
@@ -122759,8 +122798,9 @@ ${xrefOffset}
       if (!atsNotes) atsNotes = "Mapped standard ATS application profile fields cleanly.";
     }
     const mappedAnswers = mapProfileToAtsQuestions(profile, questions, prefs);
+    const mailFromUrl = /^mailto:([^\s?]+)/i.exec(String(job.applyUrl || "").trim())?.[1] || null;
     const mailMatch = String(job.description || "").match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
-    const applyEmail = mailMatch ? mailMatch[0] : null;
+    const applyEmail = mailFromUrl || (mailMatch ? mailMatch[0] : null);
     if (applyEmail) {
       requiresHumanVerify = false;
       atsNotes = `Direct recruiter email spotted (${applyEmail}) + pre-filled cover note ready.`;
@@ -124200,13 +124240,62 @@ ${xrefOffset}
       statusEl.textContent = `Inspecting ${job.company} ATS fields...`;
       liveApplyModal.classList.add("open");
       anchorPetForCurrentStep();
+      const workerUrl = getConfiguredWorkerUrl();
+      if (packet.applyEmail && workerUrl) {
+        statusEl.textContent = `Tier 1 Direct Email \u2192 ${packet.applyEmail}...`;
+        const mailRes = await dispatchResendEmailApply({
+          workerUrl,
+          toEmail: packet.applyEmail,
+          candidateName: profile?.name || "Candidate",
+          candidateEmail: profile?.email || "",
+          candidatePhone: profile?.phone || "",
+          jobTitle: job.title,
+          company: job.company,
+          jobId: job.id,
+          coverNote: packet.coverPitch,
+          resumePdf: savedPdf
+        });
+        if (mailRes.ok) {
+          statusEl.style.color = "#059669";
+          statusEl.textContent = `Emailed ${packet.applyEmail} (+ CC to your inbox) \u2713`;
+          pet.spawnHeart(2);
+          pet.setMood("celebrate", `Sent real mail to ${job.company}! \u2713`);
+          await new Promise((r) => setTimeout(r, 600));
+          return { ok: true, verifiedSubmitted: true, status: "submitted_verified", channel: "email_direct" };
+        }
+      }
+      if (workerUrl && prefilledUrl && prefilledUrl !== "#") {
+        statusEl.textContent = `Tier 2 Instant HTTP Submit \u2192 ${job.company}...`;
+        const httpRes = await dispatchHttpApply({
+          endpointUrl: `${workerUrl}/api/apply-http`,
+          applyUrl: prefilledUrl,
+          company: job.company,
+          title: job.title,
+          profile,
+          prefs,
+          savedPdf,
+          coverPitch: packet.coverPitch,
+          mappedAnswers: packet.mappedAnswers
+        });
+        if (httpRes?.verifiedSubmitted) {
+          statusEl.style.color = "#059669";
+          statusEl.textContent = `Direct HTTP verified on ${job.company} (${httpRes.filledCount || packet.fieldCount} fields) \u2713`;
+          pet.spawnHeart(3);
+          pet.setMood("celebrate", `Fast HTTP applied to ${job.company}! \u2713`);
+          await new Promise((r) => setTimeout(r, 550));
+          return { ok: true, verifiedSubmitted: true, status: "submitted_verified", channel: "http_direct" };
+        }
+      }
       const runnerUrl = await selectBestRunnerUrl();
       if (runnerUrl && prefilledUrl && prefilledUrl !== "#") {
         const fieldsContainerBox = document.getElementById("live-apply-fields");
         if (fieldsContainerBox) fieldsContainerBox.textContent = "";
         const runnerRes = await runLivePlaywrightSession(runnerUrl, job, packet, prefilledUrl, statusEl, true);
         if (runnerRes?.verifiedSubmitted) {
-          return { ok: true, verifiedSubmitted: true, status: "submitted_verified" };
+          return { ok: true, verifiedSubmitted: true, status: "submitted_verified", channel: runnerRes.channel || "playwright_runner" };
+        }
+        if (runnerRes?.status === "captcha_skipped") {
+          return { ok: false, verifiedSubmitted: false, status: "captcha_skipped" };
         }
         if (runnerRes?.status === "verification_failed") {
           statusEl.style.color = "#dc2626";
@@ -124247,30 +124336,6 @@ ${xrefOffset}
         await new Promise((r) => setTimeout(r, 560));
         item.div.classList.remove("filling");
         item.div.classList.add("filled");
-      }
-      const workerUrl = getConfiguredWorkerUrl();
-      if (packet.applyEmail && workerUrl) {
-        statusEl.textContent = `Sending application via apply@furrypals.xyz \u2192 ${packet.applyEmail}...`;
-        const mailRes = await dispatchResendEmailApply({
-          workerUrl,
-          toEmail: packet.applyEmail,
-          candidateName: profile?.name || "Candidate",
-          candidateEmail: profile?.email || "",
-          candidatePhone: profile?.phone || "",
-          jobTitle: job.title,
-          company: job.company,
-          jobId: job.id,
-          coverNote: packet.coverPitch,
-          resumePdf: savedPdf
-        });
-        if (mailRes.ok) {
-          statusEl.style.color = "#059669";
-          statusEl.textContent = `Emailed ${packet.applyEmail} (+ CC to your inbox) \u2713`;
-          pet.spawnHeart(2);
-          pet.setMood("celebrate", `Sent real mail to ${job.company}! \u2713`);
-          await new Promise((r) => setTimeout(r, 980));
-          return { ok: true, verifiedSubmitted: true, status: "submitted_verified" };
-        }
       }
       if (window.PawplyNativeBridge?.isNative?.() && prefilledUrl && prefilledUrl !== "#") {
         statusEl.textContent = `Opening real ${job.company} portal in mobile WebView...`;
