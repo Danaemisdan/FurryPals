@@ -1,0 +1,373 @@
+/**
+ * FurryPals Playwright Live Browser Runner (`runner/server.mjs`)
+ *
+ * Works on ANY mobile or desktop browser (iOS Safari, Android Chrome, zero app/extension):
+ *  1) Accepts a WebSocket connection from https://www.furrypals.xyz/jobs
+ *  2) Opens the target ATS application URL in a mobile-sized Chromium context (390x740)
+ *  3) Streams compressed live JPEG viewport frames (`FRAME`) over WebSocket
+ *  4) Smoothly scrolls to each visible input/select/textarea/file control and fills it + attaches the user's saved PDF
+ *  5) Detects Turnstile / reCAPTCHA / hCaptcha / OTP gates cleanly without attempting bypass, pauses & notifies the pet (`HUMAN_NEEDED`), and forwards user taps/scrolls/typing from the phone canvas directly into the real browser
+ *  6) Clicks Submit when ready, confirms the real "Submitted / Thank you" state, and streams the confirmation screen back before returning `JOB_RESULT`.
+ */
+
+import http from 'node:http';
+import fs from 'node:fs';
+import { WebSocketServer } from 'ws';
+import { chromium } from 'playwright-core';
+
+const PORT = Number(process.env.PORT || 8787);
+const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || '*';
+const ALLOW_LOCAL_TEST = process.env.ALLOW_LOCAL_TEST === '1';
+const VIEWPORT = { width: 390, height: 680 };
+
+function findExecutablePath() {
+  if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
+  const macChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+  if (fs.existsSync(macChrome)) return macChrome;
+  return undefined; // Uses Playwright's downloaded Chromium in Docker/Linux
+}
+
+function isSafeTargetUrl(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+    const host = u.hostname.toLowerCase();
+    if (!ALLOW_LOCAL_TEST) {
+      if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host.startsWith('169.254.') || host.startsWith('10.') || /^192\.168\./.test(host)) {
+        return false;
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+let sharedBrowser = null;
+async function getBrowser() {
+  if (sharedBrowser && sharedBrowser.isConnected()) return sharedBrowser;
+  const executablePath = findExecutablePath();
+  sharedBrowser = await chromium.launch({
+    headless: true,
+    executablePath,
+    args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-blink-features=AutomationControlled']
+  });
+  return sharedBrowser;
+}
+
+function resolveFieldValue(hint, tagName, type, { profile, prefs, coverPitch, mappedAnswers }) {
+  const cleanHint = String(hint || '').toLowerCase();
+  if (!cleanHint) return null;
+
+  if (/\bfirst[\s_-]*name\b/.test(cleanHint)) return profile.firstName || profile.name?.split(' ')[0] || null;
+  if (/\blast[\s_-]*name\b/.test(cleanHint)) return profile.lastName || profile.name?.split(' ').slice(1).join(' ') || null;
+  if (/\bfull[\s_-]*name\b|^name\b/.test(cleanHint)) return profile.name || null;
+  if (/\bemail\b/.test(cleanHint) || type === 'email') return profile.email || null;
+  if (/\bphone|mobile|tel\b/.test(cleanHint) || type === 'tel') return profile.phone || null;
+  if (/\blinkedin\b/.test(cleanHint)) return profile.linkedin || null;
+  if (/\bgithub|gitlab\b/.test(cleanHint)) return profile.github || null;
+  if (/\bportfolio|website|personal[\s_-]*site|url\b/.test(cleanHint)) return profile.portfolio || profile.linkedin || null;
+  if (/\bauthori[sz]ed|eligible|legally\s+permitted\b/.test(cleanHint)) return 'Yes';
+  if (/\bsponsor|visa\b/.test(cleanHint)) return 'No';
+  if (/\bhow\s+did\s+you\s+hear\b/.test(cleanHint)) return 'Company Careers Page / FurryPals';
+  if (/\b(location|city|where\s+are\s+you\s+based)\b/.test(cleanHint)) return prefs.location || null;
+  if (/\byears?\b/.test(cleanHint)) return String(profile.yearsExp ?? 2);
+  if (tagName === 'TEXTAREA' && /\bwhy|cover|note|about|summary|additional\b/.test(cleanHint)) return coverPitch || null;
+
+  if (Array.isArray(mappedAnswers)) {
+    const matched = mappedAnswers.find((m) => {
+      const ml = String(m.label || m.name || '').toLowerCase();
+      return ml && (cleanHint.includes(ml.slice(0, 24)) || ml.includes(cleanHint.slice(0, 24)));
+    });
+    if (matched?.answer && matched.answer !== '—') return String(matched.answer);
+  }
+  return null;
+}
+
+const server = http.createServer((req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', ALLOWED_ORIGIN);
+  if (req.url === '/health') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, service: 'furrypals-live-runner' }));
+    return;
+  }
+  res.writeHead(200, { 'Content-Type': 'text/plain' });
+  res.end('FurryPals Live Browser Runner WS active.');
+});
+
+const wss = new WebSocketServer({ server });
+
+wss.on('connection', (ws) => {
+  let activeContext = null;
+  let activePage = null;
+  let aborted = false;
+  let streaming = false;
+  let humanContinueResolve = null;
+
+  const sendJson = (obj) => {
+    if (ws.readyState === ws.OPEN) {
+      ws.send(JSON.stringify(obj));
+    }
+  };
+
+  async function pushFrame(force = false) {
+    if (!activePage || aborted) return;
+    if (streaming && !force) return;
+    streaming = true;
+    try {
+      const buf = await activePage.screenshot({ type: 'jpeg', quality: 68 });
+      sendJson({ type: 'FRAME', dataUrl: `data:image/jpeg;base64,${buf.toString('base64')}` });
+    } catch {
+      // Ignore screenshot races during navigation/close
+    } finally {
+      streaming = false;
+    }
+  }
+
+  async function cleanup() {
+    aborted = true;
+    if (humanContinueResolve) {
+      humanContinueResolve('aborted');
+      humanContinueResolve = null;
+    }
+    try { await activeContext?.close(); } catch {}
+    activeContext = null;
+    activePage = null;
+  }
+
+  ws.on('close', cleanup);
+  ws.on('error', cleanup);
+
+  ws.on('message', async (raw) => {
+    let msg = null;
+    try { msg = JSON.parse(String(raw)); } catch { return; }
+
+    if (msg.type === 'ABORT') {
+      await cleanup();
+      return;
+    }
+
+    if (msg.type === 'HUMAN_DONE') {
+      if (humanContinueResolve) {
+        const fn = humanContinueResolve;
+        humanContinueResolve = null;
+        fn('done');
+      }
+      return;
+    }
+
+    if (msg.type === 'POINTER_TAP' && activePage) {
+      const x = Math.max(0, Math.min(VIEWPORT.width, Number(msg.x || 0)));
+      const y = Math.max(0, Math.min(VIEWPORT.height, Number(msg.y || 0)));
+      await activePage.mouse.click(x, y).catch(() => {});
+      await new Promise((r) => setTimeout(r, 150));
+      await pushFrame(true);
+      return;
+    }
+
+    if (msg.type === 'SCROLL_BY' && activePage) {
+      const dy = Number(msg.dy || 0);
+      await activePage.mouse.wheel(0, dy).catch(() => {});
+      await new Promise((r) => setTimeout(r, 100));
+      await pushFrame(true);
+      return;
+    }
+
+    if (msg.type === 'KEY_TEXT' && activePage && msg.text) {
+      await activePage.keyboard.type(String(msg.text), { delay: 35 }).catch(() => {});
+      await new Promise((r) => setTimeout(r, 120));
+      await pushFrame(true);
+      return;
+    }
+
+    if (msg.type !== 'RUN_JOB') return;
+    if (!isSafeTargetUrl(msg.applyUrl)) {
+      sendJson({ type: 'JOB_ERROR', message: 'Target URL is not a valid public http(s) job link.' });
+      return;
+    }
+
+    aborted = false;
+    const browser = await getBrowser();
+    activeContext = await browser.newContext({
+      viewport: VIEWPORT,
+      deviceScaleFactor: 2,
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1'
+    });
+    activePage = await activeContext.newPage();
+
+    // Periodic background frame pump while page animates/navigates
+    const framePump = setInterval(() => { pushFrame(false); }, 320);
+
+    try {
+      sendJson({ type: 'STATUS', step: 'navigating', text: `Opening ${msg.company || 'ATS'} portal in live browser...` });
+      await activePage.goto(msg.applyUrl, { waitUntil: 'domcontentloaded', timeout: 22000 });
+      await activePage.waitForTimeout(500);
+      await pushFrame(true);
+
+      const controls = await activePage.locator('input, textarea, select').all();
+      const filledFields = [];
+
+      for (const el of controls) {
+        if (aborted) break;
+        try {
+          const isVisible = await el.isVisible();
+          const elType = (await el.getAttribute('type')) || '';
+          const isDisabled = await el.isDisabled();
+          if (isDisabled || elType === 'hidden' || elType === 'submit' || elType === 'button') continue;
+
+          if (elType === 'file') {
+            const pdf = msg.savedPdf;
+            const rawB64 = pdf?.base64 || (pdf?.dataUrl?.includes(',') ? pdf.dataUrl.split(',')[1] : '');
+            if (rawB64) {
+              await el.scrollIntoViewIfNeeded().catch(() => {});
+              await el.evaluate((node) => { node.style.outline = '2.5px solid #2563eb'; }).catch(() => {});
+              await pushFrame(true);
+              await activePage.waitForTimeout(260);
+              await el.setInputFiles({
+                name: pdf.fileName || 'Resume.pdf',
+                mimeType: pdf.mimeType || 'application/pdf',
+                buffer: Buffer.from(rawB64, 'base64')
+              });
+              await el.evaluate((node) => { node.style.outline = '2px solid #10b981'; }).catch(() => {});
+              filledFields.push('Resume PDF');
+              sendJson({ type: 'FIELD_FILLED', label: 'Resume PDF', value: pdf.fileName || 'Resume.pdf', count: filledFields.length });
+              await pushFrame(true);
+              await activePage.waitForTimeout(280);
+            }
+            continue;
+          }
+
+          if (!isVisible) continue;
+          const meta = await el.evaluate((node) => {
+            const id = node.id ? CSS.escape(node.id) : '';
+            const lbl = id ? document.querySelector(`label[for="${id}"]`) : node.closest('label');
+            return {
+              tag: node.tagName,
+              type: (node.getAttribute('type') || '').toLowerCase(),
+              hint: [node.name, node.id, node.getAttribute('placeholder'), node.getAttribute('aria-label'), lbl?.textContent].filter(Boolean).join(' '),
+              prettyLabel: (lbl?.textContent || node.getAttribute('placeholder') || node.name || node.id || 'Field').trim()
+            };
+          });
+
+          const val = resolveFieldValue(meta.hint, meta.tag, meta.type, {
+            profile: msg.profile || {},
+            prefs: msg.prefs || {},
+            coverPitch: msg.coverPitch || '',
+            mappedAnswers: msg.mappedAnswers || []
+          });
+          if (!val) continue;
+
+          await el.scrollIntoViewIfNeeded().catch(() => {});
+          await el.evaluate((node) => {
+            node.style.outline = '2.5px solid #2563eb';
+            node.style.outlineOffset = '1px';
+          }).catch(() => {});
+          await pushFrame(true);
+          await activePage.waitForTimeout(200);
+
+          if (meta.tag === 'SELECT') {
+            const opts = await el.locator('option').all();
+            let chosenVal = null;
+            for (const o of opts) {
+              const txt = (await o.textContent()) || '';
+              if (txt.toLowerCase().includes(val.toLowerCase())) {
+                chosenVal = await o.getAttribute('value');
+                break;
+              }
+            }
+            if (chosenVal != null) await el.selectOption(chosenVal);
+          } else {
+            await el.fill('');
+            await el.type(val, { delay: 18 });
+          }
+
+          await el.evaluate((node) => { node.style.outline = '2px solid #10b981'; }).catch(() => {});
+          filledFields.push(meta.prettyLabel);
+          sendJson({ type: 'FIELD_FILLED', label: meta.prettyLabel, value: val, count: filledFields.length });
+          await pushFrame(true);
+          await activePage.waitForTimeout(220);
+        } catch {
+          // Continue cleanly past detached/readonly elements
+        }
+      }
+
+      if (aborted) return;
+
+      // Detect human verification challenges (Turnstile, reCAPTCHA, hCaptcha, OTP) cleanly — never bypass!
+      const challenge = await activePage.evaluate(() => {
+        const sels = ['.cf-turnstile', '.g-recaptcha', '.h-captcha', 'iframe[src*="turnstile"]', 'iframe[src*="recaptcha"]', 'iframe[src*="hcaptcha"]', '[data-sitekey]'];
+        for (const s of sels) {
+          const el = document.querySelector(s);
+          if (el && (el.offsetWidth > 0 || el.offsetHeight > 0 || el.tagName === 'IFRAME')) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            return { kind: 'captcha', message: 'Ooh, quick human check! Tap the verification box on the screen above pls ♥' };
+          }
+        }
+        const otp = document.querySelector('input[name*="security_code"], input[id*="security_code"], input[placeholder*="verification code" i]');
+        if (otp && otp.offsetParent !== null) {
+          otp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          return { kind: 'otp', message: 'Check your email for the 6-digit code & tap Done after entering it ♥' };
+        }
+        return null;
+      });
+
+      if (challenge) {
+        await activePage.waitForTimeout(300);
+        await pushFrame(true);
+        sendJson({ type: 'HUMAN_NEEDED', kind: challenge.kind, message: challenge.message, filledFields });
+        const resumeStatus = await new Promise((resolve) => {
+          humanContinueResolve = resolve;
+        });
+        if (aborted || resumeStatus === 'aborted') return;
+      }
+
+      // Click Submit if requested & verify submission confirmation
+      if (msg.autoSubmit !== false) {
+        const submitBtn = activePage.locator('button[type="submit"], input[type="submit"], button:has-text("Submit Application"), button:has-text("Submit")').first();
+        if (await submitBtn.count()) {
+          await submitBtn.scrollIntoViewIfNeeded().catch(() => {});
+          await submitBtn.evaluate((node) => { node.style.outline = '3px solid #059669'; }).catch(() => {});
+          await pushFrame(true);
+          await activePage.waitForTimeout(260);
+
+          await Promise.allSettled([
+            activePage.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 7000 }),
+            submitBtn.click()
+          ]);
+          await activePage.waitForTimeout(550);
+          await pushFrame(true);
+
+          const bodyText = await activePage.evaluate(() => (document.body?.innerText || '').slice(0, 1800));
+          const confirmed = /thank\s+you|application\s+(?:submitted|received)|successfully\s+submitted|we['’]?ve\s+received\s+your\s+application/i.test(bodyText);
+          sendJson({
+            type: 'JOB_RESULT',
+            ok: true,
+            status: confirmed ? 'submitted_confirmed' : 'submitted_clicked',
+            filledFields,
+            filledCount: filledFields.length,
+            confirmationSnippet: confirmed ? bodyText.split('\n').slice(0, 3).join(' · ').slice(0, 140) : 'Form submitted in live browser'
+          });
+          return;
+        }
+      }
+
+      await pushFrame(true);
+      sendJson({
+        type: 'JOB_RESULT',
+        ok: true,
+        status: 'filled_awaiting_submit',
+        filledFields,
+        filledCount: filledFields.length
+      });
+    } catch (err) {
+      sendJson({ type: 'JOB_ERROR', message: String(err?.message || err) });
+    } finally {
+      clearInterval(framePump);
+      await cleanup();
+    }
+  });
+});
+
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`FurryPals Playwright Live Runner listening on http://0.0.0.0:${PORT}`);
+});

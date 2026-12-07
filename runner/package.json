@@ -1,0 +1,14 @@
+{
+  "name": "furrypals-live-runner",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Playwright WebSocket Live Browser Runner for FurryPals — streams real ATS forms to any mobile phone browser, scrolls/fills fields + attaches PDFs, pauses for user CAPTCHA taps, and confirms submission.",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "^1.50.0",
+    "ws": "^8.18.0"
+  }
+}

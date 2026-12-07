@@ -370,6 +370,19 @@ export function getConfiguredWorkerUrl() {
   }
 }
 
+export function getConfiguredRunnerUrl() {
+  if (typeof window === 'undefined') return '';
+  try {
+    const qp = new URLSearchParams(window.location.search).get('runner');
+    if (qp && /^wss?:\/\//i.test(qp)) {
+      localStorage.setItem('pawplyRunnerUrl', qp.replace(/\/+$/, ''));
+    }
+    return String(window.__PAWPLY_RUNNER_URL__ || localStorage.getItem('pawplyRunnerUrl') || '').replace(/\/+$/, '');
+  } catch {
+    return '';
+  }
+}
+
 export async function fetchWorkerJobs({ query = '', location = '', country = 'in', workerUrl = getConfiguredWorkerUrl() } = {}) {
   if (!workerUrl) return [];
   const u = new URL(`${workerUrl}/api/jobs`);

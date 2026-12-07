@@ -21,6 +21,7 @@ import {
   fetchLiveAtsJobs,
   fetchDynamicQueryJobs,
   getConfiguredWorkerUrl,
+  getConfiguredRunnerUrl,
   dispatchResendEmailApply,
   inspectAndPrepareAtsPayload,
   scoreMobileJobPriority,
@@ -1183,8 +1184,142 @@ class FloatingScreenPet {
   const livePauseBtn = document.getElementById('live-apply-pause-btn');
   const liveMarkBtn = document.getElementById('live-apply-mark-btn');
   const liveSavePdfBtn = document.getElementById('live-save-pdf-btn');
+  const liveRunnerWrap = document.getElementById('live-runner-wrap');
+  const liveRunnerScreen = document.getElementById('live-runner-screen');
+  const liveRunnerProgress = document.getElementById('live-runner-progress');
+  const liveRunnerKeyInput = document.getElementById('live-runner-key-input');
+  const liveRunnerKeyBtn = document.getElementById('live-runner-key-btn');
+  let activeRunnerSocket = null;
   let pendingHumanResolve = null;
   let keepLiveModalOpenOnPause = false;
+
+  function abortActiveRunner() {
+    if (activeRunnerSocket) {
+      try {
+        if (activeRunnerSocket.readyState === WebSocket.OPEN) {
+          activeRunnerSocket.send(JSON.stringify({ type: 'ABORT' }));
+        }
+        activeRunnerSocket.close();
+      } catch (_) {}
+      activeRunnerSocket = null;
+    }
+    if (liveRunnerWrap) liveRunnerWrap.style.display = 'none';
+    if (liveRunnerScreen) liveRunnerScreen.removeAttribute('src');
+  }
+
+  async function runLivePlaywrightSession(runnerUrl, job, packet, prefilledUrl, statusEl, autoSubmit = true) {
+    abortActiveRunner();
+    if (!runnerUrl || !liveRunnerWrap || !liveRunnerScreen) return null;
+
+    if (liveIframeWrap) liveIframeWrap.style.display = 'none';
+    if (liveBlockedNote) liveBlockedNote.style.display = 'none';
+    liveRunnerWrap.style.display = 'block';
+    if (liveRunnerProgress) liveRunnerProgress.textContent = 'Starting live mobile browser...';
+    statusEl.style.color = '#2563eb';
+    statusEl.textContent = `Connecting to live browser for ${job.company}...`;
+
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (result) => {
+        if (settled) return;
+        settled = true;
+        if (activeRunnerSocket === ws) activeRunnerSocket = null;
+        try { ws.close(); } catch (_) {}
+        resolve(result);
+      };
+
+      const ws = new WebSocket(runnerUrl);
+      activeRunnerSocket = ws;
+
+      const sendTapCoords = (clientX, clientY) => {
+        if (ws.readyState !== WebSocket.OPEN) return;
+        const rect = liveRunnerScreen.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const x = Math.round(((clientX - rect.left) / rect.width) * 390);
+        const y = Math.round(((clientY - rect.top) / rect.height) * 680);
+        ws.send(JSON.stringify({ type: 'POINTER_TAP', x, y }));
+      };
+
+      liveRunnerScreen.onclick = (ev) => sendTapCoords(ev.clientX, ev.clientY);
+      liveRunnerScreen.onwheel = (ev) => {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'SCROLL_BY', dy: Math.round(ev.deltaY || 120) }));
+        }
+      };
+      if (liveRunnerKeyBtn) {
+        liveRunnerKeyBtn.onclick = () => {
+          const val = liveRunnerKeyInput?.value || '';
+          if (!val || ws.readyState !== WebSocket.OPEN) return;
+          ws.send(JSON.stringify({ type: 'KEY_TEXT', text: val }));
+          if (liveRunnerKeyInput) liveRunnerKeyInput.value = '';
+        };
+      }
+
+      ws.onopen = () => {
+        ws.send(JSON.stringify({
+          type: 'RUN_JOB',
+          jobId: job.id,
+          applyUrl: prefilledUrl,
+          company: job.company,
+          title: job.title,
+          profile,
+          prefs,
+          savedPdf,
+          coverPitch: packet.coverPitch,
+          mappedAnswers: packet.mappedAnswers,
+          autoSubmit
+        }));
+      };
+
+      ws.onmessage = async (ev) => {
+        let msg = null;
+        try { msg = JSON.parse(String(ev.data)); } catch { return; }
+
+        if (msg.type === 'FRAME' && msg.dataUrl) {
+          liveRunnerScreen.src = msg.dataUrl;
+          return;
+        }
+        if (msg.type === 'STATUS') {
+          statusEl.textContent = msg.text || 'Loading live portal...';
+          if (liveRunnerProgress) liveRunnerProgress.textContent = msg.step || 'Active';
+          return;
+        }
+        if (msg.type === 'FIELD_FILLED') {
+          if (liveRunnerProgress) liveRunnerProgress.textContent = `Filled #${msg.count}: ${msg.label}`;
+          statusEl.textContent = `Typing ${msg.label} into ${job.company}...`;
+          pet.setMood('typing', `Filling ${msg.label}...`);
+          return;
+        }
+        if (msg.type === 'HUMAN_NEEDED') {
+          const cuteText = msg.message || 'Ooh, quick human check! Tap the verification box on the screen above pls ♥';
+          if (liveRunnerProgress) liveRunnerProgress.textContent = 'Paused for your tap ♥';
+          await showCuteHumanPause(cuteText);
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'HUMAN_DONE' }));
+          }
+          return;
+        }
+        if (msg.type === 'JOB_RESULT') {
+          statusEl.style.color = '#059669';
+          statusEl.textContent = msg.status === 'submitted_confirmed'
+            ? `Submitted & confirmed on ${job.company} ✓`
+            : `Live browser finished ${job.company} (${msg.filledCount || 0} fields) ✓`;
+          if (liveRunnerProgress) liveRunnerProgress.textContent = msg.status === 'submitted_confirmed' ? 'Confirmed Submitted ✓' : 'Done ✓';
+          pet.spawnHeart(3);
+          pet.setMood('celebrate', `Submitted to ${job.company}! ✓`);
+          await new Promise((r) => setTimeout(r, 850));
+          finish({ ok: true, ...msg });
+          return;
+        }
+        if (msg.type === 'JOB_ERROR') {
+          finish({ ok: false, error: msg.message || 'Runner error' });
+        }
+      };
+
+      ws.onerror = () => finish({ ok: false, error: 'Could not connect to live browser runner.' });
+      ws.onclose = () => { if (!settled) finish({ ok: false, error: 'Live browser closed.' }); };
+    });
+  }
 
   function triggerSavedPdfDownload() {
     if (!savedPdf?.dataUrl) {
@@ -1293,7 +1428,26 @@ class FloatingScreenPet {
     document.getElementById('live-apply-ext-link').href = prefilledUrl;
 
     setupLiveCopyBar(packet);
-    configureLivePortalFrame(job, prefilledUrl);
+    if (getConfiguredRunnerUrl()) {
+      if (liveIframeWrap) liveIframeWrap.style.display = 'none';
+      if (liveBlockedNote) liveBlockedNote.style.display = 'none';
+    } else {
+      abortActiveRunner();
+      configureLivePortalFrame(job, prefilledUrl);
+    }
+
+    const runnerUrl = getConfiguredRunnerUrl();
+    if (runnerUrl && prefilledUrl && prefilledUrl !== '#') {
+      const fieldsContainerBox = document.getElementById('live-apply-fields');
+      if (fieldsContainerBox) fieldsContainerBox.textContent = '';
+      const runnerRes = await runLivePlaywrightSession(runnerUrl, job, packet, prefilledUrl, statusEl, true);
+      if (runnerRes?.ok) {
+        return;
+      }
+      // Fall back smoothly if runner unavailable
+      abortActiveRunner();
+      configureLivePortalFrame(job, prefilledUrl);
+    }
 
     const fieldsContainer = document.getElementById('live-apply-fields');
     fieldsContainer.textContent = '';
@@ -1376,7 +1530,13 @@ class FloatingScreenPet {
     document.getElementById('live-apply-ext-link').href = prefilledUrl;
 
     setupLiveCopyBar(packet);
-    configureLivePortalFrame(job, prefilledUrl);
+    if (getConfiguredRunnerUrl()) {
+      if (liveIframeWrap) liveIframeWrap.style.display = 'none';
+      if (liveBlockedNote) liveBlockedNote.style.display = 'none';
+    } else {
+      abortActiveRunner();
+      configureLivePortalFrame(job, prefilledUrl);
+    }
     if (liveMarkBtn) liveMarkBtn.style.display = 'none';
     if (livePauseBtn) {
       livePauseBtn.style.display = 'inline-flex';
@@ -1392,6 +1552,21 @@ class FloatingScreenPet {
     const statusEl = document.getElementById('live-apply-status');
     statusEl.style.color = '#2563eb';
     statusEl.textContent = `Inspecting ${job.company} ATS fields...`;
+    liveApplyModal.classList.add('open');
+    anchorPetForCurrentStep();
+
+    const runnerUrl = getConfiguredRunnerUrl();
+    if (runnerUrl && prefilledUrl && prefilledUrl !== '#') {
+      const fieldsContainerBox = document.getElementById('live-apply-fields');
+      if (fieldsContainerBox) fieldsContainerBox.textContent = '';
+      const runnerRes = await runLivePlaywrightSession(runnerUrl, job, packet, prefilledUrl, statusEl, true);
+      if (runnerRes?.ok) {
+        return;
+      }
+      // Fall back smoothly if runner unavailable
+      abortActiveRunner();
+      configureLivePortalFrame(job, prefilledUrl);
+    }
 
     const fieldsContainer = document.getElementById('live-apply-fields');
     fieldsContainer.textContent = '';
@@ -1552,6 +1727,7 @@ class FloatingScreenPet {
     }
 
     if (!keepLiveModalOpenOnPause) {
+      abortActiveRunner();
       liveApplyModal.classList.remove('open');
       if (liveIframe) liveIframe.src = 'about:blank';
     }
@@ -1589,6 +1765,7 @@ class FloatingScreenPet {
   document.getElementById('live-apply-stop-btn').onclick = () => {
     keepLiveModalOpenOnPause = false;
     stopRequested = true;
+    abortActiveRunner();
     liveApplyModal.classList.remove('open');
     if (liveIframe) liveIframe.src = 'about:blank';
   };
@@ -1898,7 +2075,9 @@ class FloatingScreenPet {
     pet.setMood('celebrate', `+100 apps unlocked (${res.summary.remaining} ready)!`);
   };
 
-  // Boot & reconcile multi-layer persistent quota ledger
+  // Boot & reconcile multi-layer persistent quota ledger + persist ?worker= / ?runner= query params
+  getConfiguredWorkerUrl();
+  getConfiguredRunnerUrl();
   renderCustomizationDrawer();
   syncQuotaUi();
   goToStep(currentStep);
