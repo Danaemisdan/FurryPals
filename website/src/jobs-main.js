@@ -896,7 +896,12 @@ class FloatingScreenPet {
     if (profile.email) await hydrateQuotaFromPersistentLayers(profile.email);
     renderProfileStep();
     syncQuotaUi();
-    pet.setMood('celebrate', `Parsed ${profile.skills.length} skills! Review form below.`);
+    const check = validateStep1RequiredFields(true, true);
+    if (!check.ok) {
+      pet.setMood('idle', `Almost ready! Please enter ${check.missingLabels.join(' & ')} below ♥`);
+    } else {
+      pet.setMood('celebrate', `Parsed ${profile.skills.length} skills! Review form below.`);
+    }
   }
 
   let lastDynamicQueryKey = '';
@@ -1599,7 +1604,7 @@ class FloatingScreenPet {
       item.div.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       item.valEl.style.color = '#0f172a';
       item.valEl.textContent = item.target;
-      await new Promise((r) => setTimeout(r, 310));
+      await new Promise((r) => setTimeout(r, 560));
       item.div.classList.remove('filling');
       item.div.classList.add('filled');
     }
@@ -1624,7 +1629,7 @@ class FloatingScreenPet {
         statusEl.textContent = `Emailed ${packet.applyEmail} (+ CC to your inbox) ✓`;
         pet.spawnHeart(2);
         pet.setMood('celebrate', `Sent real mail to ${job.company}! ✓`);
-        await new Promise((r) => setTimeout(r, 720));
+        await new Promise((r) => setTimeout(r, 980));
         return;
       }
     }
@@ -1657,7 +1662,7 @@ class FloatingScreenPet {
       : `Packet #${indexNum} ready for ${job.company} (${packet.fieldCount} fields) ✓`;
     pet.spawnHeart(2);
     pet.setMood('celebrate', `Packet ready for ${job.company}! ✓`);
-    await new Promise((r) => setTimeout(r, 680));
+    await new Promise((r) => setTimeout(r, 1050));
   }
 
   async function runOneByOneAutoApply() {
@@ -1738,13 +1743,64 @@ class FloatingScreenPet {
     anchorPetForCurrentStep();
   }
 
+  // Step 1 Required Contact Field Validation (Name, Phone & Email needed before proceeding)
+  function validateStep1RequiredFields(showUi = true, softNotice = false) {
+    const nameEl = document.getElementById('edit-name');
+    const phoneEl = document.getElementById('edit-phone');
+    const emailEl = document.getElementById('edit-email');
+    const msgEl = document.getElementById('step-1-validation-msg');
+
+    const nameVal = (nameEl?.value || '').trim();
+    const phoneVal = (phoneEl?.value || '').trim();
+    const emailVal = (emailEl?.value || '').trim();
+
+    const badName = nameVal.length < 2 || /^candidate$/i.test(nameVal);
+    const badPhone = phoneVal.replace(/\D/g, '').length < 7;
+    const badEmail = !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(emailVal);
+
+    const missingLabels = [];
+    if (badName) missingLabels.push('Full Name');
+    if (badPhone) missingLabels.push('Phone Number');
+    if (badEmail) missingLabels.push('Email Address');
+
+    if (showUi) {
+      nameEl?.classList.toggle('field-missing', badName);
+      phoneEl?.classList.toggle('field-missing', badPhone);
+      emailEl?.classList.toggle('field-missing', badEmail);
+      if (msgEl) {
+        if (missingLabels.length) {
+          msgEl.style.display = 'block';
+          msgEl.textContent = softNotice
+            ? `Almost there — please fill in your ${missingLabels.join(', ')} above (required to apply on job portals).`
+            : `Required before moving forward: please enter a valid ${missingLabels.join(', ')}.`;
+        } else {
+          msgEl.style.display = 'none';
+        }
+      }
+    }
+
+    const firstBadEl = badName ? nameEl : (badPhone ? phoneEl : (badEmail ? emailEl : null));
+    return { ok: missingLabels.length === 0, missingLabels, firstBadEl };
+  }
+
   // Event Wiring
   document.getElementById('stepper').onclick = (e) => {
     const tab = e.target.closest('.step-tab');
     if (!tab) return;
     const targetStep = Number(tab.dataset.step);
-    if (targetStep <= currentStep || (profile && targetStep <= 4)) goToStep(targetStep);
-    else pet.setMood('idle', 'Upload & save Resume first!');
+    if (targetStep === 1) { goToStep(1); return; }
+    if (!profile) { pet.setMood('idle', 'Upload & save Resume first!'); return; }
+    if (currentStep === 1) {
+      flushEditableProfileForm();
+      const v = validateStep1RequiredFields(true, false);
+      if (!v.ok) {
+        v.firstBadEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        v.firstBadEl?.focus();
+        pet.setMood('idle', `Please fill ${v.missingLabels.join(' & ')} first ♥`);
+        return;
+      }
+    }
+    if (targetStep <= 4) goToStep(targetStep);
   };
 
   resetFlowBtn.onclick = () => {
@@ -1946,10 +2002,24 @@ class FloatingScreenPet {
     inp.value = '';
   };
   for (const id of ['edit-name', 'edit-phone', 'edit-email', 'edit-years', 'edit-headline', 'edit-link', 'edit-edu']) {
-    document.getElementById(id).addEventListener('change', () => flushEditableProfileForm());
+    const inp = document.getElementById(id);
+    inp.addEventListener('change', () => flushEditableProfileForm());
+    inp.addEventListener('input', () => {
+      flushEditableProfileForm();
+      if (id === 'edit-name' || id === 'edit-phone' || id === 'edit-email') {
+        validateStep1RequiredFields(true, true);
+      }
+    });
   }
   document.getElementById('to-step-2-btn').onclick = () => {
     flushEditableProfileForm();
+    const check = validateStep1RequiredFields(true, false);
+    if (!check.ok) {
+      check.firstBadEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      check.firstBadEl?.focus();
+      pet.setMood('idle', `Need your ${check.missingLabels.join(' & ')} before Step 2 ♥`);
+      return;
+    }
     goToStep(2);
   };
 

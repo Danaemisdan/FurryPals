@@ -222,7 +222,7 @@ wss.on('connection', (ws) => {
               await el.scrollIntoViewIfNeeded().catch(() => {});
               await el.evaluate((node) => { node.style.outline = '2.5px solid #2563eb'; }).catch(() => {});
               await pushFrame(true);
-              await activePage.waitForTimeout(260);
+              await activePage.waitForTimeout(420);
               await el.setInputFiles({
                 name: pdf.fileName || 'Resume.pdf',
                 mimeType: pdf.mimeType || 'application/pdf',
@@ -232,7 +232,7 @@ wss.on('connection', (ws) => {
               filledFields.push('Resume PDF');
               sendJson({ type: 'FIELD_FILLED', label: 'Resume PDF', value: pdf.fileName || 'Resume.pdf', count: filledFields.length });
               await pushFrame(true);
-              await activePage.waitForTimeout(280);
+              await activePage.waitForTimeout(580);
             }
             continue;
           }
@@ -263,7 +263,7 @@ wss.on('connection', (ws) => {
             node.style.outlineOffset = '1px';
           }).catch(() => {});
           await pushFrame(true);
-          await activePage.waitForTimeout(200);
+          await activePage.waitForTimeout(420);
 
           if (meta.tag === 'SELECT') {
             const opts = await el.locator('option').all();
@@ -278,14 +278,14 @@ wss.on('connection', (ws) => {
             if (chosenVal != null) await el.selectOption(chosenVal);
           } else {
             await el.fill('');
-            await el.type(val, { delay: 18 });
+            await el.type(val, { delay: 38 });
           }
 
           await el.evaluate((node) => { node.style.outline = '2px solid #10b981'; }).catch(() => {});
           filledFields.push(meta.prettyLabel);
           sendJson({ type: 'FIELD_FILLED', label: meta.prettyLabel, value: val, count: filledFields.length });
           await pushFrame(true);
-          await activePage.waitForTimeout(220);
+          await activePage.waitForTimeout(480);
         } catch {
           // Continue cleanly past detached/readonly elements
         }
@@ -334,7 +334,7 @@ wss.on('connection', (ws) => {
             activePage.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 7000 }),
             submitBtn.click()
           ]);
-          await activePage.waitForTimeout(550);
+          await activePage.waitForTimeout(900);
           await pushFrame(true);
 
           const bodyText = await activePage.evaluate(() => (document.body?.innerText || '').slice(0, 1800));

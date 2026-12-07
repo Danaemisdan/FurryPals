@@ -78,9 +78,11 @@ export function extractPhone(text = '') {
   const patterns = [
     /(?<![A-Za-z0-9])(?:\+\d{1,3}[\s.\-–—]?)?\(\d{3}\)[\s.\-–—]?\d{3}[\s.\-–—]?\d{4}\b/g,
     /(?<![A-Za-z0-9])(?:\+\d{1,3}[\s.\-–—]?|1[\s.\-])\d{3}[\s.\-–—]\d{3}[\s.\-–—]\d{4}\b/g,
-    /(?<![A-Za-z0-9])(?:\+\d{1,3}[\s.\-–—]?)[6-9]\d{4}[\s.\-]?\d{5}\b/g,
-    /(?<![A-Za-z0-9])\+\d(?:[\s.\-–—]?\d){9,13}\b/g,
-    /(?<![A-Za-z0-9])(?:\d{3}[\s.\-]\d{3}[\s.\-]\d{4}|\d{10})\b/g
+    /(?<![A-Za-z0-9])(?:\+91[\s.\-–—]?)[6-9]\d{4}[\s.\-]?\d{5}\b/g,
+    /(?<![A-Za-z0-9])(?:\+61[\s.\-–—]?4|04)\d{2}[\s.\-]?\d{3}[\s.\-]?\d{3}\b/g,
+    /(?<![A-Za-z0-9])(?:\+44[\s.\-–—]?7|07)\d{3}[\s.\-]?\d{6}\b/g,
+    /(?<![A-Za-z0-9])\+\d(?:[\s.\-–—]?\d){8,13}\b/g,
+    /(?<![A-Za-z0-9])(?:[6-9]\d{4}[\s.\-]?\d{5}|\d{3}[\s.\-]\d{3}[\s.\-]\d{4}|\d{10})\b/g
   ];
   for (const re of patterns) {
     const matches = s.match(re) || [];
@@ -100,13 +102,20 @@ const MONTH_NAME_RE = /(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun
 function parseDateRangeMonths(str = '') {
   const curYear = new Date().getFullYear();
   const curMonth = new Date().getMonth();
-  const m = String(str).match(/\b(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+)?(20\d{2}|19\d{2})\s*(?:[-–—to]+)\s*(?:(present|current|now)|(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+)?(20\d{2}|19\d{2}))\b/i);
+  // Match "Jan 2022 - Present", "November 2022 - April 2023", "2021 - 2024", OR slash dates "01/2022 - 05/2024"
+  const m = String(str).match(/\b(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+|(0?[1-9]|1[0-2])\/)?(20\d{2}|19\d{2})\s*(?:[-–—to]+)\s*(?:(present|current|now)|(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+|(0?[1-9]|1[0-2])\/)?(20\d{2}|19\d{2}))\b/i);
   if (!m) return null;
-  const sYear = parseInt(m[2], 10);
-  const sMonth = m[1] ? (MONTH_MAP[m[1].toLowerCase().slice(0, 4)] ?? MONTH_MAP[m[1].toLowerCase().slice(0, 3)] ?? 0) : 0;
-  const isNow = Boolean(m[3]);
-  const eYear = isNow ? curYear : parseInt(m[5], 10);
-  const eMonth = isNow ? curMonth : (m[4] ? (MONTH_MAP[m[4].toLowerCase().slice(0, 4)] ?? MONTH_MAP[m[4].toLowerCase().slice(0, 3)] ?? 11) : 11);
+  const sYear = parseInt(m[3], 10);
+  const sMonth = m[1]
+    ? (MONTH_MAP[m[1].toLowerCase().slice(0, 4)] ?? MONTH_MAP[m[1].toLowerCase().slice(0, 3)] ?? 0)
+    : (m[2] ? Math.max(0, parseInt(m[2], 10) - 1) : 0);
+  const isNow = Boolean(m[4]);
+  const eYear = isNow ? curYear : parseInt(m[7], 10);
+  const eMonth = isNow
+    ? curMonth
+    : (m[5]
+      ? (MONTH_MAP[m[5].toLowerCase().slice(0, 4)] ?? MONTH_MAP[m[5].toLowerCase().slice(0, 3)] ?? 11)
+      : (m[6] ? Math.max(0, parseInt(m[6], 10) - 1) : 11));
   if (sYear < 1995 || eYear < sYear || eYear > curYear + 1) return null;
   return {
     raw: m[0].trim(),
@@ -504,7 +513,9 @@ function extractSampleBullets(text) {
 }
 
 export async function parseResumeToProfile(rawText, fileNameHint = '') {
-  const text = String(rawText || '').replace(/([a-zA-Z0-9._%+-])\s*@\s*([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/g, '$1@$2');
+  const text = String(rawText || '')
+    .replace(/([a-zA-Z0-9._%+-])\s*@\s*([a-zA-Z0-9.-]+)\s*\.\s*([a-zA-Z]{2,})/g, '$1@$2.$3')
+    .replace(/([a-zA-Z0-9._%+-])\s*@\s*([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/g, '$1@$2');
   const mailtoMatch = text.match(/mailto:([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/i);
   const email = (mailtoMatch ? mailtoMatch[1] : '') || (text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/) || [])[0] || '';
   const phone = extractPhone(text);

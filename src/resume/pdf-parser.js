@@ -189,6 +189,7 @@ export async function extractPdfWithPreviews(file, maxPreviewPages = 6) {
   }
 
   let combinedText = pagesText.join('\n\n').trim();
+  const isImageOnly = combinedText.length < 20 && previewPages.length > 0;
   if (annotationLinks.length) {
     combinedText += `\nLinks: ${annotationLinks.join(' ')}`;
   }
@@ -198,6 +199,7 @@ export async function extractPdfWithPreviews(file, maxPreviewPages = 6) {
     pagesText,
     previewPages,
     annotationLinks,
+    isImageOnly,
     text: combinedText
   };
 }

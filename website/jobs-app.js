@@ -120882,6 +120882,7 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
       }
     }
     let combinedText = pagesText.join("\n\n").trim();
+    const isImageOnly = combinedText.length < 20 && previewPages.length > 0;
     if (annotationLinks.length) {
       combinedText += `
 Links: ${annotationLinks.join(" ")}`;
@@ -120891,6 +120892,7 @@ Links: ${annotationLinks.join(" ")}`;
       pagesText,
       previewPages,
       annotationLinks,
+      isImageOnly,
       text: combinedText
     };
   }
@@ -121107,9 +121109,11 @@ Links: ${annotationLinks.join(" ")}`;
     const patterns = [
       /(?<![A-Za-z0-9])(?:\+\d{1,3}[\s.\-–—]?)?\(\d{3}\)[\s.\-–—]?\d{3}[\s.\-–—]?\d{4}\b/g,
       /(?<![A-Za-z0-9])(?:\+\d{1,3}[\s.\-–—]?|1[\s.\-])\d{3}[\s.\-–—]\d{3}[\s.\-–—]\d{4}\b/g,
-      /(?<![A-Za-z0-9])(?:\+\d{1,3}[\s.\-–—]?)[6-9]\d{4}[\s.\-]?\d{5}\b/g,
-      /(?<![A-Za-z0-9])\+\d(?:[\s.\-–—]?\d){9,13}\b/g,
-      /(?<![A-Za-z0-9])(?:\d{3}[\s.\-]\d{3}[\s.\-]\d{4}|\d{10})\b/g
+      /(?<![A-Za-z0-9])(?:\+91[\s.\-–—]?)[6-9]\d{4}[\s.\-]?\d{5}\b/g,
+      /(?<![A-Za-z0-9])(?:\+61[\s.\-–—]?4|04)\d{2}[\s.\-]?\d{3}[\s.\-]?\d{3}\b/g,
+      /(?<![A-Za-z0-9])(?:\+44[\s.\-–—]?7|07)\d{3}[\s.\-]?\d{6}\b/g,
+      /(?<![A-Za-z0-9])\+\d(?:[\s.\-–—]?\d){8,13}\b/g,
+      /(?<![A-Za-z0-9])(?:[6-9]\d{4}[\s.\-]?\d{5}|\d{3}[\s.\-]\d{3}[\s.\-]\d{4}|\d{10})\b/g
     ];
     for (const re of patterns) {
       const matches = s.match(re) || [];
@@ -121127,13 +121131,13 @@ Links: ${annotationLinks.join(" ")}`;
   function parseDateRangeMonths(str = "") {
     const curYear = (/* @__PURE__ */ new Date()).getFullYear();
     const curMonth = (/* @__PURE__ */ new Date()).getMonth();
-    const m = String(str).match(/\b(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+)?(20\d{2}|19\d{2})\s*(?:[-–—to]+)\s*(?:(present|current|now)|(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+)?(20\d{2}|19\d{2}))\b/i);
+    const m = String(str).match(/\b(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+|(0?[1-9]|1[0-2])\/)?(20\d{2}|19\d{2})\s*(?:[-–—to]+)\s*(?:(present|current|now)|(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+|(0?[1-9]|1[0-2])\/)?(20\d{2}|19\d{2}))\b/i);
     if (!m) return null;
-    const sYear = parseInt(m[2], 10);
-    const sMonth = m[1] ? MONTH_MAP[m[1].toLowerCase().slice(0, 4)] ?? MONTH_MAP[m[1].toLowerCase().slice(0, 3)] ?? 0 : 0;
-    const isNow = Boolean(m[3]);
-    const eYear = isNow ? curYear : parseInt(m[5], 10);
-    const eMonth = isNow ? curMonth : m[4] ? MONTH_MAP[m[4].toLowerCase().slice(0, 4)] ?? MONTH_MAP[m[4].toLowerCase().slice(0, 3)] ?? 11 : 11;
+    const sYear = parseInt(m[3], 10);
+    const sMonth = m[1] ? MONTH_MAP[m[1].toLowerCase().slice(0, 4)] ?? MONTH_MAP[m[1].toLowerCase().slice(0, 3)] ?? 0 : m[2] ? Math.max(0, parseInt(m[2], 10) - 1) : 0;
+    const isNow = Boolean(m[4]);
+    const eYear = isNow ? curYear : parseInt(m[7], 10);
+    const eMonth = isNow ? curMonth : m[5] ? MONTH_MAP[m[5].toLowerCase().slice(0, 4)] ?? MONTH_MAP[m[5].toLowerCase().slice(0, 3)] ?? 11 : m[6] ? Math.max(0, parseInt(m[6], 10) - 1) : 11;
     if (sYear < 1995 || eYear < sYear || eYear > curYear + 1) return null;
     return {
       raw: m[0].trim(),
@@ -121469,7 +121473,7 @@ ${expText}`.match(roleRe) || [];
     return String(text || "").split(/(?:\n|•|- |\* )/).map((s) => s.trim()).filter((s) => s.length >= 28 && s.length <= 220).slice(0, 6);
   }
   async function parseResumeToProfile(rawText, fileNameHint = "") {
-    const text = String(rawText || "").replace(/([a-zA-Z0-9._%+-])\s*@\s*([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/g, "$1@$2");
+    const text = String(rawText || "").replace(/([a-zA-Z0-9._%+-])\s*@\s*([a-zA-Z0-9.-]+)\s*\.\s*([a-zA-Z]{2,})/g, "$1@$2.$3").replace(/([a-zA-Z0-9._%+-])\s*@\s*([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/g, "$1@$2");
     const mailtoMatch = text.match(/mailto:([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/i);
     const email = (mailtoMatch ? mailtoMatch[1] : "") || (text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/) || [])[0] || "";
     const phone = extractPhone(text);
@@ -123413,7 +123417,12 @@ ${xrefOffset}
       if (profile.email) await hydrateQuotaFromPersistentLayers(profile.email);
       renderProfileStep();
       syncQuotaUi();
-      pet.setMood("celebrate", `Parsed ${profile.skills.length} skills! Review form below.`);
+      const check = validateStep1RequiredFields(true, true);
+      if (!check.ok) {
+        pet.setMood("idle", `Almost ready! Please enter ${check.missingLabels.join(" & ")} below \u2665`);
+      } else {
+        pet.setMood("celebrate", `Parsed ${profile.skills.length} skills! Review form below.`);
+      }
     }
     let lastDynamicQueryKey = "";
     async function refreshDynamicStep4Jobs() {
@@ -124056,7 +124065,7 @@ ${xrefOffset}
         item.div.scrollIntoView({ behavior: "smooth", block: "nearest" });
         item.valEl.style.color = "#0f172a";
         item.valEl.textContent = item.target;
-        await new Promise((r) => setTimeout(r, 310));
+        await new Promise((r) => setTimeout(r, 560));
         item.div.classList.remove("filling");
         item.div.classList.add("filled");
       }
@@ -124080,7 +124089,7 @@ ${xrefOffset}
           statusEl.textContent = `Emailed ${packet.applyEmail} (+ CC to your inbox) \u2713`;
           pet.spawnHeart(2);
           pet.setMood("celebrate", `Sent real mail to ${job.company}! \u2713`);
-          await new Promise((r) => setTimeout(r, 720));
+          await new Promise((r) => setTimeout(r, 980));
           return;
         }
       }
@@ -124109,7 +124118,7 @@ ${xrefOffset}
       statusEl.textContent = packet.applyEmail && !workerUrl ? `Packet #${indexNum} ready \u2014 link Worker for auto-email or tap Open \u2197` : `Packet #${indexNum} ready for ${job.company} (${packet.fieldCount} fields) \u2713`;
       pet.spawnHeart(2);
       pet.setMood("celebrate", `Packet ready for ${job.company}! \u2713`);
-      await new Promise((r) => setTimeout(r, 680));
+      await new Promise((r) => setTimeout(r, 1050));
     }
     async function runOneByOneAutoApply() {
       setDrawerOpen(false);
@@ -124175,12 +124184,60 @@ ${xrefOffset}
       syncQuotaUi();
       anchorPetForCurrentStep();
     }
+    function validateStep1RequiredFields(showUi = true, softNotice = false) {
+      const nameEl = document.getElementById("edit-name");
+      const phoneEl = document.getElementById("edit-phone");
+      const emailEl = document.getElementById("edit-email");
+      const msgEl = document.getElementById("step-1-validation-msg");
+      const nameVal = (nameEl?.value || "").trim();
+      const phoneVal = (phoneEl?.value || "").trim();
+      const emailVal = (emailEl?.value || "").trim();
+      const badName = nameVal.length < 2 || /^candidate$/i.test(nameVal);
+      const badPhone = phoneVal.replace(/\D/g, "").length < 7;
+      const badEmail = !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(emailVal);
+      const missingLabels = [];
+      if (badName) missingLabels.push("Full Name");
+      if (badPhone) missingLabels.push("Phone Number");
+      if (badEmail) missingLabels.push("Email Address");
+      if (showUi) {
+        nameEl?.classList.toggle("field-missing", badName);
+        phoneEl?.classList.toggle("field-missing", badPhone);
+        emailEl?.classList.toggle("field-missing", badEmail);
+        if (msgEl) {
+          if (missingLabels.length) {
+            msgEl.style.display = "block";
+            msgEl.textContent = softNotice ? `Almost there \u2014 please fill in your ${missingLabels.join(", ")} above (required to apply on job portals).` : `Required before moving forward: please enter a valid ${missingLabels.join(", ")}.`;
+          } else {
+            msgEl.style.display = "none";
+          }
+        }
+      }
+      const firstBadEl = badName ? nameEl : badPhone ? phoneEl : badEmail ? emailEl : null;
+      return { ok: missingLabels.length === 0, missingLabels, firstBadEl };
+    }
     document.getElementById("stepper").onclick = (e) => {
       const tab = e.target.closest(".step-tab");
       if (!tab) return;
       const targetStep = Number(tab.dataset.step);
-      if (targetStep <= currentStep || profile && targetStep <= 4) goToStep(targetStep);
-      else pet.setMood("idle", "Upload & save Resume first!");
+      if (targetStep === 1) {
+        goToStep(1);
+        return;
+      }
+      if (!profile) {
+        pet.setMood("idle", "Upload & save Resume first!");
+        return;
+      }
+      if (currentStep === 1) {
+        flushEditableProfileForm();
+        const v = validateStep1RequiredFields(true, false);
+        if (!v.ok) {
+          v.firstBadEl?.scrollIntoView({ behavior: "smooth", block: "center" });
+          v.firstBadEl?.focus();
+          pet.setMood("idle", `Please fill ${v.missingLabels.join(" & ")} first \u2665`);
+          return;
+        }
+      }
+      if (targetStep <= 4) goToStep(targetStep);
     };
     resetFlowBtn.onclick = () => {
       runningApply = false;
@@ -124376,10 +124433,24 @@ ${bEdu}` : ""
       inp.value = "";
     };
     for (const id of ["edit-name", "edit-phone", "edit-email", "edit-years", "edit-headline", "edit-link", "edit-edu"]) {
-      document.getElementById(id).addEventListener("change", () => flushEditableProfileForm());
+      const inp = document.getElementById(id);
+      inp.addEventListener("change", () => flushEditableProfileForm());
+      inp.addEventListener("input", () => {
+        flushEditableProfileForm();
+        if (id === "edit-name" || id === "edit-phone" || id === "edit-email") {
+          validateStep1RequiredFields(true, true);
+        }
+      });
     }
     document.getElementById("to-step-2-btn").onclick = () => {
       flushEditableProfileForm();
+      const check = validateStep1RequiredFields(true, false);
+      if (!check.ok) {
+        check.firstBadEl?.scrollIntoView({ behavior: "smooth", block: "center" });
+        check.firstBadEl?.focus();
+        pet.setMood("idle", `Need your ${check.missingLabels.join(" & ")} before Step 2 \u2665`);
+        return;
+      }
       goToStep(2);
     };
     const geoBtn = document.getElementById("geo-locate-btn");
