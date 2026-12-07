@@ -4,6 +4,7 @@
 import {
   classifyWebsiteKnowledge,
   findAdSkipTarget,
+  executeAdSkipAttempt,
   detectShortVideoEnded,
   advanceShortVideo,
   detectBlockingPopup,
@@ -29,12 +30,11 @@ export const WATCHER_HANDLERS = [
     settingKey: 'autoSkipAds',
     defaultEnabled: true,
     async run(ctx) {
-      const adHit = findAdSkipTarget(document, ctx.host);
-      if (!adHit?.el) return null;
-      dispatchRealClick(adHit.el);
-      ctx.overlay?.jumpToElement?.(adHit.el, { hoverOnly: true, allowScroll: false, bubble: 'skipped ad!' }).catch?.(() => {});
+      const attempt = await executeAdSkipAttempt(document, ctx.host);
+      if (!attempt.found || !attempt.skipped || !attempt.target?.el) return null;
+      ctx.overlay?.jumpToElement?.(attempt.target.el, { hoverOnly: true, allowScroll: false, bubble: 'skipped ad!' }).catch?.(() => {});
       await awardQuestXP(5, 'actionsCount', 'Auto-skipped ad').catch(() => {});
-      return { action: 'skipped_ad', category: 'media', label: adHit.label };
+      return { action: 'skipped_ad', category: 'media', label: attempt.target.label };
     }
   },
   {

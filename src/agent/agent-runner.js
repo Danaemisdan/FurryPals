@@ -7,7 +7,7 @@ import { planGoalWithSkillsAndAI, executeSkillStep, waitForPageReady, extractCle
 import { triggerHoverOnElement } from './world-model.js';
 import { awardQuestXP, upsertJobRecord } from './story-quest-engine.js';
 import { AgentLoopController } from './loop-engine.js';
-import { findAdSkipTarget, detectBlockingPopup, findProminentImageTarget, findCareerEntryLink, advanceShortVideo, dispatchRealClick, getContextualImageOptions, getContextualSubscribeOptions, scanIncomingMessages } from './site-knowledge.js';
+import { findAdSkipTarget, executeAdSkipAttempt, detectBlockingPopup, findProminentImageTarget, findCareerEntryLink, advanceShortVideo, dispatchRealClick, getContextualImageOptions, getContextualSubscribeOptions, scanIncomingMessages } from './site-knowledge.js';
 import { loadQuota, summarizeQuota, consumeApplicationCredit } from './quota-engine.js';
 
 export class PetAgentRunner {
@@ -305,12 +305,14 @@ export class PetAgentRunner {
     }
 
     if (actionId === 'skip_ad_now') {
-      const adHit = findAdSkipTarget(document, this.overlay?.host);
-      if (adHit?.el) {
-        dispatchRealClick(adHit.el);
-        await this.overlay.jumpToElement(adHit.el, { clickOnLand: false, allowScroll: false, bubble: 'skipped ad!' });
+      const attempt = await executeAdSkipAttempt(document, this.overlay?.host);
+      if (attempt.found && attempt.skipped && attempt.target?.el) {
+        await this.overlay.jumpToElement(attempt.target.el, { clickOnLand: false, allowScroll: false, bubble: 'skipped ad!' });
         await awardQuestXP(5, 'actionsCount', 'Skipped video ad');
-        return `+5 XP! Clicked "${adHit.label}".`;
+        return `+5 XP! Skipped ad via "${attempt.target.label}".`;
+      }
+      if (attempt.found && !attempt.skipped) {
+        return 'Ad skip clicked — waiting for YouTube player confirmation.';
       }
       return 'No skippable ad visible right now (Auto-Skip Ads watcher is already active!).';
     }

@@ -104,6 +104,19 @@
       }
       return null;
     }
+    function findNextStepButton(doc = document) {
+      const candidates = [...doc.querySelectorAll('button:not([disabled]), input[type="button"]:not([disabled]), input[type="submit"]:not([disabled]), a[role="button"]')];
+      for (const btn of candidates) {
+        const r = btn.getBoundingClientRect?.();
+        if (!r || r.width < 12 || r.height < 12) continue;
+        const lbl = (btn.textContent || btn.value || btn.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+        if (!lbl) continue;
+        if (/^(?:next|continue|save\s*&\s*continue|save\s+and\s+continue|proceed|review|step\s+\d+)$/i.test(lbl) || /\b(?:next\s+step|continue\s+to)\b/i.test(lbl)) {
+          return { btn, label: lbl };
+        }
+      }
+      return null;
+    }
     function runPortalAutofill(payload = {}) {
       const profile = payload.profile || globalObj.__PAWPLY_PROFILE__ || {};
       const prefs = payload.prefs || globalObj.__PAWPLY_PREFS__ || {};
@@ -113,9 +126,10 @@
       const filledFields = [];
       const controls = [...doc.querySelectorAll("input, textarea, select")];
       for (const el of controls) {
-        if (el.disabled || el.type === "hidden") continue;
+        if (el.disabled || el.type === "hidden" || el.dataset?.pawplyFilled === "1") continue;
         if (el.type === "file") {
           if ((savedPdf?.dataUrl || savedPdf?.base64) && attachPdfToFileInput(el, savedPdf)) {
+            if (el.dataset) el.dataset.pawplyFilled = "1";
             filledFields.push("resume_pdf");
           }
           continue;
@@ -137,15 +151,19 @@
         else if (/\blinkedin\b/.test(hint)) val = profile.linkedin;
         else if (/\bgithub|gitlab\b/.test(hint)) val = profile.github;
         else if (/\bportfolio|website|url\b/.test(hint)) val = profile.portfolio || profile.linkedin;
-        else if (/\blocation|city|address\b/.test(hint)) val = prefs.location;
-        else if (/\byears?\b/.test(hint)) val = String(profile.yearsExp ?? 2);
         else if (/\bauthori[sz]ed|eligible\b/.test(hint)) val = "Yes";
         else if (/\bsponsor|visa\b/.test(hint)) val = "No";
+        else if (/\b(location|city|address)\b/.test(hint)) val = prefs.location;
+        else if (/\byears?\b/.test(hint)) val = String(profile.yearsExp ?? 2);
         else if (el.tagName === "TEXTAREA" && /\bwhy|cover|note|about|summary\b/.test(hint)) val = coverPitch;
         if (!val) continue;
         if (el.tagName === "SELECT") {
-          if (setSelectMatch(el, val)) filledFields.push(el.name || el.id || "select");
+          if (setSelectMatch(el, val)) {
+            if (el.dataset) el.dataset.pawplyFilled = "1";
+            filledFields.push(el.name || el.id || "select");
+          }
         } else if (setNativeInputValue(el, val)) {
+          if (el.dataset) el.dataset.pawplyFilled = "1";
           filledFields.push(el.name || el.id || el.type || "input");
         }
       }
@@ -166,15 +184,36 @@
         });
         return { ok: true, filledFields, pausedFor: challenge.kind, message: challenge.petPrompt };
       }
+      const nextStep = findNextStepButton(doc);
       notifyHost({
         type: "PAWPLY_PORTAL_FILLED",
         filledCount: filledFields.length,
-        filledFields
+        filledFields,
+        hasNextStep: Boolean(nextStep),
+        nextStepLabel: nextStep?.label || ""
       });
-      return { ok: true, filledFields, pausedFor: null };
+      return { ok: true, filledFields, pausedFor: null, hasNextStep: Boolean(nextStep), nextStepLabel: nextStep?.label || "" };
+    }
+    async function runMultiStepPortalAutofill(payload = {}) {
+      const allFilled = [];
+      for (let step = 1; step <= 5; step++) {
+        const res = runPortalAutofill(payload);
+        allFilled.push(...res.filledFields || []);
+        if (res.pausedFor) {
+          return { ...res, filledFields: allFilled, step };
+        }
+        const nextStep = findNextStepButton(document);
+        if (!nextStep || payload.autoAdvance === false) {
+          return { ok: true, filledFields: allFilled, pausedFor: null, step };
+        }
+        nextStep.btn.click();
+        await new Promise((r) => setTimeout(r, 650));
+      }
+      return { ok: true, filledFields: allFilled, pausedFor: null, step: 5 };
     }
     globalObj.__PAWPLY_PORTAL_API__ = {
       runPortalAutofill,
+      runMultiStepPortalAutofill,
       detectHumanChallenge
     };
   })(typeof window !== "undefined" ? window : globalThis);

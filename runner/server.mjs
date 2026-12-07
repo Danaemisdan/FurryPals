@@ -204,151 +204,193 @@ wss.on('connection', (ws) => {
       await activePage.waitForTimeout(500);
       await pushFrame(true);
 
-      const controls = await activePage.locator('input, textarea, select').all();
       const filledFields = [];
+      let submittedResult = null;
 
-      for (const el of controls) {
+      // Multi-step / multi-page form progression loop (handles Step 1 -> Continue -> Step 2 -> Submit)
+      for (let formStep = 1; formStep <= 6; formStep++) {
         if (aborted) break;
-        try {
-          const isVisible = await el.isVisible();
-          const elType = (await el.getAttribute('type')) || '';
-          const isDisabled = await el.isDisabled();
-          if (isDisabled || elType === 'hidden' || elType === 'submit' || elType === 'button') continue;
+        sendJson({ type: 'STATUS', step: `step_${formStep}`, text: formStep === 1 ? `Filling ${msg.company || 'ATS'} form...` : `Filling form step ${formStep}...` });
+        const controls = await activePage.locator('input, textarea, select').all();
 
-          if (elType === 'file') {
-            const pdf = msg.savedPdf;
-            const rawB64 = pdf?.base64 || (pdf?.dataUrl?.includes(',') ? pdf.dataUrl.split(',')[1] : '');
-            if (rawB64) {
-              await el.scrollIntoViewIfNeeded().catch(() => {});
-              await el.evaluate((node) => { node.style.outline = '2.5px solid #2563eb'; }).catch(() => {});
-              await pushFrame(true);
-              await activePage.waitForTimeout(420);
-              await el.setInputFiles({
-                name: pdf.fileName || 'Resume.pdf',
-                mimeType: pdf.mimeType || 'application/pdf',
-                buffer: Buffer.from(rawB64, 'base64')
-              });
-              await el.evaluate((node) => { node.style.outline = '2px solid #10b981'; }).catch(() => {});
-              filledFields.push('Resume PDF');
-              sendJson({ type: 'FIELD_FILLED', label: 'Resume PDF', value: pdf.fileName || 'Resume.pdf', count: filledFields.length });
-              await pushFrame(true);
-              await activePage.waitForTimeout(580);
-            }
-            continue;
-          }
+        for (const el of controls) {
+          if (aborted) break;
+          try {
+            const isVisible = await el.isVisible();
+            const elType = (await el.getAttribute('type')) || '';
+            const isDisabled = await el.isDisabled();
+            const alreadyDone = await el.evaluate((n) => n.dataset?.pawplyFilled === '1').catch(() => false);
+            if (isDisabled || alreadyDone || elType === 'hidden' || elType === 'submit' || elType === 'button') continue;
 
-          if (!isVisible) continue;
-          const meta = await el.evaluate((node) => {
-            const id = node.id ? CSS.escape(node.id) : '';
-            const lbl = id ? document.querySelector(`label[for="${id}"]`) : node.closest('label');
-            return {
-              tag: node.tagName,
-              type: (node.getAttribute('type') || '').toLowerCase(),
-              hint: [node.name, node.id, node.getAttribute('placeholder'), node.getAttribute('aria-label'), lbl?.textContent].filter(Boolean).join(' '),
-              prettyLabel: (lbl?.textContent || node.getAttribute('placeholder') || node.name || node.id || 'Field').trim()
-            };
-          });
-
-          const val = resolveFieldValue(meta.hint, meta.tag, meta.type, {
-            profile: msg.profile || {},
-            prefs: msg.prefs || {},
-            coverPitch: msg.coverPitch || '',
-            mappedAnswers: msg.mappedAnswers || []
-          });
-          if (!val) continue;
-
-          await el.scrollIntoViewIfNeeded().catch(() => {});
-          await el.evaluate((node) => {
-            node.style.outline = '2.5px solid #2563eb';
-            node.style.outlineOffset = '1px';
-          }).catch(() => {});
-          await pushFrame(true);
-          await activePage.waitForTimeout(420);
-
-          if (meta.tag === 'SELECT') {
-            const opts = await el.locator('option').all();
-            let chosenVal = null;
-            for (const o of opts) {
-              const txt = (await o.textContent()) || '';
-              if (txt.toLowerCase().includes(val.toLowerCase())) {
-                chosenVal = await o.getAttribute('value');
-                break;
+            if (elType === 'file') {
+              const pdf = msg.savedPdf;
+              const rawB64 = pdf?.base64 || (pdf?.dataUrl?.includes(',') ? pdf.dataUrl.split(',')[1] : '');
+              if (rawB64) {
+                await el.scrollIntoViewIfNeeded().catch(() => {});
+                await el.evaluate((node) => { node.style.outline = '2.5px solid #2563eb'; }).catch(() => {});
+                await pushFrame(true);
+                await activePage.waitForTimeout(420);
+                await el.setInputFiles({
+                  name: pdf.fileName || 'Resume.pdf',
+                  mimeType: pdf.mimeType || 'application/pdf',
+                  buffer: Buffer.from(rawB64, 'base64')
+                });
+                await el.evaluate((node) => { node.style.outline = '2px solid #10b981'; node.dataset.pawplyFilled = '1'; }).catch(() => {});
+                filledFields.push('Resume PDF');
+                sendJson({ type: 'FIELD_FILLED', label: 'Resume PDF', value: pdf.fileName || 'Resume.pdf', count: filledFields.length });
+                await pushFrame(true);
+                await activePage.waitForTimeout(580);
               }
+              continue;
             }
-            if (chosenVal != null) await el.selectOption(chosenVal);
-          } else {
-            await el.fill('');
-            await el.type(val, { delay: 38 });
+
+            if (!isVisible) continue;
+            const meta = await el.evaluate((node) => {
+              const id = node.id ? CSS.escape(node.id) : '';
+              const lbl = id ? document.querySelector(`label[for="${id}"]`) : node.closest('label');
+              return {
+                tag: node.tagName,
+                type: (node.getAttribute('type') || '').toLowerCase(),
+                hint: [node.name, node.id, node.getAttribute('placeholder'), node.getAttribute('aria-label'), lbl?.textContent].filter(Boolean).join(' '),
+                prettyLabel: (lbl?.textContent || node.getAttribute('placeholder') || node.name || node.id || 'Field').trim()
+              };
+            });
+
+            const val = resolveFieldValue(meta.hint, meta.tag, meta.type, {
+              profile: msg.profile || {},
+              prefs: msg.prefs || {},
+              coverPitch: msg.coverPitch || '',
+              mappedAnswers: msg.mappedAnswers || []
+            });
+            if (!val) continue;
+
+            await el.scrollIntoViewIfNeeded().catch(() => {});
+            await el.evaluate((node) => {
+              node.style.outline = '2.5px solid #2563eb';
+              node.style.outlineOffset = '1px';
+            }).catch(() => {});
+            await pushFrame(true);
+            await activePage.waitForTimeout(420);
+
+            if (meta.tag === 'SELECT') {
+              const opts = await el.locator('option').all();
+              let chosenVal = null;
+              for (const o of opts) {
+                const txt = (await o.textContent()) || '';
+                if (txt.toLowerCase().includes(val.toLowerCase())) {
+                  chosenVal = await o.getAttribute('value');
+                  break;
+                }
+              }
+              if (chosenVal != null) await el.selectOption(chosenVal);
+            } else {
+              await el.fill('');
+              await el.type(val, { delay: 38 });
+            }
+
+            await el.evaluate((node) => { node.style.outline = '2px solid #10b981'; node.dataset.pawplyFilled = '1'; }).catch(() => {});
+            filledFields.push(meta.prettyLabel);
+            sendJson({ type: 'FIELD_FILLED', label: meta.prettyLabel, value: val, count: filledFields.length });
+            await pushFrame(true);
+            await activePage.waitForTimeout(480);
+          } catch {
+            // Continue cleanly past detached/readonly elements
           }
-
-          await el.evaluate((node) => { node.style.outline = '2px solid #10b981'; }).catch(() => {});
-          filledFields.push(meta.prettyLabel);
-          sendJson({ type: 'FIELD_FILLED', label: meta.prettyLabel, value: val, count: filledFields.length });
-          await pushFrame(true);
-          await activePage.waitForTimeout(480);
-        } catch {
-          // Continue cleanly past detached/readonly elements
         }
-      }
 
-      if (aborted) return;
+        if (aborted) return;
 
-      // Detect human verification challenges (Turnstile, reCAPTCHA, hCaptcha, OTP) cleanly — never bypass!
-      const challenge = await activePage.evaluate(() => {
-        const sels = ['.cf-turnstile', '.g-recaptcha', '.h-captcha', 'iframe[src*="turnstile"]', 'iframe[src*="recaptcha"]', 'iframe[src*="hcaptcha"]', '[data-sitekey]'];
-        for (const s of sels) {
-          const el = document.querySelector(s);
-          if (el && (el.offsetWidth > 0 || el.offsetHeight > 0 || el.tagName === 'IFRAME')) {
-            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            return { kind: 'captcha', message: 'Ooh, quick human check! Tap the verification box on the screen above pls ♥' };
+        // Detect human verification challenges (Turnstile, reCAPTCHA, hCaptcha, OTP) cleanly — never bypass!
+        const challenge = await activePage.evaluate(() => {
+          const sels = ['.cf-turnstile', '.g-recaptcha', '.h-captcha', 'iframe[src*="turnstile"]', 'iframe[src*="recaptcha"]', 'iframe[src*="hcaptcha"]', '[data-sitekey]'];
+          for (const s of sels) {
+            const el = document.querySelector(s);
+            if (el && (el.offsetWidth > 0 || el.offsetHeight > 0 || el.tagName === 'IFRAME')) {
+              el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              return { kind: 'captcha', message: 'Ooh, quick human check! Tap the verification box on the screen above pls ♥' };
+            }
           }
-        }
-        const otp = document.querySelector('input[name*="security_code"], input[id*="security_code"], input[placeholder*="verification code" i]');
-        if (otp && otp.offsetParent !== null) {
-          otp.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          return { kind: 'otp', message: 'Check your email for the 6-digit code & tap Done after entering it ♥' };
-        }
-        return null;
-      });
-
-      if (challenge) {
-        await activePage.waitForTimeout(300);
-        await pushFrame(true);
-        sendJson({ type: 'HUMAN_NEEDED', kind: challenge.kind, message: challenge.message, filledFields });
-        const resumeStatus = await new Promise((resolve) => {
-          humanContinueResolve = resolve;
+          const otp = document.querySelector('input[name*="security_code"], input[id*="security_code"], input[placeholder*="verification code" i]');
+          if (otp && otp.offsetParent !== null) {
+            otp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            return { kind: 'otp', message: 'Check your email for the 6-digit code & tap Done after entering it ♥' };
+          }
+          return null;
         });
-        if (aborted || resumeStatus === 'aborted') return;
+
+        if (challenge) {
+          await activePage.waitForTimeout(300);
+          await pushFrame(true);
+          sendJson({ type: 'HUMAN_NEEDED', kind: challenge.kind, message: challenge.message, filledFields });
+          const resumeStatus = await new Promise((resolve) => {
+            humanContinueResolve = resolve;
+          });
+          if (aborted || resumeStatus === 'aborted') return;
+        }
+
+        // First check for Next/Continue multi-step progression button BEFORE clicking Submit
+        const nextBtnHandle = await activePage.evaluateHandle(() => {
+          const btns = [...document.querySelectorAll('button:not([disabled]), input[type="button"]:not([disabled]), input[type="submit"]:not([disabled]), a[role="button"]')];
+          for (const b of btns) {
+            const r = b.getBoundingClientRect();
+            if (!r || r.width < 12 || r.height < 12) continue;
+            const lbl = (b.textContent || b.value || b.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+            if (/^(?:next|continue|save\s*&\s*continue|save\s+and\s+continue|proceed|review|step\s+\d+)$/i.test(lbl) || /\b(?:next\s+step|continue\s+to)\b/i.test(lbl)) {
+              return b;
+            }
+          }
+          return null;
+        });
+        const nextBtnEl = nextBtnHandle.asElement();
+        if (nextBtnEl) {
+          await nextBtnEl.scrollIntoViewIfNeeded().catch(() => {});
+          await nextBtnEl.evaluate((node) => { node.style.outline = '2.5px solid #2563eb'; }).catch(() => {});
+          await pushFrame(true);
+          await activePage.waitForTimeout(350);
+          await Promise.allSettled([
+            activePage.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 3500 }),
+            nextBtnEl.click()
+          ]);
+          await activePage.waitForTimeout(650);
+          await pushFrame(true);
+          continue;
+        }
+
+        // Otherwise check final Submit button
+        if (msg.autoSubmit !== false) {
+          const submitBtn = activePage.locator('button[type="submit"], input[type="submit"], button:has-text("Submit Application"), button:has-text("Submit")').first();
+          if (await submitBtn.count()) {
+            await submitBtn.scrollIntoViewIfNeeded().catch(() => {});
+            await submitBtn.evaluate((node) => { node.style.outline = '3px solid #059669'; }).catch(() => {});
+            await pushFrame(true);
+            await activePage.waitForTimeout(360);
+
+            await Promise.allSettled([
+              activePage.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 7000 }),
+              submitBtn.click()
+            ]);
+            await activePage.waitForTimeout(900);
+            await pushFrame(true);
+
+            const bodyText = await activePage.evaluate(() => (document.body?.innerText || '').slice(0, 1800));
+            const confirmed = /thank\s+you|application\s+(?:submitted|received)|successfully\s+submitted|we['’]?ve\s+received\s+your\s+application/i.test(bodyText);
+            submittedResult = {
+              type: 'JOB_RESULT',
+              ok: true,
+              status: confirmed ? 'submitted_confirmed' : 'submitted_clicked',
+              stepsCompleted: formStep,
+              filledFields,
+              filledCount: filledFields.length,
+              confirmationSnippet: confirmed ? bodyText.split('\n').slice(0, 3).join(' · ').slice(0, 140) : 'Form submitted in live browser'
+            };
+          }
+        }
+        break;
       }
 
-      // Click Submit if requested & verify submission confirmation
-      if (msg.autoSubmit !== false) {
-        const submitBtn = activePage.locator('button[type="submit"], input[type="submit"], button:has-text("Submit Application"), button:has-text("Submit")').first();
-        if (await submitBtn.count()) {
-          await submitBtn.scrollIntoViewIfNeeded().catch(() => {});
-          await submitBtn.evaluate((node) => { node.style.outline = '3px solid #059669'; }).catch(() => {});
-          await pushFrame(true);
-          await activePage.waitForTimeout(260);
-
-          await Promise.allSettled([
-            activePage.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 7000 }),
-            submitBtn.click()
-          ]);
-          await activePage.waitForTimeout(900);
-          await pushFrame(true);
-
-          const bodyText = await activePage.evaluate(() => (document.body?.innerText || '').slice(0, 1800));
-          const confirmed = /thank\s+you|application\s+(?:submitted|received)|successfully\s+submitted|we['’]?ve\s+received\s+your\s+application/i.test(bodyText);
-          sendJson({
-            type: 'JOB_RESULT',
-            ok: true,
-            status: confirmed ? 'submitted_confirmed' : 'submitted_clicked',
-            filledFields,
-            filledCount: filledFields.length,
-            confirmationSnippet: confirmed ? bodyText.split('\n').slice(0, 3).join(' · ').slice(0, 140) : 'Form submitted in live browser'
-          });
-          return;
-        }
+      if (submittedResult) {
+        sendJson(submittedResult);
+        return;
       }
 
       await pushFrame(true);

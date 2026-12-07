@@ -606,6 +606,31 @@ export function findAdSkipTarget(doc = document, ignoreHost = null) {
 }
 
 /**
+ * Clicks an active skip button AND invokes YouTube MAIN-world skip/ad-seek fallback,
+ * verifying the ad actually cleared before reporting success.
+ */
+export async function executeAdSkipAttempt(doc = document, ignoreHost = null) {
+  const adHit = findAdSkipTarget(doc, ignoreHost);
+  if (!adHit?.el) return { found: false, skipped: false, target: null };
+
+  dispatchRealClick(adHit.el);
+  if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+    try {
+      await new Promise((res) => {
+        chrome.runtime.sendMessage({ type: 'PAWPLY_SKIP_AD_MAIN' }, () => {
+          void chrome.runtime.lastError;
+          res();
+        });
+      });
+    } catch (_) {}
+  }
+
+  await new Promise((r) => setTimeout(r, 320));
+  const stillShowingAd = Boolean(doc.querySelector('.html5-video-player.ad-showing')) && Boolean(findAdSkipTarget(doc, ignoreHost));
+  return { found: true, skipped: !stillShowingAd, target: adHit };
+}
+
+/**
  * Reliable Short-Form Video end & loop-wrap detector for YouTube Shorts / Instagram Reels / TikTok.
  * Prioritizes actively playing / marked-active reel video over preloaded paused siblings.
  */
