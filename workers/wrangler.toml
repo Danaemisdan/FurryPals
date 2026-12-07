@@ -11,6 +11,8 @@ MAIL_FROM = "apply@furrypals.xyz"
 # Set secrets:       npx wrangler secret put ADZUNA_APP_ID
 #                    npx wrangler secret put ADZUNA_APP_KEY
 #                    npx wrangler secret put RESEND_API_KEY
+#                    npx wrangler secret put RAZORPAY_KEY_ID
+#                    npx wrangler secret put RAZORPAY_KEY_SECRET
 [[d1_databases]]
 binding = "DB"
 database_name = "furrypals-db"

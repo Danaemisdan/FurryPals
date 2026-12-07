@@ -3,7 +3,7 @@
 // SmartRecruiters, Remotive, Arbeitnow, Jobicy & RemoteOK covering India (Hyderabad,
 // Bengaluru, Mumbai, Pune, NCR), US, UK/EU, Singapore/APAC, and Worldwide Remote.
 
-import { mapProfileToAtsQuestions, scoreJobMatchFast } from '../../src/resume/profile-engine.js';
+import { mapProfileToAtsQuestions, scoreJobMatchFast, tailorResumeForJob } from '../../src/resume/profile-engine.js';
 
 export const GREENHOUSE_BOARDS = [
   // India + Global Mega Hubs (Hyderabad, Bengaluru, Mumbai, US, UK/EU, APAC, Gaming, AI)
@@ -465,9 +465,12 @@ export function getConfiguredWorkerUrl() {
   try {
     const qp = new URLSearchParams(window.location.search).get('worker');
     if (qp && /^https?:\/\//i.test(qp)) {
-      localStorage.setItem('pawplyWorkerUrl', qp.replace(/\/+$/, ''));
+      try { localStorage.setItem('pawplyWorkerUrl', qp.replace(/\/+$/, '')); } catch {}
+      return qp.replace(/\/+$/, '');
     }
-    return String(window.__PAWPLY_WORKER_URL__ || localStorage.getItem('pawplyWorkerUrl') || '').replace(/\/+$/, '');
+    const isProd = /(?:^|\.)furrypals\.xyz$/i.test(window.location.hostname || '');
+    const prodDefault = isProd ? 'https://api.furrypals.xyz' : '';
+    return String(window.__PAWPLY_WORKER_URL__ || localStorage.getItem('pawplyWorkerUrl') || prodDefault).replace(/\/+$/, '');
   } catch {
     return '';
   }
@@ -484,7 +487,9 @@ export function getConfiguredRunnerPool() {
         return cleaned;
       }
     }
-    const raw = window.__PAWPLY_RUNNER_POOL__ || window.__PAWPLY_RUNNER_URL__ || localStorage.getItem('pawplyRunnerUrl') || '';
+    const isProd = /(?:^|\.)furrypals\.xyz$/i.test(window.location.hostname || '');
+    const prodDefault = isProd ? ['wss://runner.furrypals.xyz'] : [];
+    const raw = window.__PAWPLY_RUNNER_POOL__ || window.__PAWPLY_RUNNER_URL__ || localStorage.getItem('pawplyRunnerUrl') || prodDefault;
     const list = Array.isArray(raw) ? raw : String(raw).split(',');
     return list.map((s) => String(s || '').trim().replace(/\/+$/, '')).filter((s) => /^wss?:\/\//i.test(s));
   } catch {
@@ -1035,4 +1040,30 @@ export async function inspectAndPrepareAtsPayload(job, profile = {}, prefs = {})
     coverPitch,
     atsNotes
   };
+}
+
+export async function tailorPdfForJobApplication(profile = {}, job = {}, fallbackPdf = null) {
+  if (!profile || (!profile.skills?.length && !profile.experienceList?.length && !profile.summary)) {
+    return { pdf: fallbackPdf, tailored: false, matchedKeywords: [] };
+  }
+  const { blob, fileName, matchedKeywords } = tailorResumeForJob(profile, job, job.match || null);
+  try {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    const base64 = btoa(bin);
+    return {
+      tailored: true,
+      matchedKeywords,
+      pdf: {
+        fileName,
+        mimeType: 'application/pdf',
+        sizeKb: Math.max(1, Math.round(blob.size / 1024)),
+        base64,
+        dataUrl: `data:application/pdf;base64,${base64}`
+      }
+    };
+  } catch {
+    return { pdf: fallbackPdf, tailored: false, matchedKeywords: [] };
+  }
 }

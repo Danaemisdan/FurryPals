@@ -30,6 +30,23 @@ async function getAccountKey(request, bodyEmail = '') {
   return email ? `email:${email}` : `ip:${ip}`;
 }
 
+async function verifyRazorpaySignature(orderId, paymentId, signature, secret) {
+  if (!orderId || !paymentId || !signature || !secret) return false;
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${orderId}|${paymentId}`));
+  const expected = [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  if (expected.length !== signature.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ signature.charCodeAt(i);
+  return diff === 0;
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === 'OPTIONS') {
@@ -263,9 +280,37 @@ export default {
       return jsonResp(result, 200, env);
     }
 
-    // 4. Razorpay Payment Verification Stub -> Credits +100 into D1
+    // 4. Razorpay Order Creation + HMAC-SHA256 Verified Unlock -> Credits +100 into D1
+    if (request.method === 'POST' && path === '/api/razorpay/create-order') {
+      if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
+        return jsonResp({ ok: true, demoMode: true, keyId: '', amountPaise: 2500, currency: 'INR' }, 200, env);
+      }
+      const auth = btoa(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`);
+      const ordRes = await fetch('https://api.razorpay.com/v1/orders', {
+        method: 'POST',
+        headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount: 2500, currency: 'INR', receipt: `fp_${Date.now()}` })
+      });
+      const ord = await ordRes.json().catch(() => ({}));
+      if (!ordRes.ok || !ord.id) {
+        return jsonResp({ ok: false, error: ord?.error?.description || 'Failed to create Razorpay order' }, 502, env);
+      }
+      return jsonResp({ ok: true, demoMode: false, keyId: env.RAZORPAY_KEY_ID, orderId: ord.id, amountPaise: 2500, currency: 'INR' }, 200, env);
+    }
+
     if (request.method === 'POST' && path === '/api/quota/unlock') {
       const body = await request.json().catch(() => ({}));
+      if (env.RAZORPAY_KEY_SECRET) {
+        const valid = await verifyRazorpaySignature(
+          body.razorpay_order_id,
+          body.razorpay_payment_id,
+          body.razorpay_signature,
+          env.RAZORPAY_KEY_SECRET
+        );
+        if (!valid) {
+          return jsonResp({ ok: false, error: 'Invalid or missing Razorpay payment signature.' }, 403, env);
+        }
+      }
       const key = await getAccountKey(request, body.email || '');
       if (!env.DB) return jsonResp({ ok: true, paidCredits: PACK_100_CREDITS }, 200, env);
       const row = await env.DB.prepare('SELECT * FROM quota_ledger WHERE account_key = ?').bind(key).first();
@@ -276,6 +321,6 @@ export default {
       return jsonResp({ ok: true, paidCredits }, 200, env);
     }
 
-    return jsonResp({ ok: true, service: 'furrypals-api' }, 200, env);
+    return jsonResp({ ok: true, service: 'furrypals-api', hasD1: Boolean(env.DB), hasResend: Boolean(env.RESEND_API_KEY), hasRazorpay: Boolean(env.RAZORPAY_KEY_SECRET) }, 200, env);
   }
 };

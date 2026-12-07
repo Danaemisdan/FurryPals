@@ -121641,6 +121641,52 @@ ${xrefOffset}
     score = Math.min(99, Math.max(12, score + roleBonus));
     return { score, matchedSkills, missingSkills };
   }
+  function tailorResumeForJob(profile = {}, job = {}, precomputedMatch = null) {
+    const p = profile || {};
+    const jdCombined = `${job.title || ""} ${job.description || ""} ${(job.tags || []).join(" ")}`.trim();
+    const match = precomputedMatch?.matchedSkills ? precomputedMatch : scoreJobMatchFast(p, jdCombined, job.title || "");
+    const matchedLower = new Set((match.matchedSkills || []).map((s) => String(s).toLowerCase()));
+    const jdTokens = new Set(jdCombined.toLowerCase().match(/[a-z0-9+#.]{3,}/g) || []);
+    const origSkills = Array.isArray(p.skills) ? [...p.skills] : [];
+    const prioritizedSkills = [
+      ...origSkills.filter((s) => matchedLower.has(String(s).toLowerCase()) || jdTokens.has(String(s).toLowerCase())),
+      ...origSkills.filter((s) => !matchedLower.has(String(s).toLowerCase()) && !jdTokens.has(String(s).toLowerCase()))
+    ];
+    const tailoredExp = (Array.isArray(p.experienceList) ? p.experienceList : []).map((exp) => {
+      const bullets = Array.isArray(exp.bullets) ? [...exp.bullets] : [];
+      const scoredBullets = bullets.map((b, idx) => {
+        const words = new Set(String(b).toLowerCase().match(/[a-z0-9+#.]{3,}/g) || []);
+        let hits = 0;
+        for (const w of words) if (jdTokens.has(w)) hits++;
+        return { b, hits, idx };
+      });
+      scoredBullets.sort((a, b) => b.hits - a.hits || a.idx - b.idx);
+      return { ...exp, bullets: scoredBullets.map((x) => x.b) };
+    });
+    const topMatched = (match.matchedSkills || prioritizedSkills).slice(0, 4);
+    const tailoredHeadline = job.title && p.headline ? `${p.headline} | Target: ${job.title}` : p.headline || job.title || "";
+    const tailoredSummary = [
+      p.summary || "",
+      topMatched.length && job.company ? `Core alignment for ${job.company} (${job.title || "role"}): ${topMatched.join(", ")}.` : ""
+    ].filter(Boolean).join(" ").trim();
+    const tailoredProfile = {
+      ...p,
+      headline: tailoredHeadline,
+      summary: tailoredSummary,
+      skills: prioritizedSkills,
+      experienceList: tailoredExp
+    };
+    const cleanPerson = String(p.name || "Candidate").replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_|_$/g, "");
+    const cleanCo = String(job.company || "Role").replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 24);
+    const fileName = `${cleanPerson}_${cleanCo}_Resume.pdf`;
+    const blob = buildResumePdfBlob(tailoredProfile);
+    return {
+      tailoredProfile,
+      blob,
+      fileName,
+      matchedKeywords: topMatched
+    };
+  }
   function mapProfileToAtsQuestions(profile = {}, questions = [], prefs = {}) {
     const p = profile || {};
     const mapped = [];
@@ -121888,6 +121934,39 @@ ${xrefOffset}
     cur.unlockedAt = (/* @__PURE__ */ new Date()).toISOString();
     const saved = saveMobileQuota(cur);
     return { ok: true, summary: summarizeMobileQuota(saved) };
+  }
+  async function syncQuotaWithWorker(workerUrl = "", candidateEmail = "") {
+    if (!workerUrl) return null;
+    try {
+      const u = new URL(`${workerUrl}/api/quota`);
+      if (candidateEmail) u.searchParams.set("email", candidateEmail);
+      const res = await fetch(u.toString());
+      if (!res.ok) return null;
+      const srv = await res.json();
+      const cur = loadMobileQuota(candidateEmail);
+      const merged = {
+        ...cur,
+        freeUsed: Math.max(cur.freeUsed || 0, Math.min(MOBILE_FREE_LIMIT, MOBILE_FREE_LIMIT - Number(srv.freeRemaining ?? MOBILE_FREE_LIMIT))),
+        paidCredits: Math.max(cur.paidCredits || 0, Number(srv.paidCredits || 0))
+      };
+      const saved = saveMobileQuota(merged);
+      return summarizeMobileQuota(saved);
+    } catch {
+      return null;
+    }
+  }
+  async function consumeServerCredit(workerUrl = "", candidateEmail = "") {
+    if (!workerUrl) return null;
+    try {
+      const res = await fetch(`${workerUrl}/api/quota/consume`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: candidateEmail || "" })
+      });
+      return await res.json().catch(() => null);
+    } catch {
+      return null;
+    }
   }
 
   // website/src/mobile-ats.js
@@ -122319,9 +122398,15 @@ ${xrefOffset}
     try {
       const qp = new URLSearchParams(window.location.search).get("worker");
       if (qp && /^https?:\/\//i.test(qp)) {
-        localStorage.setItem("pawplyWorkerUrl", qp.replace(/\/+$/, ""));
+        try {
+          localStorage.setItem("pawplyWorkerUrl", qp.replace(/\/+$/, ""));
+        } catch {
+        }
+        return qp.replace(/\/+$/, "");
       }
-      return String(window.__PAWPLY_WORKER_URL__ || localStorage.getItem("pawplyWorkerUrl") || "").replace(/\/+$/, "");
+      const isProd = /(?:^|\.)furrypals\.xyz$/i.test(window.location.hostname || "");
+      const prodDefault = isProd ? "https://api.furrypals.xyz" : "";
+      return String(window.__PAWPLY_WORKER_URL__ || localStorage.getItem("pawplyWorkerUrl") || prodDefault).replace(/\/+$/, "");
     } catch {
       return "";
     }
@@ -122340,7 +122425,9 @@ ${xrefOffset}
           return cleaned;
         }
       }
-      const raw = window.__PAWPLY_RUNNER_POOL__ || window.__PAWPLY_RUNNER_URL__ || localStorage.getItem("pawplyRunnerUrl") || "";
+      const isProd = /(?:^|\.)furrypals\.xyz$/i.test(window.location.hostname || "");
+      const prodDefault = isProd ? ["wss://runner.furrypals.xyz"] : [];
+      const raw = window.__PAWPLY_RUNNER_POOL__ || window.__PAWPLY_RUNNER_URL__ || localStorage.getItem("pawplyRunnerUrl") || prodDefault;
       const list = Array.isArray(raw) ? raw : String(raw).split(",");
       return list.map((s) => String(s || "").trim().replace(/\/+$/, "")).filter((s) => /^wss?:\/\//i.test(s));
     } catch {
@@ -122819,6 +122906,31 @@ ${xrefOffset}
       coverPitch,
       atsNotes
     };
+  }
+  async function tailorPdfForJobApplication(profile = {}, job = {}, fallbackPdf = null) {
+    if (!profile || !profile.skills?.length && !profile.experienceList?.length && !profile.summary) {
+      return { pdf: fallbackPdf, tailored: false, matchedKeywords: [] };
+    }
+    const { blob, fileName, matchedKeywords } = tailorResumeForJob(profile, job, job.match || null);
+    try {
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      let bin = "";
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      const base64 = btoa(bin);
+      return {
+        tailored: true,
+        matchedKeywords,
+        pdf: {
+          fileName,
+          mimeType: "application/pdf",
+          sizeKb: Math.max(1, Math.round(blob.size / 1024)),
+          base64,
+          dataUrl: `data:application/pdf;base64,${base64}`
+        }
+      };
+    } catch {
+      return { pdf: fallbackPdf, tailored: false, matchedKeywords: [] };
+    }
   }
 
   // website/src/jobs-main.js
@@ -124241,6 +124353,7 @@ ${xrefOffset}
       liveApplyModal.classList.add("open");
       anchorPetForCurrentStep();
       const workerUrl = getConfiguredWorkerUrl();
+      const activePdf = packet.tailoredPdf || savedPdf;
       if (packet.applyEmail && workerUrl) {
         statusEl.textContent = `Tier 1 Direct Email \u2192 ${packet.applyEmail}...`;
         const mailRes = await dispatchResendEmailApply({
@@ -124253,7 +124366,7 @@ ${xrefOffset}
           company: job.company,
           jobId: job.id,
           coverNote: packet.coverPitch,
-          resumePdf: savedPdf
+          resumePdf: activePdf
         });
         if (mailRes.ok) {
           statusEl.style.color = "#059669";
@@ -124273,7 +124386,7 @@ ${xrefOffset}
           title: job.title,
           profile,
           prefs,
-          savedPdf,
+          savedPdf: activePdf,
           coverPitch: packet.coverPitch,
           mappedAnswers: packet.mappedAnswers
         });
@@ -124290,7 +124403,14 @@ ${xrefOffset}
       if (runnerUrl && prefilledUrl && prefilledUrl !== "#") {
         const fieldsContainerBox = document.getElementById("live-apply-fields");
         if (fieldsContainerBox) fieldsContainerBox.textContent = "";
-        const runnerRes = await runLivePlaywrightSession(runnerUrl, job, packet, prefilledUrl, statusEl, true);
+        const runnerRes = await runLivePlaywrightSession(
+          runnerUrl,
+          job,
+          { ...packet, tailoredPdf: activePdf },
+          prefilledUrl,
+          statusEl,
+          true
+        );
         if (runnerRes?.verifiedSubmitted) {
           return { ok: true, verifiedSubmitted: true, status: "submitted_verified", channel: runnerRes.channel || "playwright_runner" };
         }
@@ -124312,7 +124432,7 @@ ${xrefOffset}
         { label: "Full Name", value: profile?.name || "Candidate" },
         { label: "Email", value: profile?.email || "\u2014" },
         { label: "Phone Number", value: profile?.phone || "\u2014" },
-        { label: "Resume Attachment", value: savedPdf?.fileName ? `\u{1F4CE} ${savedPdf.fileName} (${savedPdf.sizeKb} KB)` : "\u{1F4CE} Parsed Resume Profile" },
+        { label: "Resume Attachment", value: (packet.tailoredPdf || savedPdf)?.fileName ? `\u{1F4CE} ${(packet.tailoredPdf || savedPdf).fileName} (${(packet.tailoredPdf || savedPdf).sizeKb} KB${packet.tailoredKeywords?.length ? " \xB7 Tailored" : ""})` : "\u{1F4CE} Parsed Resume Profile" },
         { label: "Location / Auth", value: `${prefs.location || "Remote"} \xB7 Authorized` },
         { label: "Why You / Cover Note", value: packet.coverPitch }
       ];
@@ -124397,7 +124517,14 @@ ${xrefOffset}
           break;
         }
         batchCount++;
-        const packet = await inspectAndPrepareAtsPayload(job, { ...profile || {}, savedFileName: savedPdf?.fileName || "" }, prefs);
+        const [packet, tailoredResult] = await Promise.all([
+          inspectAndPrepareAtsPayload(job, { ...profile || {}, savedFileName: savedPdf?.fileName || "" }, prefs),
+          tailorPdfForJobApplication(profile, job, savedPdf)
+        ]);
+        if (tailoredResult?.pdf) {
+          packet.tailoredPdf = tailoredResult.pdf;
+          packet.tailoredKeywords = tailoredResult.matchedKeywords || [];
+        }
         if (stopRequested) break;
         const stepOutcome = await animateLiveFormFill(job, packet, batchCount, plannedTotal);
         if (stopRequested) break;
@@ -124409,6 +124536,9 @@ ${xrefOffset}
           break;
         }
         const credit = consumeMobileCredit(profile?.email || "");
+        if (credit.allowed && getConfiguredWorkerUrl()) {
+          consumeServerCredit(getConfiguredWorkerUrl(), profile?.email || "");
+        }
         if (!credit.allowed) {
           liveApplyModal.classList.remove("open");
           paywallModal.classList.add("open");
@@ -124814,19 +124944,69 @@ ${bEdu}` : ""
     dockQuotaBtn.onclick = () => paywallModal.classList.add("open");
     document.getElementById("close-paywall-btn").onclick = () => paywallModal.classList.remove("open");
     document.getElementById("close-inspector-btn").onclick = () => inspectorModal.classList.remove("open");
-    document.getElementById("unlock-25-btn").onclick = () => {
+    document.getElementById("unlock-25-btn").onclick = async () => {
+      const workerUrl = getConfiguredWorkerUrl();
+      if (workerUrl) {
+        try {
+          const ordRes = await fetch(`${workerUrl}/api/razorpay/create-order`, { method: "POST" }).then((r) => r.json());
+          if (ordRes && ordRes.demoMode === false && ordRes.orderId) {
+            if (!window.Razorpay) {
+              await new Promise((res2, rej) => {
+                const s = document.createElement("script");
+                s.src = "https://checkout.razorpay.com/v1/checkout.js";
+                s.onload = res2;
+                s.onerror = rej;
+                document.head.appendChild(s);
+              });
+            }
+            if (window.Razorpay) {
+              const rzp = new window.Razorpay({
+                key: ordRes.keyId,
+                amount: ordRes.amountPaise || 2500,
+                currency: "INR",
+                name: "FurryPals",
+                description: "Starter Pack \u2014 +100 Job Applications",
+                order_id: ordRes.orderId,
+                prefill: { name: profile?.name || "", email: profile?.email || "", contact: profile?.phone || "" },
+                handler: async (pay) => {
+                  const ver = await fetch(`${workerUrl}/api/quota/unlock`, {
+                    method: "POST",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({ email: profile?.email || "", ...pay })
+                  }).then((r) => r.json());
+                  if (ver?.ok) {
+                    const res2 = activateMobilePack25();
+                    paywallModal.classList.remove("open");
+                    syncQuotaUi();
+                    pet.spawnHeart(3);
+                    pet.setMood("celebrate", `+100 apps unlocked (${res2.summary.remaining} ready)!`);
+                  }
+                }
+              });
+              rzp.open();
+              return;
+            }
+          }
+        } catch (_) {
+        }
+      }
       const res = activateMobilePack25();
       paywallModal.classList.remove("open");
       syncQuotaUi();
       pet.spawnHeart(3);
       pet.setMood("celebrate", `+100 apps unlocked (${res.summary.remaining} ready)!`);
     };
-    getConfiguredWorkerUrl();
+    const bootWorkerUrl = getConfiguredWorkerUrl();
     getConfiguredRunnerUrl();
     renderCustomizationDrawer();
     syncQuotaUi();
     goToStep(currentStep);
     hydrateQuotaFromPersistentLayers(profile?.email || "").then(() => syncQuotaUi());
+    if (bootWorkerUrl) {
+      syncQuotaWithWorker(bootWorkerUrl, profile?.email || "").then((s) => {
+        if (s) syncQuotaUi();
+      });
+    }
     const feed = await fetchLiveAtsJobs();
     jobs = feed.jobs && feed.jobs.length > 0 ? feed.jobs : FALLBACK_SNAPSHOT;
     document.getElementById("feed-status").textContent = feed.sourceMode === "offline_cache" ? `${jobs.length} curated ATS roles` : `${jobs.length} live ATS jobs fetched`;

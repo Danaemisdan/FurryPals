@@ -216,3 +216,38 @@ export function activateMobilePack25() {
   const saved = saveMobileQuota(cur);
   return { ok: true, summary: summarizeMobileQuota(saved) };
 }
+
+export async function syncQuotaWithWorker(workerUrl = '', candidateEmail = '') {
+  if (!workerUrl) return null;
+  try {
+    const u = new URL(`${workerUrl}/api/quota`);
+    if (candidateEmail) u.searchParams.set('email', candidateEmail);
+    const res = await fetch(u.toString());
+    if (!res.ok) return null;
+    const srv = await res.json();
+    const cur = loadMobileQuota(candidateEmail);
+    const merged = {
+      ...cur,
+      freeUsed: Math.max(cur.freeUsed || 0, Math.min(MOBILE_FREE_LIMIT, MOBILE_FREE_LIMIT - Number(srv.freeRemaining ?? MOBILE_FREE_LIMIT))),
+      paidCredits: Math.max(cur.paidCredits || 0, Number(srv.paidCredits || 0))
+    };
+    const saved = saveMobileQuota(merged);
+    return summarizeMobileQuota(saved);
+  } catch {
+    return null;
+  }
+}
+
+export async function consumeServerCredit(workerUrl = '', candidateEmail = '') {
+  if (!workerUrl) return null;
+  try {
+    const res = await fetch(`${workerUrl}/api/quota/consume`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: candidateEmail || '' })
+    });
+    return await res.json().catch(() => null);
+  } catch {
+    return null;
+  }
+}

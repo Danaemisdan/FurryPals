@@ -680,6 +680,73 @@ export function scoreJobMatchFast(profile, jdText = '', jobTitle = '') {
   return { score, matchedSkills, missingSkills };
 }
 
+/**
+ * Produces a per-job optimized copy of the candidate's real profile and renders
+ * an ATS-friendly PDF blob prioritizing matched skills and relevant bullets
+ * without fabricating unverified skills or experience.
+ */
+export function tailorResumeForJob(profile = {}, job = {}, precomputedMatch = null) {
+  const p = profile || {};
+  const jdCombined = `${job.title || ''} ${job.description || ''} ${(job.tags || []).join(' ')}`.trim();
+  const match = precomputedMatch?.matchedSkills
+    ? precomputedMatch
+    : scoreJobMatchFast(p, jdCombined, job.title || '');
+
+  const matchedLower = new Set((match.matchedSkills || []).map((s) => String(s).toLowerCase()));
+  const jdTokens = new Set((jdCombined.toLowerCase().match(/[a-z0-9+#.]{3,}/g) || []));
+
+  // Move matched candidate skills to the front so ATS keyword scanners score maximum relevance early
+  const origSkills = Array.isArray(p.skills) ? [...p.skills] : [];
+  const prioritizedSkills = [
+    ...origSkills.filter((s) => matchedLower.has(String(s).toLowerCase()) || jdTokens.has(String(s).toLowerCase())),
+    ...origSkills.filter((s) => !matchedLower.has(String(s).toLowerCase()) && !jdTokens.has(String(s).toLowerCase()))
+  ];
+
+  // Rank bullets inside each experience entry by relevance to this job description
+  const tailoredExp = (Array.isArray(p.experienceList) ? p.experienceList : []).map((exp) => {
+    const bullets = Array.isArray(exp.bullets) ? [...exp.bullets] : [];
+    const scoredBullets = bullets.map((b, idx) => {
+      const words = new Set((String(b).toLowerCase().match(/[a-z0-9+#.]{3,}/g) || []));
+      let hits = 0;
+      for (const w of words) if (jdTokens.has(w)) hits++;
+      return { b, hits, idx };
+    });
+    scoredBullets.sort((a, b) => (b.hits - a.hits) || (a.idx - b.idx));
+    return { ...exp, bullets: scoredBullets.map((x) => x.b) };
+  });
+
+  const topMatched = (match.matchedSkills || prioritizedSkills).slice(0, 4);
+  const tailoredHeadline = job.title && p.headline
+    ? `${p.headline} | Target: ${job.title}`
+    : (p.headline || job.title || '');
+  const tailoredSummary = [
+    p.summary || '',
+    topMatched.length && job.company
+      ? `Core alignment for ${job.company} (${job.title || 'role'}): ${topMatched.join(', ')}.`
+      : ''
+  ].filter(Boolean).join(' ').trim();
+
+  const tailoredProfile = {
+    ...p,
+    headline: tailoredHeadline,
+    summary: tailoredSummary,
+    skills: prioritizedSkills,
+    experienceList: tailoredExp
+  };
+
+  const cleanPerson = String(p.name || 'Candidate').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '');
+  const cleanCo = String(job.company || 'Role').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 24);
+  const fileName = `${cleanPerson}_${cleanCo}_Resume.pdf`;
+  const blob = buildResumePdfBlob(tailoredProfile);
+
+  return {
+    tailoredProfile,
+    blob,
+    fileName,
+    matchedKeywords: topMatched
+  };
+}
+
 export function mapProfileToAtsQuestions(profile = {}, questions = [], prefs = {}) {
   const p = profile || {};
   const mapped = [];
