@@ -363,9 +363,15 @@ async function fetchRemotiveJobs() {
 }
 
 async function fetchArbeitnowJobs() {
-  const data = await fetchJson('https://www.arbeitnow.com/api/job-board-api');
-  if (!Array.isArray(data?.data)) return [];
-  return data.data.slice(0, 50).map((j) => ({
+  const [p1, p2] = await Promise.allSettled([
+    fetchJson('https://www.arbeitnow.com/api/job-board-api?page=1'),
+    fetchJson('https://www.arbeitnow.com/api/job-board-api?page=2')
+  ]);
+  const rows = [
+    ...(p1.status === 'fulfilled' && Array.isArray(p1.value?.data) ? p1.value.data : []),
+    ...(p2.status === 'fulfilled' && Array.isArray(p2.value?.data) ? p2.value.data : [])
+  ];
+  return rows.slice(0, 140).map((j) => ({
     id: `abn:${j.slug}`,
     source: 'arbeitnow',
     boardToken: 'arbeitnow',
@@ -380,6 +386,52 @@ async function fetchArbeitnowJobs() {
     updatedAt: '',
     isLive: true
   }));
+}
+
+async function fetchRemoteOkJobs() {
+  const data = await fetchJson('https://remoteok.com/api', 5200);
+  if (!Array.isArray(data)) return [];
+  return data
+    .filter((j) => j && j.position && (j.apply_url || j.url))
+    .slice(0, 90)
+    .map((j) => ({
+      id: `rok:${j.id || j.slug}`,
+      source: 'remoteok',
+      boardToken: 'remoteok',
+      externalId: String(j.id || j.slug),
+      company: String(j.company || 'Company').trim(),
+      title: String(j.position || 'Remote Role').trim(),
+      location: String(j.location || 'Worldwide / Remote').trim(),
+      remote: true,
+      applyUrl: j.apply_url || j.url || 'https://remoteok.com',
+      description: stripHtml(j.description || '').slice(0, 900),
+      tags: Array.isArray(j.tags) ? j.tags.slice(0, 6) : inferTagsFromTitle(j.position || ''),
+      updatedAt: j.date || '',
+      isLive: true
+    }));
+}
+
+async function fetchWorkableBoard(slug, companyName) {
+  const data = await fetchJson(`https://apply.workable.com/api/v1/widget/accounts/${slug}`, 4800);
+  if (!Array.isArray(data?.jobs)) return [];
+  return data.jobs.map((j) => {
+    const loc = [j.city, j.state, j.country].filter(Boolean).join(', ') || (j.telecommuting ? 'Remote' : 'Global');
+    return {
+      id: `wrk:${slug}:${j.shortcode || j.id}`,
+      source: 'workable',
+      boardToken: slug,
+      externalId: String(j.shortcode || j.id || ''),
+      company: companyName || slug,
+      title: j.title || 'Open Role',
+      location: loc,
+      remote: Boolean(j.telecommuting || /remote/i.test(loc)),
+      applyUrl: j.url || `https://apply.workable.com/${slug}/j/${j.shortcode}/`,
+      description: stripHtml(j.description || '').slice(0, 900),
+      tags: inferTagsFromTitle(j.title || '', j.department || ''),
+      updatedAt: j.published_on || '',
+      isLive: true
+    };
+  });
 }
 
 async function fetchJobicyJobs() {
@@ -434,12 +486,35 @@ export function getConfiguredRunnerUrl() {
   }
 }
 
-export async function fetchWorkerJobs({ query = '', location = '', country = 'in', workerUrl = getConfiguredWorkerUrl() } = {}) {
+export function resolveAdzunaCountryCode(countryOrLocation = '') {
+  const raw = String(countryOrLocation || '').toLowerCase();
+  if (/\b(australia|melbourne|sydney|victoria|brisbane|perth)\b/.test(raw)) return 'au';
+  if (/\b(united kingdom|uk|london|manchester|england|scotland)\b/.test(raw)) return 'gb';
+  if (/\b(canada|toronto|vancouver|ontario|montreal)\b/.test(raw)) return 'ca';
+  if (/\b(united states|usa|us|san francisco|new york|austin|seattle|california)\b/.test(raw)) return 'us';
+  if (/\b(germany|berlin|munich|deutschland)\b/.test(raw)) return 'de';
+  if (/\b(france|paris)\b/.test(raw)) return 'fr';
+  if (/\b(netherlands|amsterdam|holland)\b/.test(raw)) return 'nl';
+  if (/\b(singapore)\b/.test(raw)) return 'sg';
+  if (/\b(new zealand|auckland|wellington)\b/.test(raw)) return 'nz';
+  if (/\b(brazil|sao paulo)\b/.test(raw)) return 'br';
+  if (/\b(poland|warsaw)\b/.test(raw)) return 'pl';
+  if (/\b(italy|milan|rome)\b/.test(raw)) return 'it';
+  if (/\b(spain|madrid|barcelona)\b/.test(raw)) return 'es';
+  if (/\b(switzerland|zurich)\b/.test(raw)) return 'ch';
+  if (/\b(austria|vienna)\b/.test(raw)) return 'at';
+  if (/\b(south africa|cape town)\b/.test(raw)) return 'za';
+  if (/\b(mexico)\b/.test(raw)) return 'mx';
+  return 'in';
+}
+
+export async function fetchWorkerJobs({ query = '', location = '', country = '', workerUrl = getConfiguredWorkerUrl() } = {}) {
   if (!workerUrl) return [];
   const u = new URL(`${workerUrl}/api/jobs`);
   if (query) u.searchParams.set('q', query);
   if (location) u.searchParams.set('location', location);
-  if (country) u.searchParams.set('country', country);
+  const cc = resolveAdzunaCountryCode(`${country} ${location}`);
+  u.searchParams.set('country', cc);
   const data = await fetchJson(u.toString(), 4800);
   return Array.isArray(data?.jobs) ? data.jobs : [];
 }
@@ -528,15 +603,17 @@ export async function fetchDynamicQueryJobs({ query = '', location = '', country
 
 export async function fetchLiveAtsJobs(options = {}) {
   const workerUrl = options.workerUrl || getConfiguredWorkerUrl();
-  // Concurrent public API fetch across full Greenhouse + Lever + Ashby + SmartRecruiters + Remotive + Arbeitnow + Jobicy (+ Cloudflare Worker Adzuna cache when configured)
+  // Concurrent public API fetch across 80+ Greenhouse/Lever/Ashby/SmartRecruiters/Workable boards + Remotive + Arbeitnow + Jobicy + RemoteOK
   const tasks = [
     ...GREENHOUSE_BOARDS.map(fetchGreenhouseBoard),
     ...LEVER_BOARDS.map(fetchLeverBoard),
     ...ASHBY_BOARDS.map(fetchAshbyBoard),
     ...SMARTRECRUITERS_BOARDS.map(fetchSmartRecruitersBoard),
+    fetchWorkableBoard('huggingface', 'Hugging Face'),
     fetchRemotiveJobs(),
     fetchArbeitnowJobs(),
     fetchJobicyJobs(),
+    fetchRemoteOkJobs(),
     ...(workerUrl ? [fetchWorkerJobs({ ...options, workerUrl })] : []),
     fetchJson('/data/jobs.json', 1800).then((d) => (Array.isArray(d?.jobs) ? d.jobs : []))
   ];

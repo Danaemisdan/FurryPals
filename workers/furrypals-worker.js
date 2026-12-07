@@ -36,11 +36,13 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
 
-    // 1. Multi-Industry Any-City Job Search (Adzuna cached in D1)
+    // 1. Multi-Industry Any-City Global Job Search (Adzuna 18 countries + Himalayas + WorkingNomads, cached 6h in D1)
     if (request.method === 'GET' && path === '/api/jobs') {
       const q = (url.searchParams.get('q') || '').trim();
       const where = (url.searchParams.get('location') || '').trim();
-      const country = (url.searchParams.get('country') || 'in').toLowerCase();
+      const allowedCountries = new Set(['au', 'at', 'be', 'br', 'ca', 'ch', 'de', 'es', 'fr', 'gb', 'in', 'it', 'mx', 'nl', 'nz', 'pl', 'sg', 'us', 'za']);
+      const rawCountry = (url.searchParams.get('country') || 'in').toLowerCase();
+      const country = allowedCountries.has(rawCountry) ? rawCountry : 'in';
       const cacheKey = `${country}::${where.toLowerCase()}::${q.toLowerCase()}`;
       const nowSec = Math.floor(Date.now() / 1000);
 
@@ -52,41 +54,87 @@ export default {
         }
       }
 
-      if (!env.ADZUNA_APP_ID || !env.ADZUNA_APP_KEY) {
-        return jsonResp({ source: 'unconfigured', jobs: [] }, 200, env);
+      const merged = [];
+      if (env.ADZUNA_APP_ID && env.ADZUNA_APP_KEY) {
+        const apiUrl = new URL(`https://api.adzuna.com/v1/api/jobs/${country}/search/1`);
+        apiUrl.searchParams.set('app_id', env.ADZUNA_APP_ID);
+        apiUrl.searchParams.set('app_key', env.ADZUNA_APP_KEY);
+        apiUrl.searchParams.set('results_per_page', '50');
+        if (q) apiUrl.searchParams.set('what', q);
+        if (where) apiUrl.searchParams.set('where', where);
+
+        const res = await fetch(apiUrl.toString()).catch(() => null);
+        if (res?.ok) {
+          const data = await res.json().catch(() => ({}));
+          for (const r of (data.results || [])) {
+            merged.push({
+              id: `adz:${r.id}`,
+              source: 'adzuna',
+              boardToken: 'adzuna',
+              externalId: String(r.id),
+              company: r.company?.display_name || 'Hiring Company',
+              title: r.title || 'Open Role',
+              location: r.location?.display_name || where || 'Global',
+              remote: /remote|work from home/i.test(`${r.title} ${r.description}`),
+              applyUrl: r.redirect_url || '',
+              description: String(r.description || '').slice(0, 900),
+              tags: r.category?.label ? [r.category.label.toLowerCase()] : [],
+              updatedAt: r.created || '',
+              isLive: true
+            });
+          }
+        }
       }
 
-      const apiUrl = new URL(`https://api.adzuna.com/v1/api/jobs/${country}/search/1`);
-      apiUrl.searchParams.set('app_id', env.ADZUNA_APP_ID);
-      apiUrl.searchParams.set('app_key', env.ADZUNA_APP_KEY);
-      apiUrl.searchParams.set('results_per_page', '50');
-      if (q) apiUrl.searchParams.set('what', q);
-      if (where) apiUrl.searchParams.set('where', where);
+      // Free global server-side feeds (Himalayas + WorkingNomads)
+      const [himRes, wnRes] = await Promise.allSettled([
+        fetch('https://himalayas.app/jobs/api?limit=50').then((r) => (r.ok ? r.json() : null)),
+        fetch('https://www.workingnomads.com/api/exposed_jobs/').then((r) => (r.ok ? r.json() : null))
+      ]);
+      if (himRes.status === 'fulfilled' && Array.isArray(himRes.value?.jobs)) {
+        for (const h of himRes.value.jobs) {
+          merged.push({
+            id: `him:${h.guid || h.title}`,
+            source: 'himalayas',
+            boardToken: 'himalayas',
+            externalId: String(h.guid || ''),
+            company: h.companyName || 'Company',
+            title: h.title || 'Remote Role',
+            location: Array.isArray(h.locationRestrictions) && h.locationRestrictions.length ? h.locationRestrictions.join(', ') : 'Worldwide / Remote',
+            remote: true,
+            applyUrl: h.applicationLink || 'https://himalayas.app',
+            description: String(h.excerpt || '').slice(0, 900),
+            tags: Array.isArray(h.categories) ? h.categories.slice(0, 5) : [],
+            updatedAt: '',
+            isLive: true
+          });
+        }
+      }
+      if (wnRes.status === 'fulfilled' && Array.isArray(wnRes.value)) {
+        for (const w of wnRes.value.slice(0, 40)) {
+          merged.push({
+            id: `wn:${w.url || w.title}`,
+            source: 'workingnomads',
+            boardToken: 'workingnomads',
+            externalId: String(w.url || ''),
+            company: w.company_name || 'Company',
+            title: w.title || 'Remote Role',
+            location: w.location || 'Worldwide / Remote',
+            remote: true,
+            applyUrl: w.url || 'https://www.workingnomads.com',
+            description: String(w.description || '').replace(/<[^>]+>/g, ' ').slice(0, 900),
+            tags: Array.isArray(w.tags) ? w.tags.slice(0, 5) : [],
+            updatedAt: w.pub_date || '',
+            isLive: true
+          });
+        }
+      }
 
-      const res = await fetch(apiUrl.toString());
-      if (!res.ok) return jsonResp({ error: 'adzuna_upstream_failed', jobs: [] }, 502, env);
-      const data = await res.json();
-      const normalized = (data.results || []).map((r) => ({
-        id: `adz:${r.id}`,
-        source: 'adzuna',
-        boardToken: 'adzuna',
-        externalId: String(r.id),
-        company: r.company?.display_name || 'Hiring Company',
-        title: r.title || 'Open Role',
-        location: r.location?.display_name || where || 'Global',
-        remote: /remote|work from home/i.test(`${r.title} ${r.description}`),
-        applyUrl: r.redirect_url || '',
-        description: String(r.description || '').slice(0, 900),
-        tags: r.category?.label ? [r.category.label.toLowerCase()] : [],
-        updatedAt: r.created || '',
-        isLive: true
-      }));
-
-      if (env.DB && normalized.length) {
+      if (env.DB && merged.length) {
         await env.DB.prepare('INSERT OR REPLACE INTO jobs_cache (cache_key, payload, fetched_at) VALUES (?, ?, ?)')
-          .bind(cacheKey, JSON.stringify(normalized), nowSec).run();
+          .bind(cacheKey, JSON.stringify(merged), nowSec).run();
       }
-      return jsonResp({ source: 'adzuna_live', jobs: normalized }, 200, env);
+      return jsonResp({ source: 'global_live', jobs: merged }, 200, env);
     }
 
     // 2. Uncheatable Cloudflare D1 Quota Ledger
