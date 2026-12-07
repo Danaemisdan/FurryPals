@@ -1,17 +1,43 @@
-# FurryPals Playwright Live Browser Runner
+# FurryPals Playwright Live Browser Runner ($0 Dual-Node Guide)
 
-This service runs headless Chromium via Playwright and streams the live mobile-sized browser viewport over WebSocket directly into `https://www.furrypals.xyz/jobs` — so **any phone browser (iOS Safari, Android Chrome, zero app, zero extension)** watches the pet:
-1. Open the real company ATS form (`boards.greenhouse.io`, `jobs.lever.co`, `jobs.ashbyhq.com`, `workday`, etc.)
-2. Scroll smoothly down to each field (`scrollIntoViewIfNeeded`) and fill answers + attach the saved `.pdf` resume (`setInputFiles`)
-3. Pause cleanly if a CAPTCHA (`Turnstile`, `reCAPTCHA`, `hCaptcha`) or OTP prompt appears and forward phone taps/scrolls right onto the live stream
-4. Click Submit and confirm the real `"Application Submitted / Thank you"` screen before advancing to the next job
+Runs headless Chromium (`390×680` mobile viewport) with built-in FIFO concurrency queueing (`MAX_CONCURRENT=12`) and live `/health` telemetry so FurryPals `/jobs` works on **iPhone Safari & every Android browser** with zero app or extension installation.
 
-## Deploy (Railway / Fly.io / Render / Any Docker VPS)
+---
+
+## Option 1: Hugging Face Docker Space (16 GB RAM, $0/month, No Credit Card)
+
+1. Create a **new Space** on Hugging Face → select **Docker (Blank)**.
+2. Put this YAML block at the very top of your Space `README.md`:
+   ```yaml
+   ---
+   title: FurryPals Live Runner
+   emoji: 🐾
+   sdk: docker
+   app_port: 7860
+   ---
+   ```
+3. Push `runner/Dockerfile`, `runner/package.json`, and `runner/server.mjs`.
+4. Your WSS endpoint is **`wss://<your-username>-<space-name>.hf.space`**.
+
+---
+
+## Option 2: Oracle Cloud Always-Free ARM64 VM (24 GB RAM, $0/month Forever)
 
 ```bash
-cd runner
+git clone https://github.com/Danaemisdan/FurryPals.git
+cd FurryPals/runner
 docker build -t furrypals-live-runner .
-docker run -d -p 8787:8787 -e ALLOWED_ORIGIN=https://www.furrypals.xyz furrypals-live-runner
+docker run -d --restart unless-stopped -p 7860:7860 \
+  -e PORT=7860 -e MAX_CONCURRENT=20 -e ALLOWED_ORIGIN=https://www.furrypals.xyz \
+  furrypals-live-runner
 ```
 
-Then connect `/jobs` using either `?runner=wss://your-runner-host` or setting `localStorage.pawplyRunnerUrl = "wss://your-runner-host"`.
+Point Cloudflare SSL proxy at your Oracle IP (e.g. `wss://runner.furrypals.xyz`).
+
+---
+
+## Dual-Node Load Balancing in `/jobs`
+
+Pass **both** nodes comma-separated so `/jobs` pings `/health` on each and picks the least-busy node automatically:
+
+`https://www.furrypals.xyz/jobs?runner=wss://runner.furrypals.xyz,wss://<your-user>-furrypals-live-runner.hf.space`

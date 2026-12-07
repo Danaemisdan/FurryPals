@@ -15,10 +15,52 @@ import fs from 'node:fs';
 import { WebSocketServer } from 'ws';
 import { chromium } from 'playwright-core';
 
-const PORT = Number(process.env.PORT || 8787);
+const PORT = Number(process.env.PORT || 7860);
+const MAX_CONCURRENT = Math.max(1, Number(process.env.MAX_CONCURRENT || 12));
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || '*';
 const ALLOW_LOCAL_TEST = process.env.ALLOW_LOCAL_TEST === '1';
 const VIEWPORT = { width: 390, height: 680 };
+
+let activeSessions = 0;
+const sessionWaitQueue = [];
+
+function acquireSessionSlot(onQueuePos) {
+  if (activeSessions < MAX_CONCURRENT) {
+    activeSessions++;
+    return {
+      promise: Promise.resolve(true),
+      cancel: () => {}
+    };
+  }
+  let entry = null;
+  const promise = new Promise((resolve) => {
+    entry = { resolve, cancelled: false };
+    sessionWaitQueue.push(entry);
+    onQueuePos?.(sessionWaitQueue.length);
+  });
+  return {
+    promise,
+    cancel: () => {
+      if (!entry || entry.cancelled) return;
+      entry.cancelled = true;
+      const idx = sessionWaitQueue.indexOf(entry);
+      if (idx !== -1) sessionWaitQueue.splice(idx, 1);
+      entry.resolve(false);
+    }
+  };
+}
+
+function releaseSessionSlot() {
+  activeSessions = Math.max(0, activeSessions - 1);
+  while (sessionWaitQueue.length > 0 && activeSessions < MAX_CONCURRENT) {
+    const next = sessionWaitQueue.shift();
+    if (next && !next.cancelled) {
+      activeSessions++;
+      next.resolve(true);
+      break;
+    }
+  }
+}
 
 function findExecutablePath() {
   if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
@@ -88,7 +130,13 @@ const server = http.createServer((req, res) => {
   res.setHeader('Access-Control-Allow-Origin', ALLOWED_ORIGIN);
   if (req.url === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, service: 'furrypals-live-runner' }));
+    res.end(JSON.stringify({
+      ok: true,
+      service: 'furrypals-live-runner',
+      activeSessions,
+      queuedSessions: sessionWaitQueue.length,
+      maxConcurrent: MAX_CONCURRENT
+    }));
     return;
   }
   res.writeHead(200, { 'Content-Type': 'text/plain' });
@@ -187,19 +235,31 @@ wss.on('connection', (ws) => {
     }
 
     aborted = false;
-    const browser = await getBrowser();
-    activeContext = await browser.newContext({
-      viewport: VIEWPORT,
-      deviceScaleFactor: 2,
-      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1'
+    const slotReq = acquireSessionSlot((qPos) => {
+      sendJson({ type: 'STATUS', step: 'queued', text: `In live queue (#${qPos}) — starting as soon as slot frees...` });
     });
-    activePage = await activeContext.newPage();
-
-    // Periodic background frame pump while page animates/navigates
-    const framePump = setInterval(() => { pushFrame(false); }, 320);
-
+    const origCleanup = cleanup;
+    let slotAcquired = false;
     try {
-      sendJson({ type: 'STATUS', step: 'navigating', text: `Opening ${msg.company || 'ATS'} portal in live browser...` });
+      slotAcquired = await slotReq.promise;
+      if (!slotAcquired || aborted) {
+        slotReq.cancel();
+        return;
+      }
+
+      const browser = await getBrowser();
+      activeContext = await browser.newContext({
+        viewport: VIEWPORT,
+        deviceScaleFactor: 2,
+        userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1'
+      });
+      activePage = await activeContext.newPage();
+
+      // Periodic background frame pump while page animates/navigates
+      const framePump = setInterval(() => { pushFrame(false); }, 320);
+
+      try {
+        sendJson({ type: 'STATUS', step: 'navigating', text: `Opening ${msg.company || 'ATS'} portal in live browser...` });
       await activePage.goto(msg.applyUrl, { waitUntil: 'domcontentloaded', timeout: 22000 });
       await activePage.waitForTimeout(500);
       await pushFrame(true);
@@ -471,7 +531,11 @@ wss.on('connection', (ws) => {
       sendJson({ type: 'JOB_ERROR', message: String(err?.message || err) });
     } finally {
       clearInterval(framePump);
-      await cleanup();
+      await origCleanup();
+    }
+    } finally {
+      slotReq.cancel();
+      if (slotAcquired) releaseSessionSlot();
     }
   });
 });

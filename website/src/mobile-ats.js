@@ -473,17 +473,43 @@ export function getConfiguredWorkerUrl() {
   }
 }
 
-export function getConfiguredRunnerUrl() {
-  if (typeof window === 'undefined') return '';
+export function getConfiguredRunnerPool() {
+  if (typeof window === 'undefined') return [];
   try {
     const qp = new URLSearchParams(window.location.search).get('runner');
-    if (qp && /^wss?:\/\//i.test(qp)) {
-      localStorage.setItem('pawplyRunnerUrl', qp.replace(/\/+$/, ''));
+    if (qp) {
+      const cleaned = qp.split(',').map((s) => s.trim().replace(/\/+$/, '')).filter((s) => /^wss?:\/\//i.test(s));
+      if (cleaned.length) {
+        try { localStorage.setItem('pawplyRunnerUrl', cleaned.join(',')); } catch {}
+        return cleaned;
+      }
     }
-    return String(window.__PAWPLY_RUNNER_URL__ || localStorage.getItem('pawplyRunnerUrl') || '').replace(/\/+$/, '');
+    const raw = window.__PAWPLY_RUNNER_POOL__ || window.__PAWPLY_RUNNER_URL__ || localStorage.getItem('pawplyRunnerUrl') || '';
+    const list = Array.isArray(raw) ? raw : String(raw).split(',');
+    return list.map((s) => String(s || '').trim().replace(/\/+$/, '')).filter((s) => /^wss?:\/\//i.test(s));
   } catch {
-    return '';
+    return [];
   }
+}
+
+export function getConfiguredRunnerUrl() {
+  return getConfiguredRunnerPool()[0] || '';
+}
+
+export async function selectBestRunnerUrl() {
+  const pool = getConfiguredRunnerPool();
+  if (pool.length <= 1) return pool[0] || '';
+
+  const ranked = await Promise.all(pool.map(async (wsUrl) => {
+    const httpUrl = wsUrl.replace(/^wss:/i, 'https:').replace(/^ws:/i, 'http:') + '/health';
+    const data = await fetchJson(httpUrl, 1200);
+    if (!data?.ok) return { wsUrl, loadScore: 9999 };
+    const cap = Math.max(1, Number(data.maxConcurrent || 12));
+    const used = Number(data.activeSessions || 0) + Number(data.queuedSessions || 0);
+    return { wsUrl, loadScore: used / cap };
+  }));
+  ranked.sort((a, b) => a.loadScore - b.loadScore);
+  return ranked[0]?.wsUrl || pool[0];
 }
 
 export function resolveAdzunaCountryCode(countryOrLocation = '') {

@@ -22,6 +22,7 @@ import {
   fetchDynamicQueryJobs,
   getConfiguredWorkerUrl,
   getConfiguredRunnerUrl,
+  selectBestRunnerUrl,
   dispatchResendEmailApply,
   inspectAndPrepareAtsPayload,
   scoreMobileJobPriority,
@@ -1451,7 +1452,7 @@ class FloatingScreenPet {
       configureLivePortalFrame(job, prefilledUrl);
     }
 
-    const runnerUrl = getConfiguredRunnerUrl();
+    const runnerUrl = await selectBestRunnerUrl();
     if (runnerUrl && prefilledUrl && prefilledUrl !== '#') {
       const fieldsContainerBox = document.getElementById('live-apply-fields');
       if (fieldsContainerBox) fieldsContainerBox.textContent = '';
@@ -1576,7 +1577,7 @@ class FloatingScreenPet {
     liveApplyModal.classList.add('open');
     anchorPetForCurrentStep();
 
-    const runnerUrl = getConfiguredRunnerUrl();
+    const runnerUrl = await selectBestRunnerUrl();
     if (runnerUrl && prefilledUrl && prefilledUrl !== '#') {
       const fieldsContainerBox = document.getElementById('live-apply-fields');
       if (fieldsContainerBox) fieldsContainerBox.textContent = '';
