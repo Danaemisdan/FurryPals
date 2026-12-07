@@ -328,6 +328,58 @@ wss.on('connection', (ws) => {
           if (aborted || resumeStatus === 'aborted') return;
         }
 
+        // Step Verification Gate: confirm every visible required input/select/textarea/file on this step is filled!
+        for (let verifyPass = 0; verifyPass < 2; verifyPass++) {
+          const missingReq = await activePage.evaluate(() => {
+            const reqEls = [...document.querySelectorAll('input[required], textarea[required], select[required], [aria-required="true"]')];
+            for (const node of reqEls) {
+              const r = node.getBoundingClientRect();
+              if (!r || r.width < 4 || r.height < 4) continue;
+              const style = getComputedStyle(node);
+              if (style.display === 'none' || style.visibility === 'hidden') continue;
+              const t = (node.getAttribute('type') || '').toLowerCase();
+              let empty = false;
+              if (t === 'file') empty = !(node.files && node.files.length > 0);
+              else if (t === 'checkbox' || t === 'radio') {
+                const nm = node.name ? `input[name="${CSS.escape(node.name)}"]:checked` : '';
+                empty = nm ? !document.querySelector(nm) : !node.checked;
+              } else {
+                empty = !String(node.value || '').trim();
+              }
+              if (empty) {
+                node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                node.style.outline = '3px solid #f59e0b';
+                const id = node.id ? CSS.escape(node.id) : '';
+                const lbl = id ? document.querySelector(`label[for="${id}"]`) : node.closest('label');
+                return {
+                  label: (lbl?.textContent || node.getAttribute('placeholder') || node.name || 'Required field').replace(/\s+/g, ' ').trim()
+                };
+              }
+            }
+            const errNode = [...document.querySelectorAll('[aria-invalid="true"], .field-error, .error-message, [role="alert"]')]
+              .find((n) => n.offsetParent !== null && String(n.textContent || '').trim().length > 2);
+            if (errNode) {
+              errNode.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              return { label: String(errNode.textContent || 'Validation error').trim().slice(0, 60) };
+            }
+            return null;
+          });
+
+          if (!missingReq) break;
+          await activePage.waitForTimeout(250);
+          await pushFrame(true);
+          sendJson({
+            type: 'HUMAN_NEEDED',
+            kind: 'missing_required',
+            message: `Wait — "${missingReq.label}" is still required on step ${formStep}! Fill it above & tap Done ♥`,
+            filledFields
+          });
+          const resumeStatus = await new Promise((resolve) => {
+            humanContinueResolve = resolve;
+          });
+          if (aborted || resumeStatus === 'aborted') return;
+        }
+
         // First check for Next/Continue multi-step progression button BEFORE clicking Submit
         const nextBtnHandle = await activePage.evaluateHandle(() => {
           const btns = [...document.querySelectorAll('button:not([disabled]), input[type="button"]:not([disabled]), input[type="submit"]:not([disabled]), a[role="button"]')];
@@ -343,6 +395,7 @@ wss.on('connection', (ws) => {
         });
         const nextBtnEl = nextBtnHandle.asElement();
         if (nextBtnEl) {
+          const urlBeforeStep = activePage.url();
           await nextBtnEl.scrollIntoViewIfNeeded().catch(() => {});
           await nextBtnEl.evaluate((node) => { node.style.outline = '2.5px solid #2563eb'; }).catch(() => {});
           await pushFrame(true);
@@ -351,8 +404,9 @@ wss.on('connection', (ws) => {
             activePage.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 3500 }),
             nextBtnEl.click()
           ]);
-          await activePage.waitForTimeout(650);
+          await activePage.waitForTimeout(700);
           await pushFrame(true);
+          sendJson({ type: 'STATUS', step: `step_${formStep}_verified`, text: `Step ${formStep} verified (${activePage.url() !== urlBeforeStep ? 'page advanced' : 'next section loaded'}) ✓` });
           continue;
         }
 
@@ -360,6 +414,7 @@ wss.on('connection', (ws) => {
         if (msg.autoSubmit !== false) {
           const submitBtn = activePage.locator('button[type="submit"], input[type="submit"], button:has-text("Submit Application"), button:has-text("Submit")').first();
           if (await submitBtn.count()) {
+            const preSubmitUrl = activePage.url();
             await submitBtn.scrollIntoViewIfNeeded().catch(() => {});
             await submitBtn.evaluate((node) => { node.style.outline = '3px solid #059669'; }).catch(() => {});
             await pushFrame(true);
@@ -369,19 +424,30 @@ wss.on('connection', (ws) => {
               activePage.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 7000 }),
               submitBtn.click()
             ]);
-            await activePage.waitForTimeout(900);
+            await activePage.waitForTimeout(950);
             await pushFrame(true);
 
-            const bodyText = await activePage.evaluate(() => (document.body?.innerText || '').slice(0, 1800));
-            const confirmed = /thank\s+you|application\s+(?:submitted|received)|successfully\s+submitted|we['’]?ve\s+received\s+your\s+application/i.test(bodyText);
+            const verifyPostSubmit = await activePage.evaluate((prevUrl) => {
+              const txt = (document.body?.innerText || '').slice(0, 2000);
+              const urlChanged = location.href !== prevUrl;
+              const hasConfirmText = /thank\s+you|application\s+(?:submitted|received)|successfully\s+submitted|we['’]?ve\s+received\s+your\s+application|confirmation\s+(?:number|code)/i.test(txt);
+              const hasErrorText = /please\s+fill|is\s+required|invalid\s+(?:email|phone)|error\s+submitting/i.test(txt);
+              const reqLeft = [...document.querySelectorAll('input[required], textarea[required], select[required]')].filter((n) => n.offsetParent !== null).length;
+              const confirmed = hasConfirmText || (urlChanged && reqLeft === 0 && !hasErrorText);
+              return { confirmed, snippet: txt.split('\n').filter(Boolean).slice(0, 3).join(' · ').slice(0, 140), urlChanged, hasErrorText };
+            }, preSubmitUrl);
+
             submittedResult = {
               type: 'JOB_RESULT',
-              ok: true,
-              status: confirmed ? 'submitted_confirmed' : 'submitted_clicked',
+              ok: verifyPostSubmit.confirmed,
+              verifiedSubmitted: verifyPostSubmit.confirmed,
+              status: verifyPostSubmit.confirmed ? 'submitted_confirmed' : 'verification_failed',
               stepsCompleted: formStep,
               filledFields,
               filledCount: filledFields.length,
-              confirmationSnippet: confirmed ? bodyText.split('\n').slice(0, 3).join(' · ').slice(0, 140) : 'Form submitted in live browser'
+              confirmationSnippet: verifyPostSubmit.confirmed
+                ? (verifyPostSubmit.snippet || 'Application submitted & verified ✓')
+                : (verifyPostSubmit.snippet || 'Submission confirmation did not appear — check form manually.')
             };
           }
         }

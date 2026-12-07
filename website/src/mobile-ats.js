@@ -6,7 +6,7 @@
 import { mapProfileToAtsQuestions, scoreJobMatchFast } from '../../src/resume/profile-engine.js';
 
 export const GREENHOUSE_BOARDS = [
-  // India + Global Mega Hubs (Hyderabad, Bengaluru, Mumbai, US, EU, APAC)
+  // India + Global Mega Hubs (Hyderabad, Bengaluru, Mumbai, US, UK/EU, APAC, Gaming, AI)
   { token: 'highradius', company: 'HighRadius' },
   { token: 'zscaler', company: 'Zscaler' },
   { token: 'databricks', company: 'Databricks' },
@@ -28,7 +28,33 @@ export const GREENHOUSE_BOARDS = [
   { token: 'stripe', company: 'Stripe' },
   { token: 'figma', company: 'Figma' },
   { token: 'vercel', company: 'Vercel' },
-  { token: 'anthropic', company: 'Anthropic' }
+  { token: 'anthropic', company: 'Anthropic' },
+  { token: 'scaleai', company: 'Scale AI' },
+  { token: 'datadog', company: 'Datadog' },
+  { token: 'airtable', company: 'Airtable' },
+  { token: 'discord', company: 'Discord' },
+  { token: 'reddit', company: 'Reddit' },
+  { token: 'roblox', company: 'Roblox' },
+  { token: 'epicgames', company: 'Epic Games' },
+  { token: 'riotgames', company: 'Riot Games' },
+  { token: 'duolingo', company: 'Duolingo' },
+  { token: 'cultureamp', company: 'Culture Amp' },
+  { token: 'monzo', company: 'Monzo' },
+  { token: 'wise', company: 'Wise' },
+  { token: 'deliveroo', company: 'Deliveroo' },
+  { token: 'n26', company: 'N26' },
+  { token: 'instacart', company: 'Instacart' },
+  { token: 'lyft', company: 'Lyft' },
+  { token: 'dropbox', company: 'Dropbox' },
+  { token: 'pinterest', company: 'Pinterest' },
+  { token: 'chime', company: 'Chime' },
+  { token: 'brex', company: 'Brex' },
+  { token: 'gusto', company: 'Gusto' },
+  { token: 'cockroachlabs', company: 'Cockroach Labs' },
+  { token: 'netlify', company: 'Netlify' },
+  { token: 'calendly', company: 'Calendly' },
+  { token: 'mercury', company: 'Mercury' },
+  { token: 'verkada', company: 'Verkada' }
 ];
 
 export const LEVER_BOARDS = [
@@ -37,7 +63,12 @@ export const LEVER_BOARDS = [
   { slug: 'cred', company: 'CRED' },
   { slug: 'spotify', company: 'Spotify' },
   { slug: 'palantir', company: 'Palantir' },
-  { slug: 'plaid', company: 'Plaid' }
+  { slug: 'plaid', company: 'Plaid' },
+  { slug: 'zoox', company: 'Zoox' },
+  { slug: 'kavak', company: 'Kavak' },
+  { slug: 'gopuff', company: 'Gopuff' },
+  { slug: 'binance', company: 'Binance' },
+  { slug: 'wealthfront', company: 'Wealthfront' }
 ];
 
 export const ASHBY_BOARDS = [
@@ -47,14 +78,34 @@ export const ASHBY_BOARDS = [
   { slug: 'perplexity', company: 'Perplexity' },
   { slug: 'supabase', company: 'Supabase' },
   { slug: 'linear', company: 'Linear' },
-  { slug: 'replit', company: 'Replit' }
+  { slug: 'replit', company: 'Replit' },
+  { slug: 'vanta', company: 'Vanta' },
+  { slug: 'watershed', company: 'Watershed' },
+  { slug: 'hex', company: 'Hex' },
+  { slug: 'harvey', company: 'Harvey' },
+  { slug: 'elevenlabs', company: 'ElevenLabs' },
+  { slug: 'pika', company: 'Pika' },
+  { slug: 'suno', company: 'Suno' },
+  { slug: 'cognition', company: 'Cognition' },
+  { slug: 'lovable', company: 'Lovable' },
+  { slug: 'posthog', company: 'PostHog' },
+  { slug: 'mux', company: 'Mux' },
+  { slug: 'resend', company: 'Resend' },
+  { slug: 'neon', company: 'Neon' },
+  { slug: 'modal', company: 'Modal' },
+  { slug: 'character', company: 'Character.AI' },
+  { slug: 'writer', company: 'Writer' },
+  { slug: 'braintrust', company: 'Braintrust' },
+  { slug: 'crusoe', company: 'Crusoe' }
 ];
 
 export const SMARTRECRUITERS_BOARDS = [
   { companyId: 'Freshworks', company: 'Freshworks', maxPages: 2 },
   { companyId: 'NielsenIQ', company: 'NielsenIQ', maxPages: 1 },
   { companyId: 'BoschGroup', company: 'Bosch', maxPages: 1 },
-  { companyId: 'Sutherland', company: 'Sutherland', maxPages: 1 }
+  { companyId: 'Sutherland', company: 'Sutherland', maxPages: 1 },
+  { companyId: 'WesternDigital', company: 'Western Digital', maxPages: 1 },
+  { companyId: 'Experian', company: 'Experian', maxPages: 1 }
 ];
 
 const FALLBACK_SNAPSHOT = [

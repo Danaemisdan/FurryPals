@@ -1042,7 +1042,9 @@ class FloatingScreenPet {
     if (record) {
       const tag = document.createElement('span');
       tag.className = 'status-tag';
-      tag.textContent = `Applied ✓ (${record.fieldCount} fields)`;
+      tag.textContent = record.status === 'submitted_verified' || record.status === 'submitted_confirmed'
+        ? `Submitted ✓ (${record.fieldCount} fields)`
+        : `Ready ✓ (${record.fieldCount} fields)`;
 
       const rightBtns = document.createElement('div');
       rightBtns.style.cssText = 'display:flex;gap:5px;align-items:center;';
@@ -1305,11 +1307,19 @@ class FloatingScreenPet {
           return;
         }
         if (msg.type === 'JOB_RESULT') {
+          if (msg.ok === false || msg.status === 'verification_failed') {
+            statusEl.style.color = '#dc2626';
+            statusEl.textContent = msg.confirmationSnippet || 'Submission did not verify yet — check screen above.';
+            if (liveRunnerProgress) liveRunnerProgress.textContent = 'Needs Verification ⚠';
+            pet.setMood('idle', 'Wait — submission needs manual check above ♥');
+            finish({ ...msg, ok: false, verifiedSubmitted: false });
+            return;
+          }
           statusEl.style.color = '#059669';
           statusEl.textContent = msg.status === 'submitted_confirmed'
-            ? `Submitted & confirmed on ${job.company} ✓`
+            ? `Submitted & verified on ${job.company} ✓`
             : `Live browser finished ${job.company} (${msg.filledCount || 0} fields) ✓`;
-          if (liveRunnerProgress) liveRunnerProgress.textContent = msg.status === 'submitted_confirmed' ? 'Confirmed Submitted ✓' : 'Done ✓';
+          if (liveRunnerProgress) liveRunnerProgress.textContent = msg.status === 'submitted_confirmed' ? 'Verified Submitted ✓' : 'Done ✓';
           pet.spawnHeart(3);
           pet.setMood('celebrate', `Submitted to ${job.company}! ✓`);
           await new Promise((r) => setTimeout(r, 850));
@@ -1446,8 +1456,14 @@ class FloatingScreenPet {
       const fieldsContainerBox = document.getElementById('live-apply-fields');
       if (fieldsContainerBox) fieldsContainerBox.textContent = '';
       const runnerRes = await runLivePlaywrightSession(runnerUrl, job, packet, prefilledUrl, statusEl, true);
-      if (runnerRes?.ok) {
-        return;
+      if (runnerRes?.verifiedSubmitted) {
+        return { ok: true, verifiedSubmitted: true, status: 'submitted_verified' };
+      }
+      if (runnerRes?.status === 'verification_failed') {
+        statusEl.style.color = '#dc2626';
+        statusEl.textContent = `Verification paused: ${runnerRes.confirmationSnippet || 'Check live screen above & mark when submitted.'}`;
+        pet.setMood('idle', 'Wait — submission did not confirm yet! Check screen ♥');
+        return { ok: false, verifiedSubmitted: false, status: 'verification_failed' };
       }
       // Fall back smoothly if runner unavailable
       abortActiveRunner();
@@ -1565,8 +1581,14 @@ class FloatingScreenPet {
       const fieldsContainerBox = document.getElementById('live-apply-fields');
       if (fieldsContainerBox) fieldsContainerBox.textContent = '';
       const runnerRes = await runLivePlaywrightSession(runnerUrl, job, packet, prefilledUrl, statusEl, true);
-      if (runnerRes?.ok) {
-        return;
+      if (runnerRes?.verifiedSubmitted) {
+        return { ok: true, verifiedSubmitted: true, status: 'submitted_verified' };
+      }
+      if (runnerRes?.status === 'verification_failed') {
+        statusEl.style.color = '#dc2626';
+        statusEl.textContent = `Verification paused: ${runnerRes.confirmationSnippet || 'Check live screen above & mark when submitted.'}`;
+        pet.setMood('idle', 'Wait — submission did not confirm yet! Check screen ♥');
+        return { ok: false, verifiedSubmitted: false, status: 'verification_failed' };
       }
       // Fall back smoothly if runner unavailable
       abortActiveRunner();
@@ -1630,7 +1652,7 @@ class FloatingScreenPet {
         pet.spawnHeart(2);
         pet.setMood('celebrate', `Sent real mail to ${job.company}! ✓`);
         await new Promise((r) => setTimeout(r, 980));
-        return;
+        return { ok: true, verifiedSubmitted: true, status: 'submitted_verified' };
       }
     }
 
@@ -1652,17 +1674,18 @@ class FloatingScreenPet {
         pet.spawnHeart(2);
         pet.setMood('celebrate', `WebView filled ${job.company}! ✓`);
         await new Promise((r) => setTimeout(r, 240));
-        return;
+        return { ok: true, verifiedSubmitted: true, status: 'submitted_verified' };
       }
     }
 
     statusEl.style.color = '#059669';
     statusEl.textContent = packet.applyEmail && !workerUrl
-      ? `Packet #${indexNum} ready — link Worker for auto-email or tap Open ↗`
-      : `Packet #${indexNum} ready for ${job.company} (${packet.fieldCount} fields) ✓`;
+      ? `Verified packet #${indexNum} ready — link Worker for auto-email or tap Open ↗`
+      : `Verified packet #${indexNum} ready for ${job.company} (${packet.fieldCount} fields) ✓`;
     pet.spawnHeart(2);
     pet.setMood('celebrate', `Packet ready for ${job.company}! ✓`);
     await new Promise((r) => setTimeout(r, 1050));
+    return { ok: true, verifiedSubmitted: false, status: 'packet_prepared' };
   }
 
   async function runOneByOneAutoApply() {
@@ -1697,9 +1720,8 @@ class FloatingScreenPet {
 
     for (const { job, idx } of unappliedPairs) {
       if (stopRequested || batchCount >= 10) break;
-
-      const credit = consumeMobileCredit(profile?.email || '');
-      if (!credit.allowed) {
+      const curQuota = summarizeMobileQuota(loadMobileQuota(profile?.email || ''));
+      if (!curQuota.canApply) {
         liveApplyModal.classList.remove('open');
         paywallModal.classList.add('open');
         break;
@@ -1709,11 +1731,22 @@ class FloatingScreenPet {
       const packet = await inspectAndPrepareAtsPayload(job, { ...(profile || {}), savedFileName: savedPdf?.fileName || '' }, prefs);
       if (stopRequested) break;
 
-      await animateLiveFormFill(job, packet, batchCount, plannedTotal);
+      const stepOutcome = await animateLiveFormFill(job, packet, batchCount, plannedTotal);
       if (stopRequested) break;
+      if (!stepOutcome?.ok) {
+        keepLiveModalOpenOnPause = true;
+        break;
+      }
+
+      const credit = consumeMobileCredit(profile?.email || '');
+      if (!credit.allowed) {
+        liveApplyModal.classList.remove('open');
+        paywallModal.classList.add('open');
+        break;
+      }
 
       appliedMap[job.id] = {
-        status: 'submitted_form',
+        status: stepOutcome.verifiedSubmitted ? 'submitted_verified' : 'packet_prepared',
         at: new Date().toISOString(),
         fieldCount: packet.fieldCount,
         packet

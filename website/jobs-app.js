@@ -121892,7 +121892,7 @@ ${xrefOffset}
 
   // website/src/mobile-ats.js
   var GREENHOUSE_BOARDS = [
-    // India + Global Mega Hubs (Hyderabad, Bengaluru, Mumbai, US, EU, APAC)
+    // India + Global Mega Hubs (Hyderabad, Bengaluru, Mumbai, US, UK/EU, APAC, Gaming, AI)
     { token: "highradius", company: "HighRadius" },
     { token: "zscaler", company: "Zscaler" },
     { token: "databricks", company: "Databricks" },
@@ -121914,7 +121914,33 @@ ${xrefOffset}
     { token: "stripe", company: "Stripe" },
     { token: "figma", company: "Figma" },
     { token: "vercel", company: "Vercel" },
-    { token: "anthropic", company: "Anthropic" }
+    { token: "anthropic", company: "Anthropic" },
+    { token: "scaleai", company: "Scale AI" },
+    { token: "datadog", company: "Datadog" },
+    { token: "airtable", company: "Airtable" },
+    { token: "discord", company: "Discord" },
+    { token: "reddit", company: "Reddit" },
+    { token: "roblox", company: "Roblox" },
+    { token: "epicgames", company: "Epic Games" },
+    { token: "riotgames", company: "Riot Games" },
+    { token: "duolingo", company: "Duolingo" },
+    { token: "cultureamp", company: "Culture Amp" },
+    { token: "monzo", company: "Monzo" },
+    { token: "wise", company: "Wise" },
+    { token: "deliveroo", company: "Deliveroo" },
+    { token: "n26", company: "N26" },
+    { token: "instacart", company: "Instacart" },
+    { token: "lyft", company: "Lyft" },
+    { token: "dropbox", company: "Dropbox" },
+    { token: "pinterest", company: "Pinterest" },
+    { token: "chime", company: "Chime" },
+    { token: "brex", company: "Brex" },
+    { token: "gusto", company: "Gusto" },
+    { token: "cockroachlabs", company: "Cockroach Labs" },
+    { token: "netlify", company: "Netlify" },
+    { token: "calendly", company: "Calendly" },
+    { token: "mercury", company: "Mercury" },
+    { token: "verkada", company: "Verkada" }
   ];
   var LEVER_BOARDS = [
     { slug: "paytm", company: "Paytm" },
@@ -121922,7 +121948,12 @@ ${xrefOffset}
     { slug: "cred", company: "CRED" },
     { slug: "spotify", company: "Spotify" },
     { slug: "palantir", company: "Palantir" },
-    { slug: "plaid", company: "Plaid" }
+    { slug: "plaid", company: "Plaid" },
+    { slug: "zoox", company: "Zoox" },
+    { slug: "kavak", company: "Kavak" },
+    { slug: "gopuff", company: "Gopuff" },
+    { slug: "binance", company: "Binance" },
+    { slug: "wealthfront", company: "Wealthfront" }
   ];
   var ASHBY_BOARDS = [
     { slug: "notion", company: "Notion" },
@@ -121931,13 +121962,33 @@ ${xrefOffset}
     { slug: "perplexity", company: "Perplexity" },
     { slug: "supabase", company: "Supabase" },
     { slug: "linear", company: "Linear" },
-    { slug: "replit", company: "Replit" }
+    { slug: "replit", company: "Replit" },
+    { slug: "vanta", company: "Vanta" },
+    { slug: "watershed", company: "Watershed" },
+    { slug: "hex", company: "Hex" },
+    { slug: "harvey", company: "Harvey" },
+    { slug: "elevenlabs", company: "ElevenLabs" },
+    { slug: "pika", company: "Pika" },
+    { slug: "suno", company: "Suno" },
+    { slug: "cognition", company: "Cognition" },
+    { slug: "lovable", company: "Lovable" },
+    { slug: "posthog", company: "PostHog" },
+    { slug: "mux", company: "Mux" },
+    { slug: "resend", company: "Resend" },
+    { slug: "neon", company: "Neon" },
+    { slug: "modal", company: "Modal" },
+    { slug: "character", company: "Character.AI" },
+    { slug: "writer", company: "Writer" },
+    { slug: "braintrust", company: "Braintrust" },
+    { slug: "crusoe", company: "Crusoe" }
   ];
   var SMARTRECRUITERS_BOARDS = [
     { companyId: "Freshworks", company: "Freshworks", maxPages: 2 },
     { companyId: "NielsenIQ", company: "NielsenIQ", maxPages: 1 },
     { companyId: "BoschGroup", company: "Bosch", maxPages: 1 },
-    { companyId: "Sutherland", company: "Sutherland", maxPages: 1 }
+    { companyId: "Sutherland", company: "Sutherland", maxPages: 1 },
+    { companyId: "WesternDigital", company: "Western Digital", maxPages: 1 },
+    { companyId: "Experian", company: "Experian", maxPages: 1 }
   ];
   var FALLBACK_SNAPSHOT = [
     {
@@ -123547,7 +123598,7 @@ ${xrefOffset}
       if (record) {
         const tag = document.createElement("span");
         tag.className = "status-tag";
-        tag.textContent = `Applied \u2713 (${record.fieldCount} fields)`;
+        tag.textContent = record.status === "submitted_verified" || record.status === "submitted_confirmed" ? `Submitted \u2713 (${record.fieldCount} fields)` : `Ready \u2713 (${record.fieldCount} fields)`;
         const rightBtns = document.createElement("div");
         rightBtns.style.cssText = "display:flex;gap:5px;align-items:center;";
         const inspectBtn = document.createElement("button");
@@ -123793,9 +123844,17 @@ ${xrefOffset}
             return;
           }
           if (msg.type === "JOB_RESULT") {
+            if (msg.ok === false || msg.status === "verification_failed") {
+              statusEl.style.color = "#dc2626";
+              statusEl.textContent = msg.confirmationSnippet || "Submission did not verify yet \u2014 check screen above.";
+              if (liveRunnerProgress) liveRunnerProgress.textContent = "Needs Verification \u26A0";
+              pet.setMood("idle", "Wait \u2014 submission needs manual check above \u2665");
+              finish({ ...msg, ok: false, verifiedSubmitted: false });
+              return;
+            }
             statusEl.style.color = "#059669";
-            statusEl.textContent = msg.status === "submitted_confirmed" ? `Submitted & confirmed on ${job.company} \u2713` : `Live browser finished ${job.company} (${msg.filledCount || 0} fields) \u2713`;
-            if (liveRunnerProgress) liveRunnerProgress.textContent = msg.status === "submitted_confirmed" ? "Confirmed Submitted \u2713" : "Done \u2713";
+            statusEl.textContent = msg.status === "submitted_confirmed" ? `Submitted & verified on ${job.company} \u2713` : `Live browser finished ${job.company} (${msg.filledCount || 0} fields) \u2713`;
+            if (liveRunnerProgress) liveRunnerProgress.textContent = msg.status === "submitted_confirmed" ? "Verified Submitted \u2713" : "Done \u2713";
             pet.spawnHeart(3);
             pet.setMood("celebrate", `Submitted to ${job.company}! \u2713`);
             await new Promise((r) => setTimeout(r, 850));
@@ -123928,8 +123987,14 @@ ${xrefOffset}
         const fieldsContainerBox = document.getElementById("live-apply-fields");
         if (fieldsContainerBox) fieldsContainerBox.textContent = "";
         const runnerRes = await runLivePlaywrightSession(runnerUrl, job, packet, prefilledUrl, statusEl, true);
-        if (runnerRes?.ok) {
-          return;
+        if (runnerRes?.verifiedSubmitted) {
+          return { ok: true, verifiedSubmitted: true, status: "submitted_verified" };
+        }
+        if (runnerRes?.status === "verification_failed") {
+          statusEl.style.color = "#dc2626";
+          statusEl.textContent = `Verification paused: ${runnerRes.confirmationSnippet || "Check live screen above & mark when submitted."}`;
+          pet.setMood("idle", "Wait \u2014 submission did not confirm yet! Check screen \u2665");
+          return { ok: false, verifiedSubmitted: false, status: "verification_failed" };
         }
         abortActiveRunner();
         configureLivePortalFrame(job, prefilledUrl);
@@ -124032,8 +124097,14 @@ ${xrefOffset}
         const fieldsContainerBox = document.getElementById("live-apply-fields");
         if (fieldsContainerBox) fieldsContainerBox.textContent = "";
         const runnerRes = await runLivePlaywrightSession(runnerUrl, job, packet, prefilledUrl, statusEl, true);
-        if (runnerRes?.ok) {
-          return;
+        if (runnerRes?.verifiedSubmitted) {
+          return { ok: true, verifiedSubmitted: true, status: "submitted_verified" };
+        }
+        if (runnerRes?.status === "verification_failed") {
+          statusEl.style.color = "#dc2626";
+          statusEl.textContent = `Verification paused: ${runnerRes.confirmationSnippet || "Check live screen above & mark when submitted."}`;
+          pet.setMood("idle", "Wait \u2014 submission did not confirm yet! Check screen \u2665");
+          return { ok: false, verifiedSubmitted: false, status: "verification_failed" };
         }
         abortActiveRunner();
         configureLivePortalFrame(job, prefilledUrl);
@@ -124090,7 +124161,7 @@ ${xrefOffset}
           pet.spawnHeart(2);
           pet.setMood("celebrate", `Sent real mail to ${job.company}! \u2713`);
           await new Promise((r) => setTimeout(r, 980));
-          return;
+          return { ok: true, verifiedSubmitted: true, status: "submitted_verified" };
         }
       }
       if (window.PawplyNativeBridge?.isNative?.() && prefilledUrl && prefilledUrl !== "#") {
@@ -124111,14 +124182,15 @@ ${xrefOffset}
           pet.spawnHeart(2);
           pet.setMood("celebrate", `WebView filled ${job.company}! \u2713`);
           await new Promise((r) => setTimeout(r, 240));
-          return;
+          return { ok: true, verifiedSubmitted: true, status: "submitted_verified" };
         }
       }
       statusEl.style.color = "#059669";
-      statusEl.textContent = packet.applyEmail && !workerUrl ? `Packet #${indexNum} ready \u2014 link Worker for auto-email or tap Open \u2197` : `Packet #${indexNum} ready for ${job.company} (${packet.fieldCount} fields) \u2713`;
+      statusEl.textContent = packet.applyEmail && !workerUrl ? `Verified packet #${indexNum} ready \u2014 link Worker for auto-email or tap Open \u2197` : `Verified packet #${indexNum} ready for ${job.company} (${packet.fieldCount} fields) \u2713`;
       pet.spawnHeart(2);
       pet.setMood("celebrate", `Packet ready for ${job.company}! \u2713`);
       await new Promise((r) => setTimeout(r, 1050));
+      return { ok: true, verifiedSubmitted: false, status: "packet_prepared" };
     }
     async function runOneByOneAutoApply() {
       setDrawerOpen(false);
@@ -124145,8 +124217,8 @@ ${xrefOffset}
       let batchCount = 0;
       for (const { job, idx } of unappliedPairs) {
         if (stopRequested || batchCount >= 10) break;
-        const credit = consumeMobileCredit(profile?.email || "");
-        if (!credit.allowed) {
+        const curQuota = summarizeMobileQuota(loadMobileQuota(profile?.email || ""));
+        if (!curQuota.canApply) {
           liveApplyModal.classList.remove("open");
           paywallModal.classList.add("open");
           break;
@@ -124154,10 +124226,20 @@ ${xrefOffset}
         batchCount++;
         const packet = await inspectAndPrepareAtsPayload(job, { ...profile || {}, savedFileName: savedPdf?.fileName || "" }, prefs);
         if (stopRequested) break;
-        await animateLiveFormFill(job, packet, batchCount, plannedTotal);
+        const stepOutcome = await animateLiveFormFill(job, packet, batchCount, plannedTotal);
         if (stopRequested) break;
+        if (!stepOutcome?.ok) {
+          keepLiveModalOpenOnPause = true;
+          break;
+        }
+        const credit = consumeMobileCredit(profile?.email || "");
+        if (!credit.allowed) {
+          liveApplyModal.classList.remove("open");
+          paywallModal.classList.add("open");
+          break;
+        }
         appliedMap[job.id] = {
-          status: "submitted_form",
+          status: stepOutcome.verifiedSubmitted ? "submitted_verified" : "packet_prepared",
           at: (/* @__PURE__ */ new Date()).toISOString(),
           fieldCount: packet.fieldCount,
           packet

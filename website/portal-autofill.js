@@ -194,26 +194,59 @@
       });
       return { ok: true, filledFields, pausedFor: null, hasNextStep: Boolean(nextStep), nextStepLabel: nextStep?.label || "" };
     }
+    function verifyStepRequiredFields(doc = document) {
+      const reqs = [...doc.querySelectorAll('input[required], textarea[required], select[required], [aria-required="true"]')];
+      for (const el of reqs) {
+        if (el.disabled || el.type === "hidden") continue;
+        const r = el.getBoundingClientRect?.();
+        if (!r || r.width < 4 || r.height < 4) continue;
+        let missing = false;
+        if (el.type === "file") missing = !(el.files && el.files.length > 0);
+        else if (el.type === "checkbox" || el.type === "radio") {
+          missing = el.name ? !doc.querySelector(`input[name="${CSS.escape(el.name)}"]:checked`) : !el.checked;
+        } else {
+          missing = !String(el.value || "").trim();
+        }
+        if (missing) {
+          const labelEl = el.id ? doc.querySelector(`label[for="${CSS.escape(el.id)}"]`) : el.closest("label");
+          const label = (labelEl?.textContent || el.placeholder || el.name || "Required field").replace(/\s+/g, " ").trim();
+          return { ok: false, element: el, label };
+        }
+      }
+      return { ok: true };
+    }
     async function runMultiStepPortalAutofill(payload = {}) {
       const allFilled = [];
       for (let step = 1; step <= 5; step++) {
         const res = runPortalAutofill(payload);
         allFilled.push(...res.filledFields || []);
         if (res.pausedFor) {
-          return { ...res, filledFields: allFilled, step };
+          return { ...res, filledFields: allFilled, step, verified: false };
+        }
+        const stepCheck = verifyStepRequiredFields(document);
+        if (!stepCheck.ok) {
+          try {
+            stepCheck.element.scrollIntoView({ behavior: "smooth", block: "center" });
+            stepCheck.element.style.outline = "3px solid #f59e0b";
+          } catch (_) {
+          }
+          const msg = `Step ${step}: "${stepCheck.label}" is still required \u2014 fill it pls \u2665`;
+          notifyHost({ type: "PAWPLY_HUMAN_NEEDED", kind: "missing_required", message: msg, filledCount: allFilled.length });
+          return { ok: false, filledFields: allFilled, pausedFor: "missing_required", message: msg, step, verified: false };
         }
         const nextStep = findNextStepButton(document);
         if (!nextStep || payload.autoAdvance === false) {
-          return { ok: true, filledFields: allFilled, pausedFor: null, step };
+          return { ok: true, filledFields: allFilled, pausedFor: null, step, verified: true };
         }
         nextStep.btn.click();
         await new Promise((r) => setTimeout(r, 650));
       }
-      return { ok: true, filledFields: allFilled, pausedFor: null, step: 5 };
+      return { ok: true, filledFields: allFilled, pausedFor: null, step: 5, verified: true };
     }
     globalObj.__PAWPLY_PORTAL_API__ = {
       runPortalAutofill,
       runMultiStepPortalAutofill,
+      verifyStepRequiredFields,
       detectHumanChallenge
     };
   })(typeof window !== "undefined" ? window : globalThis);

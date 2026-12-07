@@ -155,8 +155,8 @@ export const DOCK_CSS = `
     bottom: 0;
     left: 50%;
     transform: translateX(-50%);
-    width: 96px;
-    height: 20px;
+    width: 120px;
+    height: 24px;
     display: flex;
     align-items: flex-end;
     justify-content: center;
@@ -168,16 +168,18 @@ export const DOCK_CSS = `
   }
   .pawply-handle::after {
     content: "";
-    width: 48px;
-    height: 4px;
+    width: 62px;
+    height: 5px;
     border-radius: 999px;
-    background: rgba(130, 136, 154, 0.45);
+    background: rgba(16, 18, 26, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.45);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
     backdrop-filter: blur(8px);
     transition: width 150ms ease, background 150ms ease;
   }
   .pawply-handle:hover::after {
-    width: 60px;
-    background: rgba(160, 170, 195, 0.75);
+    width: 78px;
+    background: rgba(37, 99, 235, 0.9);
   }
   .pawply-dock-shell {
     width: fit-content;
@@ -1008,7 +1010,7 @@ export class BottomDock {
 
   scheduleHide() {
     clearTimeout(this.hideTimer);
-    if (this.overlay?.settings?.dockOpen !== false) {
+    if (this.overlay?.settings?.dockPinned) {
       this.zone.classList.add('open');
       return;
     }
@@ -1157,9 +1159,11 @@ export class BottomDock {
   }
 
   setVisible(vis) {
-    this.zone.style.display = vis ? 'flex' : 'none';
-    if (vis) this.zone.classList.add('open');
-    this.handle.style.display = vis ? 'flex' : 'none';
+    // Keep zone & bottom-center hover handle ALWAYS accessible unless extension globally disabled
+    const extDisabled = this.overlay?.settings?.enabled === false;
+    this.zone.style.display = extDisabled ? 'none' : 'flex';
+    this.handle.style.display = extDisabled ? 'none' : 'flex';
+    this.zone.classList.toggle('open', Boolean(vis) && !extDisabled);
   }
 
   revealBriefly() {
