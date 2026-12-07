@@ -17,6 +17,7 @@ import { chromium } from 'playwright-core';
 
 const PORT = Number(process.env.PORT || 7860);
 const MAX_CONCURRENT = Math.max(1, Number(process.env.MAX_CONCURRENT || 12));
+const HUMAN_PAUSE_TIMEOUT_MS = Math.max(10000, Number(process.env.HUMAN_PAUSE_TIMEOUT_MS || 45000));
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || '*';
 const ALLOW_LOCAL_TEST = process.env.ALLOW_LOCAL_TEST === '1';
 const VIEWPORT = { width: 390, height: 680 };
@@ -253,6 +254,13 @@ wss.on('connection', (ws) => {
         deviceScaleFactor: 2,
         userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1'
       });
+      await activeContext.route('**/*', (route) => {
+        const rType = route.request().resourceType();
+        if (rType === 'font' || rType === 'media') {
+          return route.abort().catch(() => {});
+        }
+        return route.continue().catch(() => {});
+      });
       activePage = await activeContext.newPage();
 
       // Periodic background frame pump while page animates/navigates
@@ -261,7 +269,7 @@ wss.on('connection', (ws) => {
       try {
         sendJson({ type: 'STATUS', step: 'navigating', text: `Opening ${msg.company || 'ATS'} portal in live browser...` });
       await activePage.goto(msg.applyUrl, { waitUntil: 'domcontentloaded', timeout: 22000 });
-      await activePage.waitForTimeout(500);
+      await activePage.waitForTimeout(200);
       await pushFrame(true);
 
       const filledFields = [];
@@ -287,9 +295,6 @@ wss.on('connection', (ws) => {
               const rawB64 = pdf?.base64 || (pdf?.dataUrl?.includes(',') ? pdf.dataUrl.split(',')[1] : '');
               if (rawB64) {
                 await el.scrollIntoViewIfNeeded().catch(() => {});
-                await el.evaluate((node) => { node.style.outline = '2.5px solid #2563eb'; }).catch(() => {});
-                await pushFrame(true);
-                await activePage.waitForTimeout(420);
                 await el.setInputFiles({
                   name: pdf.fileName || 'Resume.pdf',
                   mimeType: pdf.mimeType || 'application/pdf',
@@ -298,8 +303,7 @@ wss.on('connection', (ws) => {
                 await el.evaluate((node) => { node.style.outline = '2px solid #10b981'; node.dataset.pawplyFilled = '1'; }).catch(() => {});
                 filledFields.push('Resume PDF');
                 sendJson({ type: 'FIELD_FILLED', label: 'Resume PDF', value: pdf.fileName || 'Resume.pdf', count: filledFields.length });
-                await pushFrame(true);
-                await activePage.waitForTimeout(580);
+                await activePage.waitForTimeout(80);
               }
               continue;
             }
@@ -325,12 +329,6 @@ wss.on('connection', (ws) => {
             if (!val) continue;
 
             await el.scrollIntoViewIfNeeded().catch(() => {});
-            await el.evaluate((node) => {
-              node.style.outline = '2.5px solid #2563eb';
-              node.style.outlineOffset = '1px';
-            }).catch(() => {});
-            await pushFrame(true);
-            await activePage.waitForTimeout(420);
 
             if (meta.tag === 'SELECT') {
               const opts = await el.locator('option').all();
@@ -344,19 +342,21 @@ wss.on('connection', (ws) => {
               }
               if (chosenVal != null) await el.selectOption(chosenVal);
             } else {
-              await el.fill('');
-              await el.type(val, { delay: 38 });
+              await el.fill(val).catch(async () => {
+                await el.fill('');
+                await el.type(val, { delay: 10 });
+              });
             }
 
             await el.evaluate((node) => { node.style.outline = '2px solid #10b981'; node.dataset.pawplyFilled = '1'; }).catch(() => {});
             filledFields.push(meta.prettyLabel);
             sendJson({ type: 'FIELD_FILLED', label: meta.prettyLabel, value: val, count: filledFields.length });
-            await pushFrame(true);
-            await activePage.waitForTimeout(480);
+            await activePage.waitForTimeout(45);
           } catch {
             // Continue cleanly past detached/readonly elements
           }
         }
+        await pushFrame(true);
 
         if (aborted) return;
 
@@ -378,14 +378,43 @@ wss.on('connection', (ws) => {
           return null;
         });
 
-        if (challenge) {
-          await activePage.waitForTimeout(300);
+        const waitForHumanResume = async (kind, message) => {
+          await activePage.waitForTimeout(150);
           await pushFrame(true);
-          sendJson({ type: 'HUMAN_NEEDED', kind: challenge.kind, message: challenge.message, filledFields });
+          sendJson({ type: 'HUMAN_NEEDED', kind, message, filledFields });
           const resumeStatus = await new Promise((resolve) => {
-            humanContinueResolve = resolve;
+            const t = setTimeout(() => {
+              if (humanContinueResolve) {
+                humanContinueResolve = null;
+                resolve('timeout');
+              }
+            }, HUMAN_PAUSE_TIMEOUT_MS);
+            humanContinueResolve = (status) => {
+              clearTimeout(t);
+              resolve(status);
+            };
           });
-          if (aborted || resumeStatus === 'aborted') return;
+          if (resumeStatus === 'timeout') {
+            sendJson({ type: 'JOB_ERROR', message: 'Human check timed out — slot freed for queue.' });
+            return 'stop';
+          }
+          return (aborted || resumeStatus === 'aborted') ? 'stop' : 'ok';
+        };
+
+        if (challenge) {
+          if (msg.skipCaptcha) {
+            sendJson({
+              type: 'JOB_RESULT',
+              ok: false,
+              verifiedSubmitted: false,
+              status: 'captcha_skipped',
+              filledFields,
+              filledCount: filledFields.length,
+              confirmationSnippet: 'Skipped automatically because CAPTCHA appeared.'
+            });
+            return;
+          }
+          if ((await waitForHumanResume(challenge.kind, challenge.message)) === 'stop') return;
         }
 
         // Step Verification Gate: confirm every visible required input/select/textarea/file on this step is filled!
@@ -426,18 +455,7 @@ wss.on('connection', (ws) => {
           });
 
           if (!missingReq) break;
-          await activePage.waitForTimeout(250);
-          await pushFrame(true);
-          sendJson({
-            type: 'HUMAN_NEEDED',
-            kind: 'missing_required',
-            message: `Wait — "${missingReq.label}" is still required on step ${formStep}! Fill it above & tap Done ♥`,
-            filledFields
-          });
-          const resumeStatus = await new Promise((resolve) => {
-            humanContinueResolve = resolve;
-          });
-          if (aborted || resumeStatus === 'aborted') return;
+          if ((await waitForHumanResume('missing_required', `Wait — "${missingReq.label}" is still required on step ${formStep}! Fill it above & tap Done ♥`)) === 'stop') return;
         }
 
         // First check for Next/Continue multi-step progression button BEFORE clicking Submit
@@ -459,12 +477,12 @@ wss.on('connection', (ws) => {
           await nextBtnEl.scrollIntoViewIfNeeded().catch(() => {});
           await nextBtnEl.evaluate((node) => { node.style.outline = '2.5px solid #2563eb'; }).catch(() => {});
           await pushFrame(true);
-          await activePage.waitForTimeout(350);
+          await activePage.waitForTimeout(100);
           await Promise.allSettled([
             activePage.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 3500 }),
             nextBtnEl.click()
           ]);
-          await activePage.waitForTimeout(700);
+          await activePage.waitForTimeout(250);
           await pushFrame(true);
           sendJson({ type: 'STATUS', step: `step_${formStep}_verified`, text: `Step ${formStep} verified (${activePage.url() !== urlBeforeStep ? 'page advanced' : 'next section loaded'}) ✓` });
           continue;
@@ -478,13 +496,13 @@ wss.on('connection', (ws) => {
             await submitBtn.scrollIntoViewIfNeeded().catch(() => {});
             await submitBtn.evaluate((node) => { node.style.outline = '3px solid #059669'; }).catch(() => {});
             await pushFrame(true);
-            await activePage.waitForTimeout(360);
+            await activePage.waitForTimeout(100);
 
             await Promise.allSettled([
               activePage.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 7000 }),
               submitBtn.click()
             ]);
-            await activePage.waitForTimeout(950);
+            await activePage.waitForTimeout(350);
             await pushFrame(true);
 
             const verifyPostSubmit = await activePage.evaluate((prevUrl) => {

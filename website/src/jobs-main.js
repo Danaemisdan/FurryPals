@@ -1264,6 +1264,8 @@ class FloatingScreenPet {
       }
 
       ws.onopen = () => {
+        const skipCaptcha = new URLSearchParams(window.location.search).get('skipCaptcha') === '1'
+          || localStorage.getItem('pawplySkipCaptcha') === '1';
         ws.send(JSON.stringify({
           type: 'RUN_JOB',
           jobId: job.id,
@@ -1275,7 +1277,8 @@ class FloatingScreenPet {
           savedPdf,
           coverPitch: packet.coverPitch,
           mappedAnswers: packet.mappedAnswers,
-          autoSubmit
+          autoSubmit,
+          skipCaptcha
         }));
       };
 
@@ -1308,6 +1311,15 @@ class FloatingScreenPet {
           return;
         }
         if (msg.type === 'JOB_RESULT') {
+          if (msg.status === 'captcha_skipped') {
+            statusEl.style.color = '#d97706';
+            statusEl.textContent = `Skipped ${job.company} (CAPTCHA gate) — moving to next job...`;
+            if (liveRunnerProgress) liveRunnerProgress.textContent = 'Skipped (CAPTCHA) ↷';
+            pet.setMood('idle', `CAPTCHA on ${job.company} — skipping to next!`);
+            await new Promise((r) => setTimeout(r, 400));
+            finish({ ...msg, ok: false, verifiedSubmitted: false });
+            return;
+          }
           if (msg.ok === false || msg.status === 'verification_failed') {
             statusEl.style.color = '#dc2626';
             statusEl.textContent = msg.confirmationSnippet || 'Submission did not verify yet — check screen above.';
@@ -1735,6 +1747,9 @@ class FloatingScreenPet {
       const stepOutcome = await animateLiveFormFill(job, packet, batchCount, plannedTotal);
       if (stopRequested) break;
       if (!stepOutcome?.ok) {
+        if (stepOutcome?.status === 'captcha_skipped') {
+          continue;
+        }
         keepLiveModalOpenOnPause = true;
         break;
       }
