@@ -122289,24 +122289,39 @@ ${xrefOffset}
     }
     return all;
   }
+  function extractDirectApplyEmail(rawText = "", rawUrl = "") {
+    const fromUrl = /^mailto:([^\s?]+)/i.exec(String(rawUrl || "").trim())?.[1];
+    if (fromUrl) return fromUrl.toLowerCase();
+    const clean = stripHtml(rawText);
+    const m = clean.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+    if (!m) return null;
+    const email = m[0].toLowerCase();
+    if (/example\.com|test\.com|noreply|no-reply|support@remotive|info@arbeitnow/i.test(email)) return null;
+    return email;
+  }
   async function fetchRemotiveJobs() {
     const data = await fetchJson("https://remotive.com/api/remote-jobs?limit=60");
     if (!Array.isArray(data?.jobs)) return [];
-    return data.jobs.map((j) => ({
-      id: `rem:${j.id}`,
-      source: "remotive",
-      boardToken: "remotive",
-      externalId: String(j.id),
-      company: String(j.company_name || "Company").trim(),
-      title: String(j.title || "Remote Role").trim(),
-      location: String(j.candidate_required_location || "Worldwide Remote").trim(),
-      remote: true,
-      applyUrl: j.url || "https://remotive.com",
-      description: stripHtml(j.description || "").slice(0, 900),
-      tags: Array.isArray(j.tags) ? j.tags.slice(0, 6) : [],
-      updatedAt: j.publication_date || "",
-      isLive: true
-    }));
+    return data.jobs.map((j) => {
+      const rawDesc = String(j.description || "");
+      const applyUrl = j.url || "https://remotive.com";
+      return {
+        id: `rem:${j.id}`,
+        source: "remotive",
+        boardToken: "remotive",
+        externalId: String(j.id),
+        company: String(j.company_name || "Company").trim(),
+        title: String(j.title || "Remote Role").trim(),
+        location: String(j.candidate_required_location || "Worldwide Remote").trim(),
+        remote: true,
+        applyUrl,
+        applyEmail: extractDirectApplyEmail(rawDesc, applyUrl),
+        description: stripHtml(rawDesc).slice(0, 900),
+        tags: Array.isArray(j.tags) ? j.tags.slice(0, 6) : [],
+        updatedAt: j.publication_date || "",
+        isLive: true
+      };
+    });
   }
   async function fetchArbeitnowJobs() {
     const [p1, p2] = await Promise.allSettled([
@@ -122317,40 +122332,50 @@ ${xrefOffset}
       ...p1.status === "fulfilled" && Array.isArray(p1.value?.data) ? p1.value.data : [],
       ...p2.status === "fulfilled" && Array.isArray(p2.value?.data) ? p2.value.data : []
     ];
-    return rows.slice(0, 140).map((j) => ({
-      id: `abn:${j.slug}`,
-      source: "arbeitnow",
-      boardToken: "arbeitnow",
-      externalId: String(j.slug),
-      company: String(j.company_name || "Company").trim(),
-      title: String(j.title || "Open Role").trim(),
-      location: String(j.location || (j.remote ? "Remote" : "Global")).trim(),
-      remote: Boolean(j.remote),
-      applyUrl: j.url || "https://www.arbeitnow.com",
-      description: stripHtml(j.description || "").slice(0, 900),
-      tags: Array.isArray(j.tags) ? j.tags.slice(0, 6) : [],
-      updatedAt: "",
-      isLive: true
-    }));
+    return rows.slice(0, 140).map((j) => {
+      const rawDesc = String(j.description || "");
+      const applyUrl = j.url || "https://www.arbeitnow.com";
+      return {
+        id: `abn:${j.slug}`,
+        source: "arbeitnow",
+        boardToken: "arbeitnow",
+        externalId: String(j.slug),
+        company: String(j.company_name || "Company").trim(),
+        title: String(j.title || "Open Role").trim(),
+        location: String(j.location || (j.remote ? "Remote" : "Global")).trim(),
+        remote: Boolean(j.remote),
+        applyUrl,
+        applyEmail: extractDirectApplyEmail(rawDesc, applyUrl),
+        description: stripHtml(rawDesc).slice(0, 900),
+        tags: Array.isArray(j.tags) ? j.tags.slice(0, 6) : [],
+        updatedAt: j.created_at ? new Date(j.created_at * 1e3).toISOString() : "",
+        isLive: true
+      };
+    });
   }
   async function fetchRemoteOkJobs() {
     const data = await fetchJson("https://remoteok.com/api", 5200);
     if (!Array.isArray(data)) return [];
-    return data.filter((j) => j && j.position && (j.apply_url || j.url)).slice(0, 90).map((j) => ({
-      id: `rok:${j.id || j.slug}`,
-      source: "remoteok",
-      boardToken: "remoteok",
-      externalId: String(j.id || j.slug),
-      company: String(j.company || "Company").trim(),
-      title: String(j.position || "Remote Role").trim(),
-      location: String(j.location || "Worldwide / Remote").trim(),
-      remote: true,
-      applyUrl: j.apply_url || j.url || "https://remoteok.com",
-      description: stripHtml(j.description || "").slice(0, 900),
-      tags: Array.isArray(j.tags) ? j.tags.slice(0, 6) : inferTagsFromTitle(j.position || ""),
-      updatedAt: j.date || "",
-      isLive: true
-    }));
+    return data.filter((j) => j && j.position && (j.apply_url || j.url)).slice(0, 90).map((j) => {
+      const rawDesc = String(j.description || "");
+      const applyUrl = j.apply_url || j.url || "https://remoteok.com";
+      return {
+        id: `rok:${j.id || j.slug}`,
+        source: "remoteok",
+        boardToken: "remoteok",
+        externalId: String(j.id || j.slug),
+        company: String(j.company || "Company").trim(),
+        title: String(j.position || "Remote Role").trim(),
+        location: String(j.location || "Worldwide / Remote").trim(),
+        remote: true,
+        applyUrl,
+        applyEmail: extractDirectApplyEmail(rawDesc, applyUrl),
+        description: stripHtml(rawDesc).slice(0, 900),
+        tags: Array.isArray(j.tags) ? j.tags.slice(0, 6) : inferTagsFromTitle(j.position || ""),
+        updatedAt: j.date || "",
+        isLive: true
+      };
+    });
   }
   async function fetchWorkableBoard(slug, companyName) {
     const data = await fetchJson(`https://apply.workable.com/api/v1/widget/accounts/${slug}`, 4800);
@@ -122823,13 +122848,29 @@ ${xrefOffset}
     if (resumeIsPureTech && !wantsBusinessRole && NON_TECH_TITLE_RE.test(job.title || "")) {
       score -= 52;
     }
-    const hasDirectMail = /^mailto:/i.test(String(job.applyUrl || "")) || /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(String(job.description || ""));
+    const hasDirectMail = Boolean(job.applyEmail) || /^mailto:/i.test(String(job.applyUrl || "")) || /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(String(job.description || ""));
     if (hasDirectMail && !geo.foreignLocked) {
       score += 6;
       if (!reasons.includes("Direct email")) reasons.push("Direct email");
     }
+    let stalePenalty = 0;
+    if (job.updatedAt) {
+      const ts = Date.parse(job.updatedAt);
+      if (Number.isFinite(ts)) {
+        const ageDays = (Date.now() - ts) / 864e5;
+        if (ageDays <= 1.2) {
+          score += 10;
+          if (reasons.length < 3) reasons.push("New (24h)");
+        } else if (ageDays <= 7) {
+          score += 5;
+        } else if (ageDays > 45) {
+          stalePenalty = 16;
+        }
+      }
+    }
     const maxCap = geo.exact ? 99 : geo.country || geo.globalRemote ? 93 : 78;
-    const finalScore = Math.max(12, Math.min(maxCap, Math.round(score)));
+    const capped = Math.min(maxCap, Math.round(score)) - stalePenalty;
+    const finalScore = Math.max(12, capped);
     return {
       ...base,
       score: finalScore,
@@ -122887,7 +122928,7 @@ ${xrefOffset}
     const mappedAnswers = mapProfileToAtsQuestions(profile, questions, prefs);
     const mailFromUrl = /^mailto:([^\s?]+)/i.exec(String(job.applyUrl || "").trim())?.[1] || null;
     const mailMatch = String(job.description || "").match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
-    const applyEmail = mailFromUrl || (mailMatch ? mailMatch[0] : null);
+    const applyEmail = job.applyEmail || mailFromUrl || (mailMatch ? mailMatch[0] : null);
     if (applyEmail) {
       requiresHumanVerify = false;
       atsNotes = `Direct recruiter email spotted (${applyEmail}) + pre-filled cover note ready.`;
