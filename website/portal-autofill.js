@@ -74,19 +74,40 @@
       }
     }
     function detectHumanChallenge(doc = document) {
+      const isVisibleEl = (el) => {
+        if (!el) return false;
+        const st = globalObj.getComputedStyle ? globalObj.getComputedStyle(el) : null;
+        if (st && (st.display === "none" || st.visibility === "hidden" || Number(st.opacity || 1) === 0)) return false;
+        return el.offsetWidth > 12 || el.offsetHeight > 12;
+      };
       const captchaSelectors = [
-        ".cf-turnstile",
-        ".g-recaptcha",
-        ".h-captcha",
-        'iframe[src*="turnstile"]',
-        'iframe[src*="recaptcha"]',
-        'iframe[src*="hcaptcha"]',
-        'iframe[src*="arkoselabs"]',
-        "[data-sitekey]"
+        '.cf-turnstile:not([data-size="invisible"])',
+        '.g-recaptcha:not([data-size="invisible"])',
+        '.h-captcha:not([data-size="invisible"])',
+        '[data-sitekey]:not([data-size="invisible"])'
       ];
       for (const sel of captchaSelectors) {
         const el = doc.querySelector(sel);
-        if (el && (el.offsetWidth > 0 || el.offsetHeight > 0 || el.tagName === "IFRAME")) {
+        if (isVisibleEl(el)) {
+          return {
+            kind: "captcha",
+            element: el,
+            petPrompt: "Ooh, quick human check! Tap this box for me pls \u2665"
+          };
+        }
+      }
+      const frameSelectors = [
+        'iframe[src*="turnstile"]',
+        'iframe[src*="hcaptcha"]',
+        'iframe[src*="recaptcha"]',
+        'iframe[src*="arkoselabs"]'
+      ];
+      for (const sel of frameSelectors) {
+        for (const el of doc.querySelectorAll(sel)) {
+          if (!isVisibleEl(el)) continue;
+          const src = String(el.getAttribute?.("src") || "");
+          const r = el.getBoundingClientRect?.() || { height: 0 };
+          if (/recaptcha\/enterprise\/anchor|size=invisible/i.test(src) && r.height <= 68) continue;
           return {
             kind: "captcha",
             element: el,

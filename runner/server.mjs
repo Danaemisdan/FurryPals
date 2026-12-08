@@ -364,12 +364,38 @@ wss.on('connection', (ws) => {
 
         if (aborted) return;
 
-        // Detect human verification challenges (Turnstile, reCAPTCHA, hCaptcha, OTP) cleanly — never bypass!
+        // Detect interactive human verification challenges (ignore passive invisible v3 corner badges!) — never bypass!
         const challenge = await activePage.evaluate(() => {
-          const sels = ['.cf-turnstile', '.g-recaptcha', '.h-captcha', 'iframe[src*="turnstile"]', 'iframe[src*="recaptcha"]', 'iframe[src*="hcaptcha"]', '[data-sitekey]'];
-          for (const s of sels) {
+          const isRenderedVisible = (el) => {
+            if (!el) return false;
+            const st = getComputedStyle(el);
+            if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity || 1) === 0) return false;
+            const pSt = el.parentElement ? getComputedStyle(el.parentElement) : null;
+            if (pSt && (pSt.display === 'none' || pSt.visibility === 'hidden' || Number(pSt.opacity || 1) === 0)) return false;
+            const r = el.getBoundingClientRect();
+            return Boolean(r && r.width > 12 && r.height > 12);
+          };
+          const widgetSels = [
+            '.cf-turnstile:not([data-size="invisible"])',
+            '.g-recaptcha:not([data-size="invisible"])',
+            '.h-captcha:not([data-size="invisible"])',
+            '[data-sitekey]:not([data-size="invisible"])'
+          ];
+          for (const s of widgetSels) {
             const el = document.querySelector(s);
-            if (el && (el.offsetWidth > 0 || el.offsetHeight > 0 || el.tagName === 'IFRAME')) {
+            if (isRenderedVisible(el)) {
+              el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              return { kind: 'captcha', message: 'Ooh, quick human check! Tap the verification box on the screen above pls ♥' };
+            }
+          }
+          const frameSels = ['iframe[src*="turnstile"]', 'iframe[src*="hcaptcha"]', 'iframe[src*="recaptcha"]'];
+          for (const s of frameSels) {
+            for (const el of document.querySelectorAll(s)) {
+              if (!isRenderedVisible(el)) continue;
+              const src = String(el.getAttribute('src') || '');
+              const r = el.getBoundingClientRect();
+              if (/recaptcha\/enterprise\/anchor|size=invisible/i.test(src) && r.height <= 68) continue;
+              if (/bframe|challenge/i.test(src) && r.height < 140) continue;
               el.scrollIntoView({ behavior: 'smooth', block: 'center' });
               return { kind: 'captcha', message: 'Ooh, quick human check! Tap the verification box on the screen above pls ♥' };
             }

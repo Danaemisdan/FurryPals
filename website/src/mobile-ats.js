@@ -11,7 +11,6 @@ export const GREENHOUSE_BOARDS = [
   { token: 'zscaler', company: 'Zscaler' },
   { token: 'databricks', company: 'Databricks' },
   { token: 'mongodb', company: 'MongoDB' },
-  { token: 'okta', company: 'Okta' },
   { token: 'rubrik', company: 'Rubrik' },
   { token: 'cloudflare', company: 'Cloudflare' },
   { token: 'elastic', company: 'Elastic' },
@@ -57,19 +56,9 @@ export const GREENHOUSE_BOARDS = [
   { token: 'verkada', company: 'Verkada' }
 ];
 
-export const LEVER_BOARDS = [
-  { slug: 'paytm', company: 'Paytm' },
-  { slug: 'meesho', company: 'Meesho' },
-  { slug: 'cred', company: 'CRED' },
-  { slug: 'spotify', company: 'Spotify' },
-  { slug: 'palantir', company: 'Palantir' },
-  { slug: 'plaid', company: 'Plaid' },
-  { slug: 'zoox', company: 'Zoox' },
-  { slug: 'kavak', company: 'Kavak' },
-  { slug: 'gopuff', company: 'Gopuff' },
-  { slug: 'binance', company: 'Binance' },
-  { slug: 'wealthfront', company: 'Wealthfront' }
-];
+// Audited live: previously listed Lever boards all enforce hCaptcha, so default list stays empty
+// while SmartRecruiters (?oga=true), Greenhouse, HN WhoIsHiring, WWR, Remotive & RemoteOK lead.
+export const LEVER_BOARDS = [];
 
 export const ASHBY_BOARDS = [
   { slug: 'notion', company: 'Notion' },
@@ -101,8 +90,11 @@ export const ASHBY_BOARDS = [
 
 export const SMARTRECRUITERS_BOARDS = [
   { companyId: 'Freshworks', company: 'Freshworks', maxPages: 2 },
+  { companyId: 'Wise', company: 'Wise', maxPages: 2 },
+  { companyId: 'BoschGroup', company: 'Bosch', maxPages: 2 },
+  { companyId: 'Devoteam', company: 'Devoteam', maxPages: 2 },
+  { companyId: 'Equinox', company: 'Equinox', maxPages: 1 },
   { companyId: 'NielsenIQ', company: 'NielsenIQ', maxPages: 1 },
-  { companyId: 'BoschGroup', company: 'Bosch', maxPages: 1 },
   { companyId: 'Sutherland', company: 'Sutherland', maxPages: 1 },
   { companyId: 'WesternDigital', company: 'Western Digital', maxPages: 1 },
   { companyId: 'Experian', company: 'Experian', maxPages: 1 }
@@ -331,7 +323,7 @@ async function fetchSmartRecruitersBoard(board) {
         title,
         location: loc,
         remote: Boolean(j.location?.remote) || /remote|anywhere/i.test(loc),
-        applyUrl: `https://jobs.smartrecruiters.com/${board.companyId}/${j.id}`,
+        applyUrl: `https://jobs.smartrecruiters.com/${board.companyId}/${j.id}?oga=true`,
         description: `${title} · ${dept} · ${loc}`,
         tags: inferTagsFromTitle(title, dept),
         updatedAt: j.releasedDate || '',
