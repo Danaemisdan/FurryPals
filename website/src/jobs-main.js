@@ -1268,8 +1268,8 @@ class FloatingScreenPet {
       }
 
       ws.onopen = () => {
-        const skipCaptcha = new URLSearchParams(window.location.search).get('skipCaptcha') === '1'
-          || localStorage.getItem('pawplySkipCaptcha') === '1';
+        const qpSkip = new URLSearchParams(window.location.search).get('skipCaptcha');
+        const skipCaptcha = qpSkip === '0' ? false : (localStorage.getItem('pawplySkipCaptcha') !== '0');
         ws.send(JSON.stringify({
           type: 'RUN_JOB',
           jobId: job.id,

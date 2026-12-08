@@ -74,19 +74,31 @@ export default {
         }
       }
 
+function extractEmailInline(text = '') {
+  const all = [...String(text || '').replace(/<[^>]+>/g, ' ').matchAll(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g)].map((m) => m[0].toLowerCase());
+  const blocked = /^(?:noreply|no-reply|donotreply|privacy|gdpr|legal|dpo|security|abuse|compliance|billing|press|media)|(?:@example\.com|@test\.com)/i;
+  const filtered = all.filter((e) => !blocked.test(e));
+  if (!filtered.length) return null;
+  return filtered.find((e) => /^(?:careers?|jobs?|hiring|talent|recruit|apply|founders?|hr|people)/i.test(e)) || filtered[0];
+}
+
       const merged = [];
       if (env.ADZUNA_APP_ID && env.ADZUNA_APP_KEY) {
-        const apiUrl = new URL(`https://api.adzuna.com/v1/api/jobs/${country}/search/1`);
-        apiUrl.searchParams.set('app_id', env.ADZUNA_APP_ID);
-        apiUrl.searchParams.set('app_key', env.ADZUNA_APP_KEY);
-        apiUrl.searchParams.set('results_per_page', '50');
-        if (q) apiUrl.searchParams.set('what', q);
-        if (where) apiUrl.searchParams.set('where', where);
-
-        const res = await fetch(apiUrl.toString()).catch(() => null);
-        if (res?.ok) {
-          const data = await res.json().catch(() => ({}));
-          for (const r of (data.results || [])) {
+        const adzPages = await Promise.allSettled([1, 2].map((pageNum) => {
+          const apiUrl = new URL(`https://api.adzuna.com/v1/api/jobs/${country}/search/${pageNum}`);
+          apiUrl.searchParams.set('app_id', env.ADZUNA_APP_ID);
+          apiUrl.searchParams.set('app_key', env.ADZUNA_APP_KEY);
+          apiUrl.searchParams.set('results_per_page', '50');
+          apiUrl.searchParams.set('sort_by', 'date');
+          apiUrl.searchParams.set('max_days_old', '14');
+          if (q) apiUrl.searchParams.set('what', q);
+          if (where) apiUrl.searchParams.set('where', where);
+          return fetch(apiUrl.toString()).then((r) => (r.ok ? r.json() : null));
+        }));
+        for (const p of adzPages) {
+          if (p.status !== 'fulfilled' || !Array.isArray(p.value?.results)) continue;
+          for (const r of p.value.results) {
+            const rawDesc = String(r.description || '');
             merged.push({
               id: `adz:${r.id}`,
               source: 'adzuna',
@@ -95,9 +107,10 @@ export default {
               company: r.company?.display_name || 'Hiring Company',
               title: r.title || 'Open Role',
               location: r.location?.display_name || where || 'Global',
-              remote: /remote|work from home/i.test(`${r.title} ${r.description}`),
+              remote: /remote|work from home/i.test(`${r.title} ${rawDesc}`),
               applyUrl: r.redirect_url || '',
-              description: String(r.description || '').slice(0, 900),
+              applyEmail: extractEmailInline(rawDesc),
+              description: rawDesc.slice(0, 900),
               tags: r.category?.label ? [r.category.label.toLowerCase()] : [],
               updatedAt: r.created || '',
               isLive: true
@@ -113,6 +126,7 @@ export default {
       ]);
       if (himRes.status === 'fulfilled' && Array.isArray(himRes.value?.jobs)) {
         for (const h of himRes.value.jobs) {
+          const rawDesc = String(h.description || h.excerpt || '');
           merged.push({
             id: `him:${h.guid || h.title}`,
             source: 'himalayas',
@@ -123,7 +137,8 @@ export default {
             location: Array.isArray(h.locationRestrictions) && h.locationRestrictions.length ? h.locationRestrictions.join(', ') : 'Worldwide / Remote',
             remote: true,
             applyUrl: h.applicationLink || 'https://himalayas.app',
-            description: String(h.excerpt || '').slice(0, 900),
+            applyEmail: extractEmailInline(rawDesc),
+            description: String(h.excerpt || rawDesc).replace(/<[^>]+>/g, ' ').slice(0, 900),
             tags: Array.isArray(h.categories) ? h.categories.slice(0, 5) : [],
             updatedAt: '',
             isLive: true
@@ -132,6 +147,7 @@ export default {
       }
       if (wnRes.status === 'fulfilled' && Array.isArray(wnRes.value)) {
         for (const w of wnRes.value.slice(0, 40)) {
+          const rawDesc = String(w.description || '');
           merged.push({
             id: `wn:${w.url || w.title}`,
             source: 'workingnomads',
@@ -142,7 +158,8 @@ export default {
             location: w.location || 'Worldwide / Remote',
             remote: true,
             applyUrl: w.url || 'https://www.workingnomads.com',
-            description: String(w.description || '').replace(/<[^>]+>/g, ' ').slice(0, 900),
+            applyEmail: extractEmailInline(rawDesc),
+            description: rawDesc.replace(/<[^>]+>/g, ' ').slice(0, 900),
             tags: Array.isArray(w.tags) ? w.tags.slice(0, 5) : [],
             updatedAt: w.pub_date || '',
             isLive: true

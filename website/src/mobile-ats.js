@@ -346,11 +346,12 @@ function extractDirectApplyEmail(rawText = '', rawUrl = '') {
   const fromUrl = /^mailto:([^\s?]+)/i.exec(String(rawUrl || '').trim())?.[1];
   if (fromUrl) return fromUrl.toLowerCase();
   const clean = stripHtml(rawText);
-  const m = clean.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
-  if (!m) return null;
-  const email = m[0].toLowerCase();
-  if (/example\.com|test\.com|noreply|no-reply|support@remotive|info@arbeitnow/i.test(email)) return null;
-  return email;
+  const all = [...clean.matchAll(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g)].map((m) => m[0].toLowerCase());
+  const blocked = /^(?:noreply|no-reply|donotreply|privacy|gdpr|legal|dpo|security|abuse|compliance|billing|press|media|support@remotive|info@arbeitnow)|(?:@example\.com|@test\.com)/i;
+  const filtered = all.filter((e) => !blocked.test(e));
+  if (!filtered.length) return null;
+  const recruiting = filtered.find((e) => /^(?:careers?|jobs?|hiring|talent|recruit|apply|founders?|hr|people)/i.test(e));
+  return recruiting || filtered[0];
 }
 
 async function fetchRemotiveJobs() {
@@ -460,24 +461,133 @@ async function fetchWorkableBoard(slug, companyName) {
   });
 }
 
+function decodeBasicEntities(s = '') {
+  return String(s || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&#x2F;/gi, '/')
+    .replace(/&#x27;|&#39;/gi, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>');
+}
+
+async function fetchHnWhoIsHiringJobs() {
+  const story = await fetchJson('https://hn.algolia.com/api/v1/search_by_date?tags=story,author_whoishiring&hitsPerPage=1', 4200);
+  const sid = story?.hits?.[0]?.objectID;
+  if (!sid) return [];
+  const pages = await Promise.allSettled([
+    fetchJson(`https://hn.algolia.com/api/v1/search_by_date?tags=comment,story_${sid}&hitsPerPage=100&page=0`, 4800),
+    fetchJson(`https://hn.algolia.com/api/v1/search_by_date?tags=comment,story_${sid}&hitsPerPage=100&page=1`, 4800)
+  ]);
+  const out = [];
+  for (const p of pages) {
+    if (p.status !== 'fulfilled' || !Array.isArray(p.value?.hits)) continue;
+    for (const h of p.value.hits) {
+      if (Number(h.parent_id) !== Number(sid) || !h.comment_text) continue;
+      const rawHtml = decodeBasicEntities(h.comment_text);
+      const links = [...rawHtml.matchAll(/href=["'](https?:\/\/[^"']+)["']/gi)].map((m) => m[1]);
+      const plain = rawHtml.replace(/<p>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/[ \t]+/g, ' ').trim();
+      const applyEmail = extractDirectApplyEmail(plain, '');
+      const firstLine = (plain.split('\n')[0] || '').trim();
+      if (!applyEmail && !firstLine.includes('|') && !links.length) continue;
+
+      const pipeParts = firstLine.split('|').map((x) => x.trim()).filter(Boolean);
+      const company = (pipeParts[0] || firstLine.split(/\s+[—-]\s+/)[0] || h.author || 'YC Startup').slice(0, 52);
+      const title = pipeParts[1] || (/engineer|developer|designer|product|ai|ml|lead|founder/i.test(firstLine) ? firstLine.slice(0, 72) : 'Software / AI Role');
+      const locPart = pipeParts.find((x) => /remote|hybrid|onsite|san francisco|new york|london|berlin|india|us|eu|global|austin|boston|seattle/i.test(x))
+        || (plain.slice(0, 260).match(/\b(?:Remote[^,\n.]*|San Francisco|New York|London|Berlin|Bengaluru|Hyderabad|Worldwide Remote)\b/i)?.[0] || 'Remote / Hybrid');
+      const atsLink = links.find((u) => !/ycombinator\.com/i.test(u)) || `https://news.ycombinator.com/item?id=${h.objectID}`;
+
+      out.push({
+        id: `hn:${h.objectID}`,
+        source: 'hn_hiring',
+        boardToken: String(sid),
+        externalId: String(h.objectID),
+        company,
+        title: title.slice(0, 90),
+        location: locPart.slice(0, 65),
+        remote: /remote|anywhere|worldwide|global/i.test(`${locPart} ${plain.slice(0, 350)}`),
+        applyUrl: atsLink,
+        applyEmail,
+        description: plain.slice(0, 900),
+        tags: inferTagsFromTitle(title, plain.slice(0, 400)),
+        updatedAt: h.created_at || '',
+        isLive: true
+      });
+    }
+  }
+  return out;
+}
+
+async function fetchWeWorkRemotelyJobs() {
+  try {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const t = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
+    const res = await fetch('https://weworkremotely.com/remote-jobs.rss', { signal: ctrl?.signal });
+    if (t) clearTimeout(t);
+    if (!res.ok) return [];
+    const xml = await res.text();
+    const items = xml.split('<item>').slice(1, 101);
+    return items.map((chunk, i) => {
+      const tag = (name) => {
+        const m = chunk.match(new RegExp(`<${name}[^>]*>([\\s\\S]*?)<\\/${name}>`, 'i'));
+        return decodeBasicEntities((m?.[1] || '').replace(/^<!\[CDATA\[|\]\]>$/g, '').trim());
+      };
+      const rawTitle = tag('title');
+      const colonIdx = rawTitle.indexOf(':');
+      const company = colonIdx > 0 ? rawTitle.slice(0, colonIdx).trim() : 'Remote Company';
+      const title = colonIdx > 0 ? rawTitle.slice(colonIdx + 1).trim() : (rawTitle || 'Remote Role');
+      const link = tag('link') || 'https://weworkremotely.com';
+      const region = tag('region') || 'Worldwide Remote';
+      const rawDesc = tag('description');
+      const applyEmail = extractDirectApplyEmail(rawDesc, link);
+      const pubDate = tag('pubDate');
+      const guid = tag('guid') || `${i}`;
+      return {
+        id: `wwr:${guid.split('/').pop() || i}`,
+        source: 'weworkremotely',
+        boardToken: 'wwr',
+        externalId: String(guid),
+        company,
+        title,
+        location: region,
+        remote: true,
+        applyUrl: link,
+        applyEmail,
+        description: stripHtml(rawDesc).slice(0, 900),
+        tags: inferTagsFromTitle(title, tag('category')),
+        updatedAt: pubDate ? new Date(pubDate).toISOString() : '',
+        isLive: true
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
 async function fetchJobicyJobs() {
   const data = await fetchJson('https://jobicy.com/api/v2/remote-jobs?count=40');
   if (!Array.isArray(data?.jobs)) return [];
-  return data.jobs.map((j) => ({
-    id: `jcy:${j.id}`,
-    source: 'jobicy',
-    boardToken: 'jobicy',
-    externalId: String(j.id),
-    company: String(j.companyName || 'Company').trim(),
-    title: String(j.jobTitle || 'Remote Role').trim(),
-    location: String(j.jobGeo || 'Anywhere / Remote').trim(),
-    remote: true,
-    applyUrl: j.url || 'https://jobicy.com',
-    description: stripHtml(j.jobExcerpt || j.jobDescription || '').slice(0, 900),
-    tags: inferTagsFromTitle(j.jobTitle || '', (j.jobIndustry || []).join(' ')),
-    updatedAt: j.pubDate || '',
-    isLive: true
-  }));
+  return data.jobs.map((j) => {
+    const rawDesc = String(j.jobExcerpt || j.jobDescription || '');
+    const applyUrl = j.url || 'https://jobicy.com';
+    return {
+      id: `jcy:${j.id}`,
+      source: 'jobicy',
+      boardToken: 'jobicy',
+      externalId: String(j.id),
+      company: String(j.companyName || 'Company').trim(),
+      title: String(j.jobTitle || 'Remote Role').trim(),
+      location: String(j.jobGeo || 'Anywhere / Remote').trim(),
+      remote: true,
+      applyUrl,
+      applyEmail: extractDirectApplyEmail(rawDesc, applyUrl),
+      description: stripHtml(rawDesc).slice(0, 900),
+      tags: inferTagsFromTitle(j.jobTitle || '', (j.jobIndustry || []).join(' ')),
+      updatedAt: j.pubDate || '',
+      isLive: true
+    };
+  });
 }
 
 export { FALLBACK_SNAPSHOT };
@@ -708,6 +818,8 @@ export async function fetchLiveAtsJobs(options = {}) {
     fetchArbeitnowJobs(),
     fetchJobicyJobs(),
     fetchRemoteOkJobs(),
+    fetchHnWhoIsHiringJobs(),
+    fetchWeWorkRemotelyJobs(),
     ...(workerUrl ? [fetchWorkerJobs({ ...options, workerUrl })] : []),
     fetchJson('/data/jobs.json', 1800).then((d) => (Array.isArray(d?.jobs) ? d.jobs : []))
   ];
@@ -973,7 +1085,7 @@ export function scoreMobileJobPriority(job, profile, prefs = {}) {
   const hasDirectMail = Boolean(job.applyEmail) || /^mailto:/i.test(String(job.applyUrl || '')) ||
     /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(String(job.description || ''));
   if (hasDirectMail && !geo.foreignLocked) {
-    score += 6;
+    score += 12;
     if (!reasons.includes('Direct email')) reasons.push('Direct email');
   }
 
