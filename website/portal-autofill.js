@@ -100,6 +100,8 @@
         'iframe[src*="turnstile"]',
         'iframe[src*="hcaptcha"]',
         'iframe[src*="recaptcha"]',
+        'iframe[src*="captcha-delivery"]',
+        'iframe[src*="datadome"]',
         'iframe[src*="arkoselabs"]'
       ];
       for (const sel of frameSelectors) {

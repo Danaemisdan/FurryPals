@@ -88,17 +88,9 @@ export const ASHBY_BOARDS = [
   { slug: 'crusoe', company: 'Crusoe' }
 ];
 
-export const SMARTRECRUITERS_BOARDS = [
-  { companyId: 'Freshworks', company: 'Freshworks', maxPages: 2 },
-  { companyId: 'Wise', company: 'Wise', maxPages: 2 },
-  { companyId: 'BoschGroup', company: 'Bosch', maxPages: 2 },
-  { companyId: 'Devoteam', company: 'Devoteam', maxPages: 2 },
-  { companyId: 'Equinox', company: 'Equinox', maxPages: 1 },
-  { companyId: 'NielsenIQ', company: 'NielsenIQ', maxPages: 1 },
-  { companyId: 'Sutherland', company: 'Sutherland', maxPages: 1 },
-  { companyId: 'WesternDigital', company: 'Western Digital', maxPages: 1 },
-  { companyId: 'Experian', company: 'Experian', maxPages: 1 }
-];
+// Audited live: SmartRecruiters oneclick-ui places DataDome captcha-delivery in front of headless runners,
+// so keep default list empty unless explicitly queried.
+export const SMARTRECRUITERS_BOARDS = [];
 
 const FALLBACK_SNAPSHOT = [
   {
@@ -435,6 +427,8 @@ async function fetchWorkableBoard(slug, companyName) {
   if (!Array.isArray(data?.jobs)) return [];
   return data.jobs.map((j) => {
     const loc = [j.city, j.state, j.country].filter(Boolean).join(', ') || (j.telecommuting ? 'Remote' : 'Global');
+    const rawWkUrl = j.url || `https://apply.workable.com/${slug}/j/${j.shortcode}/`;
+    const applyUrl = /\/apply\/?$/i.test(rawWkUrl) ? rawWkUrl : rawWkUrl.replace(/\/?$/, '/apply/');
     return {
       id: `wrk:${slug}:${j.shortcode || j.id}`,
       source: 'workable',
@@ -444,7 +438,7 @@ async function fetchWorkableBoard(slug, companyName) {
       title: j.title || 'Open Role',
       location: loc,
       remote: Boolean(j.telecommuting || /remote/i.test(loc)),
-      applyUrl: j.url || `https://apply.workable.com/${slug}/j/${j.shortcode}/`,
+      applyUrl,
       description: stripHtml(j.description || '').slice(0, 900),
       tags: inferTagsFromTitle(j.title || '', j.department || ''),
       updatedAt: j.published_on || '',

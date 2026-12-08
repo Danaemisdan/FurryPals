@@ -34,8 +34,8 @@ export function resolveFieldValue(hint, tagName, type, { profile = {}, prefs = {
   const cleanHint = String(hint || '').toLowerCase();
   if (!cleanHint) return null;
 
-  if (/\bfirst[\s_-]*name\b/.test(cleanHint)) return profile.firstName || profile.name?.split(' ')[0] || null;
-  if (/\blast[\s_-]*name\b/.test(cleanHint)) return profile.lastName || profile.name?.split(' ').slice(1).join(' ') || null;
+  if (/\b(?:preferred[\s_-]*)?(?:first[\s_-]*name|firstname|fname|given[\s_-]*name)\b/.test(cleanHint)) return profile.firstName || profile.name?.split(' ')[0] || null;
+  if (/\b(?:last[\s_-]*name|lastname|lname|surname|family[\s_-]*name)\b/.test(cleanHint)) return profile.lastName || profile.name?.split(' ').slice(1).join(' ') || null;
   if (/\bfull[\s_-]*name\b|^name\b|\bname\b/.test(cleanHint) && !/\bcompany|file|user\b/.test(cleanHint)) return profile.name || null;
   if (/\bemail\b/.test(cleanHint) || type === 'email') return profile.email || null;
   if (/\bphone|mobile|tel\b/.test(cleanHint) || type === 'tel') return profile.phone || null;
@@ -45,6 +45,13 @@ export function resolveFieldValue(hint, tagName, type, { profile = {}, prefs = {
   if (/\bauthori[sz]ed|eligible|legally\s+permitted\b/.test(cleanHint)) return 'Yes';
   if (/\bsponsor|visa\b/.test(cleanHint)) return 'No';
   if (/\bhow\s+did\s+you\s+hear\b/.test(cleanHint)) return 'Company Careers Page / FurryPals';
+  if (/\bcountry\b/.test(cleanHint)) {
+    const c = prefs.geo?.country || prefs.country || '';
+    if (c) return c;
+    return /\b(india|kolkata|bengaluru|bangalore|mumbai|hyderabad|delhi|pune|chennai)\b/i.test(prefs.location || '')
+      ? 'India'
+      : (/\b(uk|london|manchester)\b/i.test(prefs.location || '') ? 'United Kingdom' : 'United States');
+  }
   if (/\b(location|city|where\s+are\s+you\s+based)\b/.test(cleanHint)) return prefs.location || null;
   if (/\byears?\b/.test(cleanHint)) return String(profile.yearsExp ?? 2);
   if (tagName === 'TEXTAREA' && /\bwhy|cover|note|about|summary|additional|comments?\b/.test(cleanHint)) return coverPitch || null;

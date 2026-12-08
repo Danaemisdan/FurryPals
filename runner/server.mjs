@@ -266,63 +266,115 @@ wss.on('connection', (ws) => {
         return route.continue().catch(() => {});
       });
       activePage = await activeContext.newPage();
+      activePage.setDefaultTimeout(3500);
 
       // Periodic background frame pump while page animates/navigates
-      const framePump = setInterval(() => { pushFrame(false); }, 320);
+      const framePump = setInterval(() => { pushFrame(false); }, 650);
+
+      async function dismissCookieBanners(page) {
+        await page.evaluate(() => {
+          const btnSels = [
+            '[data-ui="cookie-consent"] button',
+            '#onetrust-accept-btn-handler',
+            '#CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll',
+            '[aria-label*="cookie" i] button'
+          ];
+          for (const s of btnSels) {
+            const b = document.querySelector(s);
+            if (b && b.offsetParent !== null) { try { b.click(); } catch {} }
+          }
+          const backdrop = document.querySelector('[data-ui="backdrop"]');
+          if (backdrop) backdrop.style.display = 'none';
+        }).catch(() => {});
+      }
 
       try {
         sendJson({ type: 'STATUS', step: 'navigating', text: `Opening ${msg.company || 'ATS'} portal in live browser...` });
       await activePage.goto(msg.applyUrl, { waitUntil: 'domcontentloaded', timeout: 22000 });
-      await activePage.waitForTimeout(200);
+      // Wait for real form inputs (without matching cookie/nav buttons prematurely!)
+      await activePage.waitForSelector('input:not([type="hidden"]), textarea, select, [role="combobox"]', { timeout: 4500 }).catch(() => {});
+      await dismissCookieBanners(activePage);
+      await activePage.waitForTimeout(300);
       await pushFrame(true);
 
       const filledFields = [];
       let submittedResult = null;
 
-      // Multi-step / multi-page form progression loop (handles Step 1 -> Continue -> Step 2 -> Submit)
+      // Multi-step / multi-page form progression loop (handles Landing Apply CTA -> Step 1 -> Continue -> Step 2 -> Submit)
       for (let formStep = 1; formStep <= 6; formStep++) {
         if (aborted) break;
         sendJson({ type: 'STATUS', step: `step_${formStep}`, text: formStep === 1 ? `Filling ${msg.company || 'ATS'} form...` : `Filling form step ${formStep}...` });
-        const controls = await activePage.locator('input, textarea, select').all();
 
-        for (const el of controls) {
+        // Landing-page CTA click (e.g. Workable /j/SHORTCODE has "Apply for this job" before showing inputs)
+        const visibleTextInputCount = await activePage.locator('input:not([type="hidden"]):visible, textarea:visible, select:visible').count().catch(() => 0);
+        if (visibleTextInputCount < 2) {
+          const applyCta = activePage.locator('button:visible, a:visible').filter({ hasText: /^\s*(?:apply|apply\s+now|apply\s+for\s+this\s+job|i'?m\s+interested)\s*$/i }).first();
+          if (await applyCta.count()) {
+            await dismissCookieBanners(activePage);
+            await Promise.allSettled([
+              activePage.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 2500 }),
+              applyCta.click({ timeout: 3000 }).catch(() => applyCta.click({ force: true, timeout: 2000 }))
+            ]);
+            await activePage.waitForSelector('input:not([type="hidden"]), textarea, select', { timeout: 5000 }).catch(() => {});
+            await dismissCookieBanners(activePage);
+            await activePage.waitForTimeout(300);
+          }
+        }
+
+        // Single-pass DOM metadata scan using stable #id / [name] / domIndex selectors (survives React re-renders!)
+        const scannedControls = await activePage.evaluate(() => {
+          const all = [...document.querySelectorAll('input, textarea, select')];
+          const out = [];
+          for (let domIndex = 0; domIndex < all.length; domIndex++) {
+            const node = all[domIndex];
+            if (node.disabled || node.dataset?.pawplyFilled === '1') continue;
+            const type = (node.getAttribute('type') || '').toLowerCase();
+            if (type === 'hidden' || type === 'submit' || type === 'button' || type === 'reset') continue;
+            if (/^iti-\d+__search-input$/i.test(node.id || '')) continue;
+            const r = node.getBoundingClientRect();
+            const isVis = type === 'file' || Boolean(r && r.width > 2 && r.height > 2 && getComputedStyle(node).visibility !== 'hidden');
+            if (!isVis) continue;
+            const id = node.id ? CSS.escape(node.id) : '';
+            const lbl = id ? document.querySelector(`label[for="${id}"]`) : node.closest('label');
+            out.push({
+              domIndex,
+              selector: node.id ? `#${CSS.escape(node.id)}` : (node.name ? `[name="${CSS.escape(node.name)}"]` : ''),
+              tag: node.tagName,
+              id: node.id || '',
+              role: node.getAttribute('role') || '',
+              type,
+              hint: [node.name, node.id, node.getAttribute('placeholder'), node.getAttribute('aria-label'), lbl?.textContent].filter(Boolean).join(' '),
+              prettyLabel: (lbl?.textContent || node.getAttribute('placeholder') || node.name || node.id || 'Field').trim()
+            });
+          }
+          return out;
+        });
+
+        let resumeUploadedThisStep = false;
+        for (const meta of scannedControls) {
           if (aborted) break;
+          const el = meta.selector
+            ? activePage.locator(meta.selector).first()
+            : activePage.locator('input, textarea, select').nth(meta.domIndex);
           try {
-            const isVisible = await el.isVisible();
-            const elType = (await el.getAttribute('type')) || '';
-            const isDisabled = await el.isDisabled();
-            const alreadyDone = await el.evaluate((n) => n.dataset?.pawplyFilled === '1').catch(() => false);
-            if (isDisabled || alreadyDone || elType === 'hidden' || elType === 'submit' || elType === 'button') continue;
-
-            if (elType === 'file') {
+            if (meta.type === 'file') {
+              const isCoverFile = /cover/i.test(meta.hint);
+              if (isCoverFile || (resumeUploadedThisStep && !/resume|cv/i.test(meta.hint))) continue;
               const pdf = msg.savedPdf;
               const rawB64 = pdf?.base64 || (pdf?.dataUrl?.includes(',') ? pdf.dataUrl.split(',')[1] : '');
               if (rawB64) {
-                await el.scrollIntoViewIfNeeded().catch(() => {});
                 await el.setInputFiles({
                   name: pdf.fileName || 'Resume.pdf',
                   mimeType: pdf.mimeType || 'application/pdf',
                   buffer: Buffer.from(rawB64, 'base64')
-                });
-                await el.evaluate((node) => { node.style.outline = '2px solid #10b981'; node.dataset.pawplyFilled = '1'; }).catch(() => {});
+                }, { timeout: 2500 });
+                resumeUploadedThisStep = true;
                 filledFields.push('Resume PDF');
                 sendJson({ type: 'FIELD_FILLED', label: 'Resume PDF', value: pdf.fileName || 'Resume.pdf', count: filledFields.length });
-                await activePage.waitForTimeout(80);
+                await activePage.waitForTimeout(70);
               }
               continue;
             }
-
-            if (!isVisible) continue;
-            const meta = await el.evaluate((node) => {
-              const id = node.id ? CSS.escape(node.id) : '';
-              const lbl = id ? document.querySelector(`label[for="${id}"]`) : node.closest('label');
-              return {
-                tag: node.tagName,
-                type: (node.getAttribute('type') || '').toLowerCase(),
-                hint: [node.name, node.id, node.getAttribute('placeholder'), node.getAttribute('aria-label'), lbl?.textContent].filter(Boolean).join(' '),
-                prettyLabel: (lbl?.textContent || node.getAttribute('placeholder') || node.name || node.id || 'Field').trim()
-              };
-            });
 
             const val = resolveFieldValue(meta.hint, meta.tag, meta.type, {
               profile: msg.profile || {},
@@ -332,7 +384,7 @@ wss.on('connection', (ws) => {
             });
             if (!val) continue;
 
-            await el.scrollIntoViewIfNeeded().catch(() => {});
+            await el.scrollIntoViewIfNeeded({ timeout: 1500 }).catch(() => {});
 
             if (meta.tag === 'SELECT') {
               const opts = await el.locator('option').all();
@@ -344,10 +396,23 @@ wss.on('connection', (ws) => {
                   break;
                 }
               }
-              if (chosenVal != null) await el.selectOption(chosenVal);
+              if (chosenVal != null) await el.selectOption(chosenVal, { timeout: 2000 });
+            } else if (meta.role === 'combobox') {
+              await el.click({ timeout: 2000 }).catch(() => {});
+              await el.fill(val, { timeout: 2000 }).catch(async () => { await el.type(val, { delay: 10 }); });
+              await activePage.waitForTimeout(220);
+              const opt = activePage.locator('[role="option"]:visible').first();
+              if (await opt.count()) {
+                await opt.click({ timeout: 1800 }).catch(async () => {
+                  await el.press('Enter').catch(() => {});
+                });
+              } else {
+                await el.press('ArrowDown').catch(() => {});
+                await el.press('Enter').catch(() => {});
+              }
             } else {
-              await el.fill(val).catch(async () => {
-                await el.fill('');
+              await el.fill(val, { timeout: 2000 }).catch(async () => {
+                await el.fill('', { timeout: 1500 }).catch(() => {});
                 await el.type(val, { delay: 10 });
               });
             }
@@ -355,7 +420,7 @@ wss.on('connection', (ws) => {
             await el.evaluate((node) => { node.style.outline = '2px solid #10b981'; node.dataset.pawplyFilled = '1'; }).catch(() => {});
             filledFields.push(meta.prettyLabel);
             sendJson({ type: 'FIELD_FILLED', label: meta.prettyLabel, value: val, count: filledFields.length });
-            await activePage.waitForTimeout(45);
+            await activePage.waitForTimeout(35);
           } catch {
             // Continue cleanly past detached/readonly elements
           }
@@ -388,7 +453,14 @@ wss.on('connection', (ws) => {
               return { kind: 'captcha', message: 'Ooh, quick human check! Tap the verification box on the screen above pls ♥' };
             }
           }
-          const frameSels = ['iframe[src*="turnstile"]', 'iframe[src*="hcaptcha"]', 'iframe[src*="recaptcha"]'];
+          const frameSels = [
+            'iframe[src*="turnstile"]',
+            'iframe[src*="hcaptcha"]',
+            'iframe[src*="recaptcha"]',
+            'iframe[src*="captcha-delivery"]',
+            'iframe[src*="datadome"]',
+            'iframe[src*="geetest"]'
+          ];
           for (const s of frameSels) {
             for (const el of document.querySelectorAll(s)) {
               if (!isRenderedVisible(el)) continue;
@@ -463,7 +535,9 @@ wss.on('connection', (ws) => {
                 const nm = node.name ? `input[name="${CSS.escape(node.name)}"]:checked` : '';
                 empty = nm ? !document.querySelector(nm) : !node.checked;
               } else {
-                empty = !String(node.value || '').trim();
+                const comboShell = node.getAttribute('role') === 'combobox' ? (node.closest('[class*="select"]') || node.parentElement?.parentElement) : null;
+                const comboText = comboShell?.querySelector('[class*="single-value"], [class*="singleValue"]')?.textContent || '';
+                empty = !String(node.value || comboText || '').trim();
               }
               if (empty) {
                 node.scrollIntoView({ behavior: 'smooth', block: 'center' });
